@@ -2,13 +2,25 @@ import svgpath from 'svgpath';
 import { assertVectorPath, isSafeVectorColor } from './pathValidation';
 
 const GEOMETRY = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon']);
-const STYLE = new Set(['fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'fill-opacity', 'stroke-opacity', 'fill-rule', 'opacity', 'display', 'visibility']);
+const STYLE = new Set(['fill', 'stroke', 'stroke-width', 'vector-effect', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'fill-opacity', 'stroke-opacity', 'fill-rule', 'opacity', 'display', 'visibility']);
 const numberPattern = '[+-]?(?:\\d*\\.\\d+|\\d+\\.?\\d*)(?:[eE][+-]?\\d+)?';
 const numberRe = new RegExp(numberPattern, 'g');
 const num = (value: number) => Number(value.toFixed(4));
 const p = (x: number, y: number) => `${num(x)} ${num(y)}`;
 const finite = (value: string | undefined, fallback = 0) => { const n = value === undefined ? fallback : Number(value); if (!Number.isFinite(n) || Math.abs(n) > 1e6) throw new Error(`Invalid SVG coordinate: ${value}.`); return n; };
 const transformError = (value: string) => { if (!value) return; let rest = value; for (const match of value.matchAll(/(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^()]*)\)/gi)) { const name = match[1].toLowerCase(); const values = (match[2].match(numberRe) ?? []).map(Number); const allowed = name === 'matrix' ? [6] : name === 'translate' || name === 'scale' ? [1, 2] : name === 'rotate' ? [1, 3] : [1]; if (!allowed.includes(values.length) || values.some((n) => !Number.isFinite(n) || Math.abs(n) > 1e6) || match[2].replace(numberRe, '').replace(/[\s,]/g, '')) throw new Error(`Invalid SVG ${name} transform.`); rest = rest.replace(match[0], ''); } if (rest.replace(/[\s,]/g, '')) throw new Error('Unsupported SVG transform. Use matrix, translate, scale, rotate, skewX or skewY.'); };
+const canonicalTransform = (value: string) => value.replace(/\b(matrix|translate|scale|rotate|skewX|skewY)(?=\s*\()/gi, (name) => name.toLowerCase() === 'skewx' ? 'skewX' : name.toLowerCase() === 'skewy' ? 'skewY' : name.toLowerCase());
+/** Geometric mean of the CTM singular values (sqrt(|det|)); uniform scales are exact, rotations do not thicken strokes. */
+function transformStrokeScale(transform: string): number {
+  if (!transform) return 1;
+  const points: number[][] = [];
+  svgpath('M0 0L1 0M0 0L0 1').transform(transform).iterate((segment) => { if (segment[0] === 'M' || segment[0] === 'L') points.push([segment[1], segment[2]]); });
+  if (points.length !== 4) return 1;
+  const [origin, x, , y] = points;
+  const a = x[0] - origin[0], b = x[1] - origin[1], c = y[0] - origin[0], d = y[1] - origin[1];
+  const scale = Math.sqrt(Math.abs(a * d - b * c));
+  return Number.isFinite(scale) ? scale : 1;
+}
 const decode = (value: string) => value.replace(/&(?:amp|lt|gt|quot|apos|#(\d+)|#x([\da-f]+));/gi, (whole, decimal: string | undefined, hex: string | undefined) => decimal ? String.fromCodePoint(Number(decimal)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" }[whole] ?? whole));
 
 interface Node { tag: string; attrs: Record<string, string>; children: Node[] }
@@ -84,7 +96,14 @@ function pathFor(node: Node): string {
 const styleOf = (node: Node, inherited: Record<string, string>) => {
   const style = { ...inherited }; delete style.opacity;
   for (const [key, value] of Object.entries(node.attrs)) if (STYLE.has(key)) style[key] = value;
-  for (const part of (node.attrs.style ?? '').split(';')) { const index = part.indexOf(':'); if (index < 0) continue; const key = part.slice(0, index).trim().toLowerCase(); const value = part.slice(index + 1).trim(); if (!STYLE.has(key)) throw new Error(`Unsupported SVG style: ${key}.`); style[key] = value; }
+  for (const part of (node.attrs.style ?? '').split(';')) {
+    const index = part.indexOf(':'); if (index < 0) continue;
+    const key = part.slice(0, index).trim().toLowerCase(), value = part.slice(index + 1).trim();
+    if (!STYLE.has(key)) throw new Error(`Unsupported SVG style: ${key}.`);
+    style[key] = value;
+  }
+  if (style['vector-effect'] === 'inherit') { if (inherited['vector-effect']) style['vector-effect'] = inherited['vector-effect']; else delete style['vector-effect']; }
+  if (style['vector-effect'] !== undefined && !['none', 'non-scaling-stroke'].includes(style['vector-effect'])) throw new Error('SVG vector-effect must be none or non-scaling-stroke.');
   return style;
 };
 
@@ -103,12 +122,15 @@ export function compileNativeSvgLayer(layer: Record<string, unknown>, notes?: st
   const layers: Record<string, unknown>[] = [];
   const rawFill = layer.vectorFill && typeof layer.vectorFill === 'object' ? layer.vectorFill as Record<string, unknown> : undefined;
   const rawStroke = layer.vectorStroke && typeof layer.vectorStroke === 'object' ? layer.vectorStroke as Record<string, unknown> : undefined;
+  const paletteStroke = typeof layer.customColor === 'string' && /^#[0-9a-f]{3,8}$/i.test(layer.customColor) ? layer.customColor : 'var(--m2m-accent)';
   const baseStyle: Record<string, string> = {};
   if (typeof layer.vectorFill === 'string') baseStyle.fill = layer.vectorFill;
   if (typeof layer.vectorStroke === 'string') baseStyle.stroke = layer.vectorStroke;
   if (typeof layer.vectorStrokeWidth === 'number') baseStyle['stroke-width'] = String(layer.vectorStrokeWidth);
+  if (layer.vectorNonScalingStroke === true) baseStyle['vector-effect'] = 'non-scaling-stroke';
+  if (layer.vectorNonScalingStroke === false) baseStyle['vector-effect'] = 'none';
   const walk = (node: Node, inherited: Record<string, string>, transform: string, opacity: number, parent: string[]) => {
-    const style = styleOf(node, inherited); const combined = `${transform} ${node.attrs.transform ?? ''}`.trim();
+    const style = styleOf(node, inherited); const combined = canonicalTransform(`${transform} ${node.attrs.transform ?? ''}`.trim());
     if (combined && /[^\w.,+\-\s()]/.test(combined)) throw new Error('Unsupported SVG transform syntax.');
     transformError(combined);
     const alpha = opacity * Math.min(1, Math.max(0, finite(style.opacity, 1)));
@@ -124,18 +146,22 @@ export function compileNativeSvgLayer(layer: Record<string, unknown>, notes?: st
     const proposed = index === 1 ? baseId : `${baseId}-${ownId ?? index}`.slice(0, 120);
     let id = proposed; let suffix = 2; while (layers.some((item) => item.id === id)) id = `${proposed.slice(0, 110)}-${suffix++}`;
     const dash = style['stroke-dasharray'];
+    const nonScaling = style['vector-effect'] === 'non-scaling-stroke';
+    const strokeScale = nonScaling ? 1 : transformStrokeScale(combined);
+    const scaledDash = dash && dash !== 'none' ? (dash.match(numberRe) ?? []).map((part) => num(Number(part) * strokeScale)).join(' ') : dash;
     if (dash && dash !== 'none' && (dash.length > 80 || dash.replace(numberRe, '').replace(/[\s,]/g, '') || (dash.match(numberRe) ?? []).some((part) => Number(part) < 0))) throw new Error('SVG stroke-dasharray must be a bounded list of non-negative numbers.');
     const resolvePaint = (key: 'fill' | 'stroke', raw: Record<string, unknown> | undefined, fallback: Record<string, unknown>) => {
       if (style[key] !== undefined) return paint(style[key], finite(style[`${key}-opacity`], 1))!;
       if (raw) return style[`${key}-opacity`] === undefined ? raw : { ...raw, opacity: (typeof raw.opacity === 'number' ? raw.opacity : 1) * finite(style[`${key}-opacity`], 1) };
       return style[`${key}-opacity`] === undefined ? fallback : { ...fallback, opacity: finite(style[`${key}-opacity`], 1) };
     };
-    const fill = resolvePaint('fill', rawFill, { kind: 'solid', color: '#000000' });
-    const stroke = resolvePaint('stroke', rawStroke, { kind: 'none' });
-    const rest = { ...layer }; delete rest.svg; delete rest.vectorFill; delete rest.vectorStroke; delete rest.vectorStrokeWidth;
+    const thin = /line|rule|divider|hairline|bar|underline|arrow|connector|rail|curve|path/i.test(`${layer.id ?? ''} ${layer.name ?? ''}`) || node.tag === 'line' || node.tag === 'polyline';
+    const fill = resolvePaint('fill', rawFill, thin ? { kind: 'none' } : { kind: 'solid', color: '#000000' });
+    const stroke = resolvePaint('stroke', rawStroke, thin ? { kind: 'solid', color: paletteStroke } : { kind: 'none' });
+    const rest = { ...layer }; delete rest.svg; delete rest.vectorFill; delete rest.vectorStroke; delete rest.vectorStrokeWidth; delete rest.vectorPathData; delete rest.vectorSymbolId; delete rest.vectorSymbolSourceId; delete rest.vectorMacro; delete rest.vectorMacroParams; delete rest.vectorNonScalingStroke;
     const linecap = style['stroke-linecap'] ?? layer.vectorStrokeLinecap; const linejoin = style['stroke-linejoin'] ?? layer.vectorStrokeLinejoin;
     const fillRule = style['fill-rule'] ?? layer.vectorFillRule;
-    layers.push({ ...rest, id, kind: 'vector', name: (node.attrs.id || [layer.name, ...ids, node.tag].filter(Boolean).join(' / ') || `SVG ${node.tag}`).slice(0, 60), groupId: group.slice(0, 64), vectorPrimitive: 'path', vectorPathData: data, vectorViewBox: viewBox, heightScale: typeof layer.heightScale === 'number' ? layer.heightScale : 1, vectorFill: fill, vectorStroke: stroke, vectorStrokeWidth: Math.min(24, Math.max(0, finite(style['stroke-width'], 1))), vectorStrokeLinecap: linecap === 'butt' || linecap === 'round' || linecap === 'square' ? linecap : 'butt', vectorStrokeLinejoin: linejoin === 'miter' || linejoin === 'round' || linejoin === 'bevel' ? linejoin : 'miter', vectorMiterLimit: style['stroke-miterlimit'] ? Math.min(100, Math.max(1, finite(style['stroke-miterlimit'], 4))) : typeof layer.vectorMiterLimit === 'number' ? layer.vectorMiterLimit : 4, ...(style['stroke-dasharray'] ? { vectorDashArray: style['stroke-dasharray'] === 'none' ? '' : style['stroke-dasharray'] } : {}), ...(style['stroke-dashoffset'] ? { vectorDashOffset: Math.min(10000, Math.max(-10000, finite(style['stroke-dashoffset']))) } : {}), vectorFillRule: fillRule === 'nonzero' || fillRule === 'evenodd' ? fillRule : 'nonzero', opacity: (typeof layer.opacity === 'number' ? layer.opacity : 1) * alpha });
+    layers.push({ ...rest, id, kind: 'vector', name: (node.attrs.id || [layer.name, ...ids, node.tag].filter(Boolean).join(' / ') || `SVG ${node.tag}`).slice(0, 60), groupId: group.slice(0, 64), vectorPrimitive: 'path', vectorPathData: data, vectorViewBox: viewBox, heightScale: typeof layer.heightScale === 'number' ? layer.heightScale : 1, vectorFill: fill, vectorStroke: stroke, vectorStrokeWidth: Math.min(1000000, Math.max(0, finite(style['stroke-width'], typeof layer.vectorStrokeWidth === 'number' ? layer.vectorStrokeWidth : 1) * strokeScale)), ...(style['vector-effect'] === 'non-scaling-stroke' || style['vector-effect'] === 'none' ? { vectorNonScalingStroke: nonScaling } : {}), vectorStrokeLinecap: linecap === 'butt' || linecap === 'round' || linecap === 'square' ? linecap : 'butt', vectorStrokeLinejoin: linejoin === 'miter' || linejoin === 'round' || linejoin === 'bevel' ? linejoin : 'miter', vectorMiterLimit: style['stroke-miterlimit'] ? Math.min(100, Math.max(1, finite(style['stroke-miterlimit'], 4))) : typeof layer.vectorMiterLimit === 'number' ? layer.vectorMiterLimit : 4, ...(dash ? { vectorDashArray: dash === 'none' ? '' : scaledDash } : {}), ...(style['stroke-dashoffset'] ? { vectorDashOffset: Math.min(10000, Math.max(-10000, finite(style['stroke-dashoffset']) * strokeScale)) } : {}), vectorFillRule: fillRule === 'nonzero' || fillRule === 'evenodd' ? fillRule : 'nonzero', opacity: (typeof layer.opacity === 'number' ? layer.opacity : 1) * alpha });
   };
   walk(root, baseStyle, '', 1, []);
   if (!layers.length) throw new Error('SVG needs at least one visible geometric path.');

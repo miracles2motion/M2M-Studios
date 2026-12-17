@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { draftCreativeBrief } from '../ai/creativeBrief';
 import { evaluateMotionLayer } from '../stage/motionEvaluator';
-import { motionDocSchema, type MotionDoc } from '../types/motionDoc';
+import { getSkillById } from '../marketplace/tasteSkillsRegistry';
+import { motionDocSchema, vectorModifierSchema, type MotionDoc } from '../types/motionDoc';
 
 const plainFilm = (): MotionDoc => motionDocSchema.parse({
   title: "What's an API? A Newbie's Guide", format: { aspectRatio: '16:9' },
@@ -49,7 +50,8 @@ describe('Motion floor (Phase 5 x 6)', () => {
     expect(floor.entrancesVaried).toBe(4);
     for (const beat of floor.doc.beats) {
       expect(new Set(beat.layers.map((layer) => layer.entrance)).size).toBeGreaterThan(1);
-      expect(new Set(beat.layers.map((layer) => layer.delaySec)).size).toBeGreaterThan(1);
+      expect(new Set(beat.layers.map((layer) => layer.inSec)).size).toBeGreaterThan(1);
+      expect(beat.layers.every((layer) => layer.delaySec === 0)).toBe(true);
     }
     expect(new Set(floor.doc.beats.map((beat) => beat.transitionOut)).size).toBeGreaterThan(1);
     expect(floor.transitionsVaried).toBe(3);
@@ -91,6 +93,65 @@ describe('Motion floor (Phase 5 x 6)', () => {
     expect(layers[0].motionKeyframes).toEqual([]);
     expect(layers[1].motionTarget).toEqual(beat.layers[1].motionTarget);
     expect(layers[1].motionKeyframes).toEqual([]);
+  });
+
+  it('uses document easing without a brief and staggers in reading order across the measured VO window', () => {
+    const signature = { entrance: 'editorialMaskSlide', easing: 'expoOut', transitionOut: 'baselineMaskWipe', staggerSec: 0.2 };
+    const make = (extra: Record<string, unknown> = {}) => motionDocSchema.parse({ title: 'Signature', motionSignature: signature, format: { aspectRatio: '9:16' }, beats: [{ id: 'b1', role: 'hook', durationSec: 8, voiceoverDurationSec: 6, layers: [
+      { id: 'bottom', kind: 'text', text: 'Bottom', x: 50, y: 75, widthPct: 50, z: 1 },
+      { id: 'hero', kind: 'vector', name: 'Hero', vectorPrimitive: 'path', vectorPathData: 'M 0 50 L 100 50', vectorViewBox: '0 0 100 100', x: 50, y: 50, widthPct: 40, z: 2 },
+      { id: 'top', kind: 'text', text: 'Top', x: 50, y: 20, widthPct: 60, z: 3 },
+      { id: 'ground', kind: 'shape', layerRole: 'background', x: 50, y: 50, widthPct: 100 },
+    ] }], ...extra });
+    const doc = make();
+    const floor = applyMotionFloor(doc, undefined);
+    const layers = floor.doc.beats[0].layers;
+    expect(layers.find((layer) => layer.id === 'top')?.inSec).toBe(0);
+    expect(layers.find((layer) => layer.id === 'hero')?.inSec).toBe(0.2);
+    expect(layers.find((layer) => layer.id === 'bottom')?.inSec).toBe(0.4);
+    expect(layers.every((layer) => layer.easing === 'expoOut')).toBe(true);
+    expect(layers.find((layer) => layer.id === 'hero')?.motionKeyframes.some((key) => key.channel === 'vectorTrimEnd' && key.easing === 'expoOut')).toBe(true);
+    expect(doc.beats[0].layers.find((layer) => layer.id === 'hero')?.easing).toBe('auto');
+    const skill = getSkillById('swiss-brutalist-grid')!;
+    const baseline = make({ tasteSkillId: skill.id, motionSignature: skill.motionSignature });
+    const spread = applyMotionFloor(baseline, undefined).doc.beats[0].layers;
+    expect(spread.find((layer) => layer.id === 'bottom')?.inSec).toBeCloseTo(3.3, 3);
+    expect(spread.find((layer) => layer.id === 'hero')?.inSec).toBeCloseTo(1.65, 3);
+  });
+
+  it('preserves explicit stagger and legacy starts while enriching a still beat without overwriting authored motion', () => {
+    const doc = plainFilm();
+    const beat = doc.beats[0];
+    beat.layers = [
+      { ...beat.layers[0], inSec: 0.15, easing: 'quintOut' },
+      { ...beat.layers[1], delaySec: 0.8 },
+    ];
+    const signature = { entrance: 'editorialMaskSlide', easing: 'expoOut', transitionOut: 'baselineMaskWipe', staggerSec: 0.08 };
+    const floor = applyMotionFloor({ ...doc, motionSignature: signature }, undefined);
+    expect(floor.doc.beats[0].layers[0]).toMatchObject({ inSec: 0.15, easing: 'quintOut' });
+    expect(floor.doc.beats[0].layers[1].delaySec).toBe(0.8);
+    expect(floor.doc.beats[0].layers[1].motionKeyframes.length).toBeGreaterThan(0);
+    expect(floor.doc.beats[0].layers[1].motionKeyframes.every((key) => key.easing === 'expoOut')).toBe(true);
+    const explicit = { ...doc, motionSignature: signature, beats: [{ ...beat, layers: [{ ...beat.layers[1], easing: 'quintOut' as const }] }] };
+    expect(applyMotionFloor(explicit, undefined).doc.beats[0].layers[0].motionKeyframes.every((key) => key.easing === 'quintOut')).toBe(true);
+    const authored = { ...explicit, beats: [{ ...explicit.beats[0], layers: [{ ...explicit.beats[0].layers[0], vectorModifiers: [vectorModifierSchema.parse({ id: 'authored', kind: 'mirror', axis: 'x' })] }] }] };
+    expect(applyMotionFloor(authored, undefined).doc.beats[0].layers[0].motionKeyframes).toEqual([]);
+  });
+
+  it('honors zero cadence and manual or sequential timing without assigning starts to locked or still layers', () => {
+    const base = plainFilm();
+    const signature = { entrance: 'editorialMaskSlide', easing: 'expoOut', transitionOut: 'baselineMaskWipe', staggerSec: 0 };
+    const doc = { ...base, motionSignature: signature, beats: [{ ...base.beats[0], layers: [
+      { ...base.beats[0].layers[0], id: 'top', y: 15 },
+      { ...base.beats[0].layers[1], id: 'locked', y: 35, locked: true, inSec: undefined },
+      { ...base.beats[0].layers[2], id: 'still', y: 55, entrance: 'none' as const, inSec: undefined },
+      { ...base.beats[0].layers[3], id: 'bottom', y: 75, inSec: undefined },
+    ] }] };
+    expect(applyMotionFloor(doc, undefined).doc.beats[0].layers.map((layer) => layer.inSec)).toEqual([undefined, undefined, undefined, undefined]);
+    const manual = { ...doc, motionSignature: { ...signature, staggerSec: 0.2 }, beats: [{ ...doc.beats[0], staggerMode: 'manual' as const }] };
+    expect(applyMotionFloor(manual, undefined).doc.beats[0].layers.map((layer) => layer.inSec)).toEqual([undefined, undefined, undefined, undefined]);
+    const cascade = { ...manual, beats: [{ ...manual.beats[0], staggerMode: 'staggerCascade' as const }] };
+    expect(applyMotionFloor(cascade, undefined).doc.beats[0].layers.map((layer) => layer.inSec)).toEqual([0, undefined, undefined, 0.2]);
   });
 
   it('is deterministic and inert without a brief', () => {

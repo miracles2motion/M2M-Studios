@@ -54,21 +54,23 @@ export function auditDocQuality(
   let healed: ReturnType<typeof healAndLintAIDoc>;
   try {
     healed = healAndLintAIDoc(candidate, opts?.base);
-  } catch {
-    healed = { doc: candidate, qa: { score: 0, totalDurationSec: 0, checks: [] }, autoHealed: [], rejectedOps: [] };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    healed = { doc: candidate, qa: { score: 0, totalDurationSec: 0, checks: [{ id: 'audit-exception', severity: 'error', category: 'spatial', message: `QA audit exception: ${message}` }] }, autoHealed: [], rejectedOps: [message] };
   }
   const { doc, qa, rejectedOps } = healed;
   let design: DesignScore = { score: 0, breakdown: {}, notes: [] };
   let overlaps: LayoutOverlap[] = [];
   try {
     design = scoreDesign(doc, opts?.brief);
-  } catch {
-    /* advisory only */
+  } catch (error) {
+    design = { score: 0, breakdown: {}, notes: [`Design audit exception: ${error instanceof Error ? error.message : String(error)}`] };
   }
   try {
     overlaps = analyzeLayoutOverlaps(doc);
-  } catch {
-    /* advisory only */
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    overlaps = [{ beatId: candidate.beats[0]?.id ?? 'film', textLayerId: 'audit', otherLayerId: 'audit', kind: 'artwork-covers-text', overlapXPct: 0, overlapYPct: 0, message: `Overlap audit exception: ${message}` }];
   }
 
   const issues: string[] = [];
@@ -93,7 +95,7 @@ export function auditDocQuality(
     design.score >= t.minDesignScore &&
     (!t.requireZeroOverlaps || overlaps.length === 0);
 
-  return { doc, qa, design, overlaps, issues: pass ? [] : issues, rejectedOps, pass };
+  return { doc, qa, design, overlaps, issues, rejectedOps, pass };
 }
 
 /** Scope QA to the committed beat, never to unrelated earlier work. */
@@ -119,5 +121,6 @@ export function buildRepairInstruction(audit: QualityAudit, opts: { beatId: stri
 /** Short human status for the rail log, e.g. "QA 96/100 · design 71/100 · pass". */
 export function formatAuditSummary(audit: QualityAudit): string {
   const verdict = audit.pass ? 'pass' : `${audit.issues.length} issue(s) to repair`;
-  return `QA ${audit.qa.score}/100 · design ${audit.design.score}/100 · overlaps ${audit.overlaps.length} · ${verdict}`;
+  const findings = audit.issues.length ? ` · ${audit.issues.join('; ')}` : '';
+  return `QA ${audit.qa.score}/100 · design ${audit.design.score}/100 · overlaps ${audit.overlaps.length} · ${verdict}${findings}`;
 }

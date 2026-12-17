@@ -1,6 +1,7 @@
 import { z } from 'zod/v3';
 import { isSafeVectorColor, vectorPathError, geometryPathError } from '../vector/pathValidation';
-import { estimateLayoutHeightPct, layoutItemsInBox, type LayoutOptions } from './layoutContainers';
+import { VECTOR_MACROS } from '../vector/proceduralMacros';
+import { estimateLayoutHeightPct, layoutItemsInBox, resolveLayoutPadding, type LayoutOptions } from './layoutContainers';
 import type { TextBoxTypography } from './layerBoxModel';
 import { expandComponentInstances } from './componentInstances';
 import { layerAllowsWideBounds, LAYER_CONTENT_WIDTH_MAX, LAYER_WIDE_WIDTH_MAX, motionChannelValueIssue } from './layerBounds';
@@ -826,7 +827,7 @@ export const motionKeyframeSchema = z.object({
   id: z.string().min(1).max(120),
   timeSec: z.number().min(0).max(30),
   channel: motionChannelSchema,
-  value: z.number().min(-10000).max(10000),
+  value: z.number().min(-10000).max(1000000),
   easing: motionEasingSchema.default('easeInOut'),
   bezier: easingBezierSchema.optional(),
   spring: springSpecSchema.optional(),
@@ -1183,9 +1184,12 @@ export const stageLayerSchema = z.object({
   autoLayout: z.object({
     mode: z.enum(['row', 'column', 'stack', 'grid']),
     gapPct: z.number().min(0).max(20).default(2),
-    paddingPct: z.number().min(0).max(20).default(0),
+    paddingPct: z.number().min(0).max(25).default(0),
+    paddingXPct: z.number().min(0).max(25).optional(),
+    paddingYPct: z.number().min(0).max(25).optional(),
+    padding: z.object({ top: z.number().min(0).max(25).optional(), right: z.number().min(0).max(25).optional(), bottom: z.number().min(0).max(25).optional(), left: z.number().min(0).max(25).optional(), unit: z.enum(['pct', 'mu']).optional() }).optional(),
     justify: z.enum(['start', 'center', 'end', 'between']).default('start'),
-    align: z.enum(['start', 'center', 'end']).default('center'),
+    align: z.enum(['start', 'center', 'end', 'stretch']).default('center'),
     columns: z.number().int().min(1).max(6).default(2),
     fillWidth: z.boolean().default(false),
     sizing: z.enum(['fixed', 'hug']).default('fixed').optional(),
@@ -1196,6 +1200,9 @@ export const stageLayerSchema = z.object({
     heightMode: z.enum(['fixed', 'hug', 'fill']).optional(),
   }).optional(),
   layoutParentId: z.string().min(1).max(120).optional(),
+  layoutWeight: z.number().min(0.1).max(12).optional(),
+  alignSelf: z.enum(['auto', 'start', 'center', 'end', 'stretch']).optional(),
+  margin: z.object({ top: z.number().min(0).max(50).optional(), right: z.number().min(0).max(50).optional(), bottom: z.number().min(0).max(50).optional(), left: z.number().min(0).max(50).optional(), unit: z.enum(['pct', 'mu']).optional() }).optional(),
   /** Derived, not authored: set by normalisation on a container whose children were shrunk to fit. */
   layoutShrunk: z.boolean().optional(),
   // Blueprint Pillar 9 + Milestone 4: audio-reactive channel modulation (`scale | y | opacity | rotationDeg | vectorStrokeWidth`).
@@ -1225,6 +1232,7 @@ export const stageLayerSchema = z.object({
     .refine((keys) => new Set(keys.map((key) => key.id)).size === keys.length, 'Keyframe IDs must be unique per layer.')
     .default([]),
   parentLayerId: z.string().min(1).max(120).optional(),
+  containerCoordinates: z.enum(['global', 'local']).optional(),
   // Phase 2b frame-container controls (composited in Stage & Export):
   clipContent: z.boolean().default(false),
   cornerRadiusPx: z.number().min(0).max(256).optional(),
@@ -1363,6 +1371,7 @@ export const stageLayerSchema = z.object({
   fontAxisSlant: z.number().min(-15).max(15).optional(),
   colorTone: z.enum(['primary', 'secondary', 'accent', 'custom']).default('primary'),
   customColor: z.string().optional(),
+  autoContrastOnBeatGround: z.boolean().optional(),
   boxStyle: z.object({
     fill: z.string().max(40).optional(),
     borderColor: z.string().max(40).optional(),
@@ -1428,7 +1437,8 @@ export const stageLayerSchema = z.object({
   vectorViewBox: z.string().max(80).refine((value) => { const n = value.trim().split(/[\s,]+/).map(Number); return n.length === 4 && n.every((v) => Number.isFinite(v) && Math.abs(v) <= 1e6) && n[2] > 0 && n[3] > 0; }, 'Use minX minY width height with positive dimensions.').default('0 0 100 100'),
   vectorFill: vectorPaintSchema.default({}),
   vectorStroke: vectorPaintSchema.default({ kind: 'none' }),
-  vectorStrokeWidth: z.number().min(0).max(24).default(2),
+  vectorStrokeWidth: z.number().min(0).max(1000000).default(2),
+  vectorNonScalingStroke: z.boolean().optional(),
   vectorStrokeLinecap: z.enum(['butt', 'round', 'square']).default('round'),
   vectorStrokeLinejoin: z.enum(['miter', 'round', 'bevel']).default('round'),
   vectorMiterLimit: z.number().min(1).max(100).default(10),
@@ -1651,8 +1661,8 @@ export const stageLayerSchema = z.object({
   }).optional(),
   blendMode: layerBlendModeSchema.default('normal'),
   /* Phase 6 (C2a): optional track matte + matte-source visibility. Absent =
-     legacy rendering, byte-identical. `hideMatteSource` hides the source layer
-     from normal rendering when true (default false keeps it visible). */
+     legacy rendering, byte-identical. Set `hideMatteSource` on the source layer
+     to hide it from normal rendering (default false keeps it visible). */
   trackMatte: trackMatteSchema.optional(),
   hideMatteSource: z.boolean().default(false),
   /* Phase 6 (C2a): only read when `kind === 'adjustment'`. Grades the
@@ -1728,7 +1738,7 @@ export const stageLayerSchema = z.object({
   componentSlots: z.record(z.string(), z.string()).optional(),
   slotValues: z.record(z.string(), z.string()).optional(),
   overrides: z.record(z.string(), z.unknown()).optional(),
-  vectorMacro: z.enum(['exactRoundedCard', 'radialTicks', 'precisionGear', 'nodeConnectorArc', 'deviceFrame']).optional(),
+  vectorMacro: z.enum(VECTOR_MACROS).optional(),
   vectorMacroParams: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
   slots: z.record(z.string(), z.string()).optional(),
 
@@ -2138,6 +2148,7 @@ export type BrandKit = z.infer<typeof brandKitSchema>;
 export const watermarkSchema = z.object({
   enabled: z.boolean().default(true),
   tier: z.enum(['free', 'pro']).default('free'),
+  gradient: z.boolean().optional(),
   position: z.enum(['bottomRight', 'bottomLeft', 'topRight']).default('bottomRight'),
   opacity: z.number().min(0.2).max(1).default(0.68),
 });
@@ -2630,7 +2641,7 @@ function promoteMisclassifiedShapeVectors<T extends StageLayer>(layer: T): T {
 // imported/template/agent-compiled doc passes through, so clearing locks
 // here guarantees externally-authored content opens fully editable.
 // Explicit in-editor padlock toggles mutate afterwards and still work.
-/** Returns a copy with every lock cleared: layer/beat/camera locks and doc.locks. Pure; idempotent. */
+/** Clears editable layer/beat/camera/doc locks; explicit visual timing locks survive. Pure; idempotent. */
 export function strippedLocksDoc(doc: MotionDoc): MotionDoc {
   return {
     ...doc,
@@ -2712,47 +2723,46 @@ export function resolveAutoLayoutDoc(doc: MotionDoc): MotionDoc {
   const aspect = resolvePixelDimensions(doc.format.aspectRatio, '1080p');
   return {
     ...doc,
-    beats: doc.beats.map((beat) => ({ ...beat, layers: resolveBeatAutoLayout(beat.layers, aspect, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }) })),
+    beats: doc.beats.map((beat) => ({ ...beat, layers: resolveAutoLayoutLayers(beat.layers, aspect, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }) })),
   };
 }
 
-function resolveBeatAutoLayout(
+export function resolveAutoLayoutLayers(
   layers: StageLayer[],
   aspect: { width: number; height: number },
   typography?: TextBoxTypography
 ): StageLayer[] {
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
+  const parentOf = (layer: StageLayer): StageLayer | undefined => { const ids = [layer.layoutParentId, layer.parentLayerId].filter((id): id is string => Boolean(id)); for (const id of ids) { const parent = byId.get(id); if (parent?.autoLayout && parent.id !== layer.id) return parent; } return undefined; };
   const depthOf = (layer: StageLayer): number => {
     let depth = 0;
     let cursor: StageLayer = layer;
     const seen = new Set<string>([layer.id]);
-    while (cursor.layoutParentId && byId.get(cursor.layoutParentId)?.autoLayout && !seen.has(cursor.layoutParentId) && depth < 64) {
-      seen.add(cursor.layoutParentId);
-      cursor = byId.get(cursor.layoutParentId) as StageLayer;
-      depth++;
-    }
+    while (depth < 64) { const parent = parentOf(cursor); if (!parent || seen.has(parent.id)) break; seen.add(parent.id); cursor = parent; depth++; }
     return depth;
   };
   const out = new Map(layers.map((layer) => [layer.id, layer]));
+  const live = (layer: StageLayer) => out.get(layer.id) ?? layer;
+  const padding = (parent: StageLayer, widthPct: number, heightPct: number) => { if (!parent.autoLayout) return { left: 0, right: 0, top: 0, bottom: 0 }; const mu = Math.min(aspect.width, aspect.height) / 100; const edges = resolveLayoutPadding({ x: 0, y: 0, widthPct, heightPct }, { ...parent.autoLayout, muXPct: mu / aspect.width * 100, muYPct: mu / aspect.height * 100 } as LayoutOptions); return { left: edges.left / Math.max(0.001, widthPct) * 100, right: edges.right / Math.max(0.001, widthPct) * 100, top: edges.top / Math.max(0.001, heightPct) * 100, bottom: edges.bottom / Math.max(0.001, heightPct) * 100 }; };
+  const heightPct = (layer: StageLayer, widthPct = layer.widthPct): number => layer.kind === 'vector' ? (widthPct * aspect.width / aspect.height) * (Number(layer.vectorViewBox?.trim().split(/[\s,]+/)[3] ?? 100) / Math.max(1, Number(layer.vectorViewBox?.trim().split(/[\s,]+/)[2] ?? 100))) * (layer.heightScale ?? 1) : estimateLayoutHeightPct({ ...layer, widthPct }, aspect, typography);
+  const effectiveWidth = (layer: StageLayer, seen = new Set<string>()): number => { if (layer.containerCoordinates !== 'local' || seen.has(layer.id)) return live(layer).widthPct; const parent = parentOf(layer); if (!parent) return live(layer).widthPct; seen.add(layer.id); const current = live(parent); const pw = effectiveWidth(current, seen); const p = padding(current, pw, heightPct(current, pw)); return live(layer).widthPct / 100 * pw * Math.max(0, 1 - (p.left + p.right) / 100); };
+  const effectiveCenter = (layer: StageLayer, seen = new Set<string>()): { x: number; y: number } => { const current = live(layer); if (current.containerCoordinates !== 'local' || seen.has(layer.id)) return { x: current.x, y: current.y }; const parent = parentOf(current); if (!parent) return { x: current.x, y: current.y }; seen.add(layer.id); const pc = effectiveCenter(parent, seen); const pw = effectiveWidth(parent, new Set(seen)); const ph = heightPct(live(parent), pw); const p = padding(live(parent), pw, ph); return { x: pc.x - pw / 2 + p.left / 100 * pw + current.x / 100 * pw * Math.max(0, 1 - (p.left + p.right) / 100), y: pc.y - ph / 2 + p.top / 100 * ph + current.y / 100 * ph * Math.max(0, 1 - (p.top + p.bottom) / 100) }; };
   const containers = layers.filter((layer) => layer.autoLayout).sort((a, b) => depthOf(a) - depthOf(b));
   for (const container of containers) {
     const current = out.get(container.id) as StageLayer;
-    const children = layers.filter((layer) => layer.layoutParentId === container.id && layer.id !== container.id);
+    const children = layers.filter((layer) => parentOf(layer)?.id === container.id && layer.id !== container.id);
     if (children.length === 0 || !current.autoLayout) {
       if (current.layoutShrunk) out.set(container.id, { ...current, layoutShrunk: false });
       continue;
     }
-    const box = {
-      x: current.x,
-      y: current.y,
-      widthPct: current.widthPct,
-      heightPct: estimateLayoutHeightPct(current, aspect, typography),
-    };
+    const center = effectiveCenter(current); const effectiveW = effectiveWidth(current);
+    const box = { x: center.x, y: center.y, widthPct: effectiveW, heightPct: heightPct(current, effectiveW) };
     const items = children.map((child) => {
       const live = out.get(child.id) as StageLayer;
-      return { id: child.id, widthPct: live.widthPct, heightPct: estimateLayoutHeightPct(live, aspect, typography) };
+      const effective = effectiveWidth(live); return { id: child.id, widthPct: effective, heightPct: heightPct(live, effective), layoutWeight: live.layoutWeight, alignSelf: live.alignSelf, margin: live.margin };
     });
-    const { placements, shrunk, computedBox } = layoutItemsInBox(box, current.autoLayout as LayoutOptions, items);
+    const mu = Math.min(aspect.width, aspect.height) / 100;
+    const { placements, shrunk, computedBox } = layoutItemsInBox(box, { ...current.autoLayout, muXPct: mu / aspect.width * 100, muYPct: mu / aspect.height * 100 } as LayoutOptions, items);
     const nextContainerW = computedBox ? Math.max(0.5, roundLayout(computedBox.widthPct)) : current.widthPct;
     const prevContainerH = Math.max(0.5, box.heightPct);
     const nextContainerHScale =
@@ -2761,7 +2771,7 @@ function resolveBeatAutoLayout(
         : current.heightScale;
     out.set(container.id, {
       ...current,
-      widthPct: nextContainerW,
+      widthPct: current.containerCoordinates === 'local' && computedBox ? Math.max(0.5, Math.min(96, roundLayout(nextContainerW / Math.max(0.5, effectiveW) * current.widthPct))) : nextContainerW,
       heightScale: nextContainerHScale,
       layoutShrunk: shrunk,
     });
@@ -2770,16 +2780,21 @@ function resolveBeatAutoLayout(
       if (!placed) continue;
       const live = out.get(child.id) as StageLayer;
       // Never write a width below the schema minimum (0.5): an out-of-range layout must not reach the document.
-      const prevH = Math.max(0.5, estimateLayoutHeightPct(live, aspect, typography));
+      const prevH = Math.max(0.5, heightPct(live, effectiveWidth(live)));
+      const p = padding(current, box.widthPct, box.heightPct); const innerW = Math.max(0.5, box.widthPct * (1 - (p.left + p.right) / 100)); const innerH = Math.max(0.5, box.heightPct * (1 - (p.top + p.bottom) / 100));
+      const localPlacement = live.containerCoordinates === 'local' && Boolean(live.layoutParentId === current.id || live.layoutWeight);
+      const localX = (placed.x - (box.x - box.widthPct / 2 + p.left / 100 * box.widthPct)) / innerW * 100;
+      const localY = (placed.y - (box.y - box.heightPct / 2 + p.top / 100 * box.heightPct)) / innerH * 100;
+      const widthChanged = Boolean(live.layoutWeight || live.alignSelf === 'stretch' || current.autoLayout.align === 'stretch' || Math.abs(placed.widthPct - effectiveWidth(live)) > 0.1);
       const nextHeightScale =
         placed.heightPct > 0 && Math.abs(placed.heightPct - prevH) > 0.25
           ? Math.max(0.1, Math.min(3.0, (live.heightScale ?? 1) * (placed.heightPct / prevH)))
           : live.heightScale;
       out.set(child.id, {
         ...live,
-        x: roundLayout(placed.x),
-        y: roundLayout(placed.y),
-        widthPct: Math.max(0.5, roundLayout(placed.widthPct)),
+        x: live.containerCoordinates === 'local' ? localPlacement ? roundLayout(localX) : live.x : roundLayout(placed.x),
+        y: live.containerCoordinates === 'local' ? localPlacement ? roundLayout(localY) : live.y : roundLayout(placed.y),
+        widthPct: live.containerCoordinates === 'local' ? (widthChanged ? Math.max(0.5, Math.min(96, roundLayout(placed.widthPct / innerW * 100))) : live.widthPct) : Math.max(0.5, roundLayout(placed.widthPct)),
         heightScale: nextHeightScale,
       });
     }
@@ -3004,7 +3019,7 @@ export const aiFlightEntrySchema = z.object({
   finishReason: z.string().optional(),
   inputChars: z.number().optional(),
   snapshot: z.object({ beatId: z.string(), frameProgress: z.number(), source: z.enum(['canonical-renderer', 'none']), hash: z.string().optional() }).optional(),
-  execution: z.object({ status: z.enum(['committed', 'no-op', 'rejected', 'pending-confirmation', 'cancelled', 'proposal', 'reply', 'failed']), message: z.string(), changedLayerIds: z.array(z.string()).optional(), changedFields: z.array(z.string()).optional() }).optional(),
+  execution: z.object({ status: z.enum(['committed', 'no-op', 'rejected', 'pending-confirmation', 'cancelled', 'proposal', 'reply', 'passed', 'failed']), message: z.string(), changedLayerIds: z.array(z.string()).optional(), changedFields: z.array(z.string()).optional() }).optional(),
   turnId: z.string(),
   at: z.number(),
   phase: z.enum(['clarify', 'storyboard', 'build', 'judge', 'patch', 'vision_ref', 'tts', 'bg_gen', 'keytest']),

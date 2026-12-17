@@ -43,6 +43,7 @@ export function assertDocumentLocks(before: MotionDoc, after: MotionDoc): void {
   for (const beat of before.beats) {
     const nextBeat = after.beats.find((next) => next.id === beat.id);
     if (beat.locked && JSON.stringify(nextBeat) !== JSON.stringify(beat)) throw new Error(`Beat "${beat.displayName || beat.id}" is locked.`);
+    if (beat.visualDurationLocked && nextBeat && (nextBeat.durationSec !== beat.durationSec || nextBeat.visualDurationLocked === false)) throw new Error(`Timing on beat "${beat.displayName || beat.id}" is locked.`);
     if (beat.camera.locked && JSON.stringify(nextBeat?.camera) !== JSON.stringify(beat.camera)) throw new Error(`Camera on beat ${beat.id} is locked.`);
     for (const layer of beat.layers.filter((item) => item.locked)) {
       const nextOwner = after.beats.find((item) => item.layers.some((candidate) => candidate.id === layer.id));

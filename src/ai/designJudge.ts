@@ -81,9 +81,9 @@ export function parseJudgeVerdict(raw: string): JudgeVerdict | null {
     } catch { /* try next candidate */ }
   }
   // Last resort: loose score extraction ("score: 8", "8/10").
-  const loose = /(?:score\D{0,8})(\d+(?:\.\d+)?)|"score"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)/i.exec(unfenced);
+  const loose = /(?:score\D{0,8})(\d+(?:\.\d+)?)|"score"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)|\b(\d+(?:\.\d+)?)\s*\/\s*10\b/i.exec(unfenced);
   if (loose) {
-    const n = Number(loose[1] ?? loose[2]);
+    const n = Number(loose[1] ?? loose[2] ?? loose[3]);
     if (Number.isFinite(n)) return { score: Math.max(0, Math.min(10, n)), subjectGuess: '', issues: [] };
   }
   return null;
@@ -98,9 +98,13 @@ const KIND_ALIASES: Record<string, string[]> = {
   finance: ['financ', 'bank', 'money', 'savings', 'invest'],
   music: ['music', 'concert', 'band', 'song', 'festival'],
   education: ['education', 'school', 'learn', 'teach', 'class'],
+  explainer: ['explain', 'tutorial', 'guide', 'api', 'software', 'technology'],
+  technology: ['tech', 'software', 'api', 'digital', 'computer', 'internet'],
+  ceramics: ['ceramic', 'pottery', 'clay', 'handmade', 'artisan'],
+  farming: ['farm', 'agri', 'crop', 'field'],
 };
 
-export function judgePasses(verdict: JudgeVerdict, intendedKind: string, threshold = 8): boolean {
+export function judgePasses(verdict: JudgeVerdict, intendedKind: string, threshold = 7.5): boolean {
   if (verdict.score < threshold) return false;
   if (!intendedKind || intendedKind === 'general') return true;
   const guess = verdict.subjectGuess.toLowerCase();

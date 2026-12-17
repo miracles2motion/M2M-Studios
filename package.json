@@ -1,7 +1,7 @@
 {
   "name": "m2m-studio",
   "private": true,
-  "version": "0.12.3",
+  "version": "0.12.7",
   "description": "M2M Studio — Cinema-grade code & AI motion graphics studio",
   "type": "module",
   "engines": {
@@ -12,11 +12,12 @@
     "version:bump": "node scripts/bump-version.mjs patch",
     "version:milestone": "node scripts/bump-version.mjs milestone",
     "dev": "vite --host 0.0.0.0 --port 5173",
-    "build": "tsc --noEmit && node scripts/check-tokens.mjs && vite build",
+    "build": "tsc --noEmit && node scripts/check-tokens.mjs && node scripts/check-anti-hardcoding.mjs && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "typecheck": "tsc --noEmit",
     "check:tokens": "node scripts/check-tokens.mjs",
     "check:skills": "node scripts/check-skills.mjs",
+    "check:anti-hardcoding": "node scripts/check-anti-hardcoding.mjs",
     "check:motion-qa": "node scripts/check-motion-qa.mjs",
     "render": "node scripts/render.mjs",
     "fidelity": "node scripts/fidelity.mjs",
@@ -26,7 +27,7 @@
     "test:release": "node --test scripts/check-version.test.mjs",
     "test": "vitest run",
     "test:browser": "playwright test",
-    "check:all": "npm run check:version && npm run test:release && npm run typecheck && npm run check:tokens && npm run check:skills && npm run docs:check && npm run check:motion-qa && npm run test && vite build"
+    "check:all": "npm run check:version && npm run test:release && npm run typecheck && npm run check:tokens && npm run check:anti-hardcoding && npm run check:skills && npm run docs:check && npm run check:motion-qa && npm run test && vite build"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.12.0",

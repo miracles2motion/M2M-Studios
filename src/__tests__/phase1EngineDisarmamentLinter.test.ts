@@ -103,7 +103,8 @@ describe('Phase 1: Engine Disarmament & Taste-Skill Preservation', () => {
     expect(res.entrancesVaried).toBe(0);
     expect(res.transitionsVaried).toBe(0);
     expect(res.cameraMovesDealt).toBe(0);
-    expect(res.momentsApplied).toHaveLength(0);
+    expect(res.momentsApplied).toHaveLength(4);
+    expect(res.doc.beats[0].layers.find((layer) => layer.id === 'b1-art')?.motionKeyframes.length).toBeGreaterThan(0);
     for (const beat of res.doc.beats) {
       expect(beat.transitionOut).toBe('blurCrossfade');
       expect(beat.camera.move).toBe('static');

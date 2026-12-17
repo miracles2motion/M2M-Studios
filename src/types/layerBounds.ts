@@ -26,7 +26,7 @@ export const MOTION_CHANNEL_BOUNDS = {
   scale: { min: 0, max: 3.5 }, rotationDeg: { min: -360, max: 360 }, opacity: { min: 0, max: 1 },
   widthPct: { min: 0.5, max: LAYER_WIDE_WIDTH_MAX }, blurPx: { min: 0, max: 60 },
   vectorTrimStart: { min: 0, max: 1 }, vectorTrimEnd: { min: 0, max: 1 },
-  vectorRepeaterCopies: { min: 1, max: 128, integer: true }, vectorStrokeWidth: { min: 0, max: 24 },
+  vectorRepeaterCopies: { min: 1, max: 128, integer: true }, vectorStrokeWidth: { min: 0, max: 1000000 },
   morphProgress: { min: 0, max: 1 }, rot3dX: { min: -180, max: 180 }, rot3dY: { min: -180, max: 180 }, rot3dZ: { min: -180, max: 180 },
   zDepth: { min: -240, max: 240 }, perspectivePx: { min: 120, max: 4000 }, formationProgress: { min: 0, max: 1 },
   letterSpacingEm: { min: -0.2, max: 0.5 }, scrollX: { min: -10000, max: 10000 }, scrollY: { min: -10000, max: 10000 },

@@ -1,6 +1,9 @@
 import { isDarkStageMood, isSolidBackground, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { measureLayerBox } from '../ops/layerBounds';
 import { foregroundSplitZ, model3dHasRenderableSource, model3dRenderPlane } from './three/renderPlanes3d';
+import { containerParent, containerStagePosition } from './containerGeometry';
+import { hiddenMatteSourceIdsFor } from './matteAdjustment';
+import { resolvePixelDimensions } from '../types/motionDoc';
 
 export interface AccessibleStagePalette {
   isDarkStage: boolean;
@@ -59,8 +62,37 @@ export function contrastRatio(hexA: string, hexB: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** Resolve authored layer paint literally. Palette contrast correction applies only to theme tokens;
- * explicit custom hex stays exact, and local-surface contrast remains an authoring choice. */
+/** Shared watermark polarity. Saturated accent grounds are intentionally dark-ink surfaces. */
+export function watermarkInk(doc: MotionDoc, beat?: BeatNode | null): { color: string; logo: 'white' | 'black' | 'gradient' } {
+  const palette = resolveAccessibleStagePalette(doc, beat);
+  const ground = palette.bgBaseHex;
+  const lum = relativeLuminance(ground);
+  const [r, g, b] = parseHexToRgb(ground);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const saturated = max - min > 0.28 * 255 && max > 0.5 * 255;
+  const neutralStudio = /^(studioCyclorama|studioCycloramaWhite|studioCycloramaDark)$/.test(resolveBeatEffectiveDoc(doc, beat).background.stageMood) && !saturated && doc.watermark.gradient === true;
+  if (neutralStudio) return { color: lum < 0.35 ? '#F4F1EA' : '#090A0D', logo: 'gradient' };
+  if (lum < 0.35 && !saturated) return { color: '#F4F1EA', logo: 'white' };
+  if (lum >= 0.55 || saturated) return { color: '#090A0D', logo: 'black' };
+  const ink = readableInkPair(ground);
+  return ink === '#F4F1EA' || ink === '#FFFFFF' ? { color: ink, logo: 'white' } : { color: ink, logo: 'black' };
+}
+
+/** Choose the stronger Studio ink, preserving hue only when it already meets WCAG AA. */
+export function readableInkPair(surface: string): string {
+  const fixed = ['#090A0D', '#F4F1EA'];
+  const best = fixed.sort((a, b) => contrastRatio(b, surface) - contrastRatio(a, surface))[0];
+  if (contrastRatio(best, surface) >= 4.5) return best;
+  return contrastRatio('#000000', surface) >= contrastRatio('#FFFFFF', surface) ? '#000000' : '#FFFFFF';
+}
+
+/** Local ink is shared by Stage, Canvas and the auto-fix; explicit paints remain exact when already readable. */
+export function resolveLayerTextInk(layer: StageLayer, palette: AccessibleStagePalette, siblings: readonly StageLayer[], doc: MotionDoc, beat?: BeatNode | null): string {
+  const base = layer.kind === 'metric' && layer.colorTone === 'primary' ? palette.fgAccent : resolveTextLayerColor(layer, palette);
+  const backing = resolveLayerBackingFill(layer, siblings, palette.bgBaseHex, doc, beat);
+  return /^#[0-9a-f]{3,8}$/i.test(base) && contrastRatio(base, backing) < 4.5 ? readableInkPair(backing) : base;
+}
+
 export function resolveTextLayerColor(
   layer: Pick<StageLayer, 'colorTone' | 'customColor'>,
   palette: Pick<AccessibleStagePalette, 'fgPrimary' | 'fgSecondary' | 'fgAccent'> & Partial<AccessibleStagePalette>
@@ -211,50 +243,65 @@ export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly St
     return rgbToHex(fg[0] * alpha + bg[0] * (1 - alpha), fg[1] * alpha + bg[1] * (1 - alpha), fg[2] * alpha + bg[2] * (1 - alpha));
   };
   let backing = fallback;
+  let groupedBacking = false;
+  const boxFill = color(layer.boxStyle?.fill);
+  const nativeBacking = Boolean(boxFill && (channels(boxFill)?.[3] ?? 0) * layer.opacity >= 0.5);
   {
     const aspect = doc?.format.aspectRatio ?? '16:9';
-    const target = measureLayerBox(layer, aspect);
+    const typography = doc ? { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName } : undefined;
+    const box = (item: StageLayer) => { if (item.containerCoordinates !== 'local') return measureLayerBox(item, aspect, typography); const dims = resolvePixelDimensions(aspect, '1080p'); const point = containerStagePosition(item, siblings, dims.width, dims.height, typography); const measured = measureLayerBox({ ...item, x: point.x / dims.width * 100, y: point.y / dims.height * 100, widthPct: point.width / dims.width * 100 }, aspect, typography); return measured; };
+    const target = box(layer);
     const cx = (target.left + target.right) / 2, cy = (target.top + target.bottom) / 2;
     const stagePalette = doc ? resolveAccessibleStagePalette(doc, beat) : undefined;
-    const splitZ = doc && beat ? foregroundSplitZ(doc, beat) : undefined;
+    const targetBeat = beat ?? doc?.beats.find((entry) => entry.layers.some((item) => item.id === layer.id));
+    const splitZ = doc ? foregroundSplitZ(doc, targetBeat ?? {}) : undefined;
     const modelOccludes = siblings.some((other) => {
       if (other.id === layer.id || other.kind !== 'model3d' || other.opacity <= 0 || !model3dHasRenderableSource(other) || model3dRenderPlane(other, splitZ) !== 'above2d' || splitZ !== undefined && layer.z > splitZ) return false;
-      const box = measureLayerBox(other, aspect);
-      return cx >= box.left && cx <= box.right && cy >= box.top && cy <= box.bottom;
+      const bounds = box(other);
+      return cx >= bounds.left && cx <= bounds.right && cy >= bounds.top && cy <= bounds.bottom;
     });
-    if (modelOccludes) return fallback;
+    if (modelOccludes && splitZ !== undefined) return fallback;
     const tone = (other: StageLayer): string | undefined => {
       if (other.colorTone === 'custom') return color(other.customColor);
       if (other.colorTone === 'accent') return stagePalette?.fgAccent ?? color('accent');
       if (other.colorTone === 'secondary') return stagePalette?.fgSecondary ?? color('mutedInk');
       return stagePalette?.fgPrimary ?? color('ink');
     };
-    const candidates = siblings.map((other, index) => ({ other, index })).filter(({ other }) => other.id !== layer.id && other.z <= layer.z && other.opacity > 0 && (other.kind === 'vector' || other.kind === 'shape' || other.kind === 'widget'));
+    const layerIndex = siblings.findIndex((other) => other.id === layer.id);
+    const authored = siblings.find((item) => item.id === layer.id);
+    const parent = containerParent(authored ?? layer, siblings);
+    const groupId = layer.groupId ?? authored?.groupId;
+    const hidden = hiddenMatteSourceIdsFor(siblings);
+    const candidates = siblings.map((other, index) => ({ other, index })).filter(({ other, index }) => other.id !== layer.id && !hidden.has(other.id) && (parent?.id === other.id || other.z < layer.z || other.z === layer.z && (layerIndex < 0 || index < layerIndex)) && other.opacity > 0 && (other.kind === 'vector' || other.kind === 'shape' || other.kind === 'widget'));
     candidates.sort((a, b) => a.other.z - b.other.z || a.index - b.index);
     for (const { other } of candidates) {
-      const bounds = measureLayerBox(other, aspect);
+      const bounds = box(other);
       if (cx < bounds.left - 0.5 || cx > bounds.right + 0.5 || cy < bounds.top - 0.5 || cy > bounds.bottom + 0.5) continue;
-      const grouped = Boolean(layer.groupId && other.groupId === layer.groupId);
-      if (!grouped && (bounds.widthPct < target.widthPct * 0.8 || bounds.heightPct < target.heightPct * 0.8)) continue;
-      if (other.kind === 'widget') { const fill = color(other.widgetBgColor); if (fill) backing = composite(fill, backing, other.opacity); }
+      const grouped = Boolean(parent?.id === other.id || groupId && other.groupId === groupId);
+      if (!grouped && (groupedBacking || bounds.widthPct < target.widthPct * 0.8 || bounds.heightPct < target.heightPct * 0.8)) continue;
+      if (other.kind === 'widget') { const fill = color(other.widgetBgColor); if (fill) { backing = composite(fill, backing, other.opacity); if (grouped && (channels(fill)?.[3] ?? 0) * other.opacity >= 0.5) groupedBacking = true; } }
       else if (other.kind === 'vector') {
-        if (other.vectorPrimitive === 'line' || !grouped && other.vectorPrimitive === 'path' && !/z\s*$/i.test(other.vectorPathData ?? '')) continue;
+        if (other.vectorPrimitive === 'line' || !grouped && other.vectorPrimitive === 'path' && !/z\s*$/i.test(other.vectorPathData ?? '') && !other.vectorFills?.length) continue;
+        if ((other.vectorFill?.kind === 'none' || !other.vectorFill?.opacity) && !other.vectorFills?.length) continue;
         const paints = other.vectorFills?.length ? other.vectorFills : [other.vectorFill];
-        for (const paint of paints) if (paint?.kind === 'solid' && paint.color !== 'none') backing = composite(color(paint.color), backing, other.opacity * (paint.opacity ?? 1));
+        for (const paint of paints) { if (!paint || paint.kind === 'none' || paint.color === 'none') continue; let resolved = color(paint.color); if (paint.kind !== 'solid') { const stops = paint.stops?.length ? [...paint.stops].sort((a, b) => a.offset - b.offset) : [{ offset: 0, color: paint.color }, { offset: 1, color: paint.secondaryColor }]; const left = [...stops].reverse().find((stop) => stop.offset <= 0.5) ?? stops[0], right = stops.find((stop) => stop.offset >= 0.5) ?? stops[stops.length - 1]; const a = channels(color(left.color)), b = channels(color(right.color)); if (a && b) { const t = right.offset === left.offset ? 0 : (0.5 - left.offset) / (right.offset - left.offset); resolved = rgbToHex(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t); } } if (resolved) { backing = composite(resolved, backing, other.opacity * (paint.opacity ?? 1)); if (grouped && (channels(resolved)?.[3] ?? 0) * other.opacity * (paint.opacity ?? 1) >= 0.5) groupedBacking = true; } }
       } else {
         const shape = other.shapeKind ?? 'pillLine';
         if (!grouped && !['frameBox', 'highlightBlock', 'pillLine', 'circleOrb'].includes(shape) && !/card|panel|box|pill|highlight|bar|backdrop/i.test(other.name ?? '')) continue;
-        if (shape === 'pillLine') backing = composite(tone(other), backing, other.opacity);
+        if (shape === 'pillLine') { const fill = tone(other); backing = composite(fill, backing, other.opacity); if (grouped && fill && (channels(fill)?.[3] ?? 0) * other.opacity >= 0.5) groupedBacking = true; }
         else if (shape === 'frameBox' || shape === 'highlightBlock') {
           if (other.fillMode === 'outline') continue;
-          if (other.fillMode === 'glass') backing = composite(stagePalette?.cardBg ?? color('card'), backing, other.opacity);
-          else backing = composite(tone(other), backing, other.opacity * (0x22 / 255));
+          if (other.fillMode === 'glass') { const fill = stagePalette?.cardBg ?? color('card'); backing = composite(fill, backing, other.opacity); if (grouped && fill && (channels(fill)?.[3] ?? 0) * other.opacity >= 0.5) groupedBacking = true; }
+          else { const fill = tone(other); const alpha = other.opacity * (other.fillMode === 'solid' ? 0x22 / 255 : 1); backing = composite(fill, backing, alpha); if (grouped && fill && (channels(fill)?.[3] ?? 0) * alpha >= 0.5) groupedBacking = true; }
         }
       }
     }
+    // Legacy explicit above2d models have no z split: their coarse box can overlap a
+    // card label even when the actual mesh is lower. An authored parent/group or native
+    // pill backing is stronger evidence than that box; ungrouped labels still use the stage.
+    if (modelOccludes && !groupedBacking && !nativeBacking) return fallback;
   }
-  const box = color(layer.boxStyle?.fill);
-  return box ? composite(box, backing, layer.opacity) : backing;
+  return boxFill ? composite(boxFill, backing, layer.opacity) : backing;
 }
 
 export function resolveAccessibleStagePalette(

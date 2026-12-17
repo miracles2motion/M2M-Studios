@@ -91,3 +91,43 @@ test('moving vector ghosts retain the velocity blur in flat and projected export
     expect(variant.blurred.soft).toBeGreaterThan(variant.crisp.soft * 1.25);
   }
 });
+
+test('native 9:16 pills repair split words and render the same padding and fill on Stage and Canvas', async ({ page }) => {
+  await page.goto('/projects');
+  const result = await page.evaluate(async () => {
+    const { motionDocSchema } = await import('/src/types/motionDoc.ts');
+    const { StageLayerVisual } = await import('/src/stage/StageViewport.tsx');
+    const { resolveAccessibleStagePalette } = await import('/src/stage/stageContrast.ts');
+    const { renderMotionDocSubframeToCtx } = await import('/src/export/videoExportEngine.ts');
+    const doc = motionDocSchema.parse({ title: 'Native pill', renderMode: '2dMinimal', format: { aspectRatio: '9:16', fps: 30 }, watermark: { enabled: false }, motionBlur: { enabled: false }, background: { family: 'solid', preset: 'solidColor', customBgColor: '#090A0D' }, beats: [{ id: 'b1', role: 'hook', durationSec: 4, camera: { move: 'static' }, layers: [
+      { id: 'empty', kind: 'text', text: '', x: 50, y: 20, widthPct: 60, z: 1, entrance: 'none', boxStyle: { fill: '#00FF00', borderWidthPx: 0 } },
+      { id: 'pill', kind: 'text', text: 'EVERYWHE / RE', x: 50, y: 60, widthPct: 65, z: 2, entrance: 'none', align: 'center', fontSizeMu: 4, boxStyle: { fill: '#FF4D24', radiusPx: 999, paddingXMu: 2.2, paddingYMu: 1.1, borderWidthPx: 0 } },
+    ] }] });
+    const palette = resolveAccessibleStagePalette(doc, doc.beats[0]);
+    const visual = (index: number) => StageLayerVisual({ layer: doc.beats[0].layers[index], doc, palette, mu: 3.6, localTimeSec: 2, localProgress: 0.5, isPlaying: false, isEditing: false, siblings: doc.beats[0].layers, beatDurationSec: 4 });
+    const collect = (node: any): { text: string; br: number } => {
+      if (node == null || typeof node === 'boolean') return { text: '', br: 0 };
+      if (typeof node === 'string' || typeof node === 'number') return { text: String(node), br: 0 };
+      if (Array.isArray(node)) return node.reduce((out, child) => { const next = collect(child); return { text: out.text + next.text, br: out.br + next.br }; }, { text: '', br: 0 });
+      const child = collect(node.props?.children); return { text: child.text, br: child.br + (node.type === 'br' ? 1 : 0) };
+    };
+    const pill = visual(1) as any;
+    const stage = collect(pill);
+    const padding = String(pill.props.style.padding).match(/([\d.]+)px ([\d.]+)px/)!.slice(1).map(Number);
+    const canvas = document.createElement('canvas'); canvas.width = 360; canvas.height = 640;
+    const ctx = canvas.getContext('2d')!;
+    renderMotionDocSubframeToCtx({ ctx, doc, timeSec: 2, width: 360, height: 640, skipBackground: true });
+    const pixels = ctx.getImageData(0, 0, 360, 640).data;
+    let orange = 0, green = 0;
+    for (let y = 340; y < 430; y++) for (let x = 65; x < 295; x++) { const i = (y * 360 + x) * 4; if (pixels[i + 3] > 240 && pixels[i] > 220 && pixels[i + 1] > 40 && pixels[i + 1] < 110 && pixels[i + 2] < 90) orange++; }
+    for (let y = 80; y < 180; y++) for (let x = 65; x < 295; x++) { const i = (y * 360 + x) * 4; if (pixels[i + 3] > 240 && pixels[i + 1] > 220 && pixels[i] < 90) green++; }
+    return { stage, empty: visual(0) === null, padding, fill: pill.props.style.background, orange, green };
+  });
+  expect(result.stage).toEqual({ text: 'EVERYWHERE', br: 0 });
+  expect(result.empty).toBe(true);
+  expect(result.padding[0]).toBeCloseTo(3.96, 2);
+  expect(result.padding[1]).toBeCloseTo(7.92, 2);
+  expect(result.fill).toBe('#FF4D24');
+  expect(result.orange).toBeGreaterThan(300);
+  expect(result.green).toBe(0);
+});

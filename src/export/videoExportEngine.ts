@@ -1,12 +1,13 @@
 import { layerMotionBlurPlan } from '../stage/layerMotionBlur';
 import { layerProjectionActive, resolveEditorLayerProjection, warpProjectedCanvas } from '../stage/layerProjection';
 import { layerCornerRadius, layerMaskMode, maskLuminance } from '../stage/layerClip';
+import { containerBoxPx, containerChildren, containerParent, containerRadius, containerChildRenderLayer, containerStagePosition } from '../stage/containerGeometry';
 import { parseVectorViewBox, transformVectorPath } from '../vector/pathEditing';
 import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass, type RenderPlanePass } from '../stage/three/renderPlanes3d';
 import { above3dShadowPlan, composeAbove3dPass } from '../stage/three/above3dShadow';
 import JSZip from 'jszip';
 import { computeParticles2D, particle2dGlyphGeometry } from '../stage/particle2dEngine';
-import { resolveTextLineHeight, splitTextWordToWidth } from '../stage/textMeasure';
+import { clampTextBoxRadius, metricTextGeometry, resolveTextLineHeight } from '../stage/textMeasure';
 import { paintVectorCanvas, vectorPathLength } from '../vector/vectorRendering';
 import { resolveVectorSymbol } from '../vector/vectorScene';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
@@ -27,7 +28,7 @@ import {
   resolveSndSpriteUrls,
   type DecodedStereoClip,
 } from '../audio/openverseAudioClient';
-import { computeVoiceClipSignature } from '../audio/voiceCatalog';
+import { isBeatTimingFixed, mergeAutoVoiceoverClips, remainingVoiceoverBeatIds } from '../audio/voiceoverState';
 import type { ByokConfig } from '../store/studioStore';
 import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import { canvasFontShorthand, canvasFontStretch, resolveFontAxes } from '../fonts/fontAxes';
@@ -46,13 +47,15 @@ import {
 } from '../stage/physics';
 import {
   ensureMinContrast,
+  watermarkInk,
+  resolveLayerTextInk,
   resolveAccessibleStagePalette,
   resolveBeatEffectiveDoc,
   resolveHighlightMarker,
   type AccessibleStagePalette,
 } from '../stage/stageContrast';
-import { splitStyledTextLines, sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines, SELECTION_EDGE, SELECTION_FILL } from '../text/styledTextMarkup';
-import { addLetterSpacingEm, evaluateTextRange, resolveTextRangeParams } from '../text/textRangeAnimator';
+import { repairBrokenWordSlash, splitStyledTextLines, sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines, SELECTION_EDGE, SELECTION_FILL } from '../text/styledTextMarkup';
+import { addLetterSpacingEm, evaluateTextRange, groupRangeTokensByWord, resolveTextRangeParams } from '../text/textRangeAnimator';
 import { globalLayersForBeat } from '../stage/globalLayers';
 import { clipMediaShapeCanvas, resolveMediaAspectRatio } from '../stage/mediaShapeUtils';
 import {
@@ -79,6 +82,7 @@ import {
   buildTrackMatteMask,
   clampAdjustmentParams,
   getPooledCanvas,
+  releasePooledCanvases,
   isIdentityAdjustment,
   resolveTrackMatteSource,
 } from '../stage/matteAdjustment';
@@ -136,6 +140,8 @@ export interface VideoExportOptions {
   resolutionTier?: ResolutionTier;
   shutterSamples?: ShutterBlurSamples;
   includeAudio?: boolean;
+  /** Explicit beat IDs whose timing must not change during voice synthesis; plan estimates are not locks. */
+  preserveBeatIds?: readonly string[];
   byok?: ByokConfig;
   onSyncedDoc?: (syncedDoc: MotionDoc) => void;
   signal?: AbortSignal;
@@ -239,7 +245,7 @@ export function encodeStereoWavBlob(
  * Loads all real audio assets referenced by `doc` (SND sprite, Openverse CC0 music/SFX,
  * uploaded music, and BYOK per-beat voiceovers) and renders the `-1.0 dBTP` `48,000 Hz` master mix.
  */
-export async function prepareExportMasterAudio(doc: MotionDoc): Promise<MasterMixResult> {
+export async function prepareExportMasterAudio(doc: MotionDoc, preserveBeatIds?: ReadonlySet<string>): Promise<MasterMixResult> {
   let spriteClip: DecodedStereoClip | null = null;
   let transitionClip: DecodedStereoClip | null = null;
   let musicLeft: Float32Array | undefined;
@@ -340,6 +346,7 @@ export async function prepareExportMasterAudio(doc: MotionDoc): Promise<MasterMi
     customMusicRight: musicRight,
     customMusicSampleRate: musicSampleRate,
     decodedVoiceovers,
+    preserveBeatIds,
   });
 }
 
@@ -999,31 +1006,15 @@ function wrapRichLines(
     let currentLine: RichWordToken[] = [];
     let currentWidth = 0;
 
-    for (const tok of tokens) {
-      if (/^\s+$/.test(tok.text) && currentLine.length === 0) continue;
-      const w = ctx.measureText(tok.text).width;
-      if (explicitLeading && w > maxWidth && !/^\s+$/.test(tok.text)) {
-        if (currentLine.length > 0) {
-          while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) currentLine.pop();
-          wrapped.push(currentLine); currentLine = []; currentWidth = 0;
-        }
-        const chunks = splitTextWordToWidth(tok.text, maxWidth, (part) => ctx.measureText(part).width);
-        for (const chunk of chunks.slice(0, -1)) wrapped.push([{ ...tok, text: chunk }]);
-        const tail = chunks[chunks.length - 1] ?? '';
-        if (tail) { currentLine = [{ ...tok, text: tail }]; currentWidth = ctx.measureText(tail).width; }
-        continue;
-      }
-      if (currentLine.length > 0 && currentWidth + w > maxWidth && !/^\s+$/.test(tok.text)) {
-        while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
-          currentLine.pop();
-        }
-        wrapped.push(currentLine);
-        currentLine = [tok];
-        currentWidth = w;
-      } else {
-        currentLine.push(tok);
-        currentWidth += w;
-      }
+    const groups: RichWordToken[][] = [];
+    for (const tok of tokens) { if (/^\s+$/.test(tok.text)) groups.push([tok]); else if (groups.length && !/^\s+$/.test(groups[groups.length - 1][0].text)) groups[groups.length - 1].push(tok); else groups.push([tok]); }
+    for (const group of groups) {
+      if (/^\s+$/.test(group[0].text) && currentLine.length === 0) continue;
+      const w = group.reduce((sum, tok) => sum + ctx.measureText(tok.text).width, 0);
+      if (currentLine.length > 0 && currentWidth + w > maxWidth && !/^\s+$/.test(group[0].text)) {
+        while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) currentLine.pop();
+        wrapped.push(currentLine); currentLine = [...group]; currentWidth = w;
+      } else { currentLine.push(...group); currentWidth += w; }
     }
     if (currentLine.length > 0) {
       while (currentLine.length > 0 && /^\s+$/.test(currentLine[currentLine.length - 1].text)) {
@@ -3034,11 +3025,15 @@ export function renderMotionDocSubframeToCtx(params: {
     sourceRaw: StageLayer;
     blendMode: StageLayer['blendMode'];
     opacity: number;
+    siblings?: StageLayer[];
+    target: CanvasRenderingContext2D;
+    skipIds?: ReadonlySet<string>;
   }): boolean => {
     const mode = args.contentRaw.trackMatte?.mode ?? 'alpha';
-    const contentCanvas = getPooledCanvas('c2a-matte-content', width, height);
-    const matteCanvas = getPooledCanvas('c2a-matte-source', width, height);
-    const maskCanvas = getPooledCanvas('c2a-matte-mask', width, height);
+    const key = `${args.contentRaw.id}:${args.sourceRaw.id}`;
+    const contentCanvas = getPooledCanvas(`c2a-matte-content:${key}`, width, height);
+    const matteCanvas = getPooledCanvas(`c2a-matte-source:${key}`, width, height);
+    const maskCanvas = getPooledCanvas(`c2a-matte-mask:${key}`, width, height);
     if (!contentCanvas || !matteCanvas || !maskCanvas) return false;
     const contentCtx = contentCanvas.getContext('2d');
     const matteCtx = matteCanvas.getContext('2d');
@@ -3046,8 +3041,10 @@ export function renderMotionDocSubframeToCtx(params: {
     if (!contentCtx || !matteCtx || !maskCtx) return false;
     resetScratchTarget(contentCtx);
     resetScratchTarget(matteCtx);
-    drawStageLayersPass(args.passBeat, args.passDoc, args.passPalette, args.passLocalSec, args.passLocalProgress, [args.contentRaw], false, contentCtx);
-    drawStageLayersPass(args.passBeat, args.passDoc, args.passPalette, args.passLocalSec, args.passLocalProgress, [args.sourceRaw], false, matteCtx);
+    const skipIds = new Set([...(args.skipIds ?? []), args.contentRaw.id, args.sourceRaw.id]);
+    const groupId = (layer: StageLayer) => containerParent(layer, args.siblings ?? [])?.id;
+    drawStageLayersPass(args.passBeat, args.passDoc, args.passPalette, args.passLocalSec, args.passLocalProgress, [args.contentRaw], false, contentCtx, false, false, groupId(args.contentRaw), args.siblings, skipIds);
+    drawStageLayersPass(args.passBeat, args.passDoc, args.passPalette, args.passLocalSec, args.passLocalProgress, [args.sourceRaw], false, matteCtx, false, false, groupId(args.sourceRaw), args.siblings, skipIds);
     try {
       const srcPixels = matteCtx.getImageData(0, 0, width, height);
       const maskPixels = buildTrackMatteMask(srcPixels.data, mode);
@@ -3063,15 +3060,16 @@ export function renderMotionDocSubframeToCtx(params: {
     contentCtx.globalCompositeOperation = 'destination-in';
     contentCtx.drawImage(maskCanvas, 0, 0, width, height);
     contentCtx.restore();
-    ctx.save();
-    ctx.globalAlpha *= clamp(args.opacity, 0, 1);
-    ctx.globalCompositeOperation = canvasCompositeForBlend(args.blendMode);
-    ctx.drawImage(contentCanvas, 0, 0, width, height);
-    ctx.restore();
+    args.target.save();
+    args.target.globalAlpha *= clamp(args.opacity, 0, 1);
+    args.target.globalCompositeOperation = canvasCompositeForBlend(args.blendMode);
+    args.target.drawImage(contentCanvas, 0, 0, width, height);
+    args.target.restore();
     return true;
   };
   const particleBursts: Array<{ layer: StageLayer; cx: number; cy: number; localSec: number; palette: AccessibleStagePalette }> = [];
   const globalOverlays = globalLayersForBeat(doc, beatIndex);
+  const globalSiblings = [...globalOverlays.below, ...globalOverlays.above];
 
   const drawStageLayersPass = (
     passBeat: BeatNode,
@@ -3083,32 +3081,39 @@ export function renderMotionDocSubframeToCtx(params: {
     alreadyEvaluated = false,
     target: CanvasRenderingContext2D | null = null,
     skipProjection = false,
-    skipMotionBlur = false
+    skipMotionBlur = false,
+    groupInnerParentId?: string,
+    scopeLayers?: StageLayer[],
+    matteSkipIds?: ReadonlySet<string>
   ): void => {
     // Phase 6 (C2a): per-layer paint targets `dst` so matte content/source can
     // be isolated to pooled offscreen canvases; the main pass uses the frame ctx.
     const dst: CanvasRenderingContext2D = target ?? ctx;
+    const siblings = scopeLayers ?? passBeat.layers;
     // Matte sources that opted into `hideMatteSource` sketch out of the normal
     // pass but still render into their matte pair's offscreen isolation below.
     const hiddenMatteSourceIds = new Set<string>();
-    if (!target) {
-      for (const candidate of passLayers) {
-        const src = candidate.trackMatte ? resolveTrackMatteSource(passLayers, candidate) : undefined;
-        if (src && src.hideMatteSource && src.kind !== 'model3d') hiddenMatteSourceIds.add(src.id);
-      }
+    for (const candidate of siblings) {
+      const src = candidate.trackMatte ? resolveTrackMatteSource(siblings, candidate) : undefined;
+      if (src && src.hideMatteSource && src.kind !== 'model3d') hiddenMatteSourceIds.add(src.id);
     }
     for (const rawLayer of passLayers) {
-      if (hiddenMatteSourceIds.has(rawLayer.id)) continue;
+      if (hiddenMatteSourceIds.has(rawLayer.id) && !(matteSkipIds?.has(rawLayer.id) && (passLayers.length === 1 || rawLayer.id === groupInnerParentId))) continue;
       // Isolated matte/adjustment re-renders paint raw pixels: adjustment
       // layers grade only the main below-composite, matte links resolve only
       // in the main pass (avoids recursion).
       if (target && rawLayer.kind === 'adjustment') continue;
+      const groupParent = containerParent(rawLayer, siblings);
+      if (groupParent && groupParent.id !== groupInnerParentId && rawLayer.id !== groupInnerParentId) continue;
+      const grouped = Boolean(groupParent && groupParent.id === groupInnerParentId && rawLayer.id !== groupInnerParentId);
+      const renderRaw = grouped ? containerChildRenderLayer(rawLayer, groupParent!, siblings, width, height, { archetype: passDoc.typography.archetype, customFontName: passDoc.brandKit.customFontName }) : rawLayer.id === groupInnerParentId ? { ...rawLayer, parentLayerId: undefined, layoutParentId: undefined } : rawLayer;
+
       const effectiveLayer: StageLayer = alreadyEvaluated
-        ? rawLayer
+        ? renderRaw
         : evaluateMotionLayer(
-            resolveEffectiveLayerMotionProps(rawLayer, passBeat, doc),
+            resolveEffectiveLayerMotionProps(renderRaw, passBeat, doc),
             passLocalSec,
-            passBeat.layers,
+            siblings,
             new Set(),
             aspectRatioValue(doc.format.aspectRatio),
             resolveAudioLevelForLayer(doc, evalTimeSec, rawLayer)
@@ -3128,12 +3133,12 @@ export function renderMotionDocSubframeToCtx(params: {
 
       // Phase 6 (C2a): track matte — isolate content + source to pooled
       // offscreen canvases, mask, composite. Invalid sources render normally.
-      if (!target && effectiveLayer.trackMatte) {
-        const matteSource = resolveTrackMatteSource(passLayers, effectiveLayer);
+      if (effectiveLayer.trackMatte && !matteSkipIds?.has(rawLayer.id)) {
+        const matteSource = resolveTrackMatteSource(siblings, effectiveLayer);
         if (matteSource && matteSource.kind !== 'model3d') {
           if (paintTrackMattedLayer({
             passBeat, passDoc, passPalette, passLocalSec, passLocalProgress,
-            contentRaw: rawLayer, sourceRaw: matteSource,
+            contentRaw: rawLayer, sourceRaw: matteSource, siblings, target: dst, skipIds: matteSkipIds,
             blendMode: effectiveLayer.blendMode, opacity: ent.opacity,
           })) continue;
         }
@@ -3179,17 +3184,51 @@ export function renderMotionDocSubframeToCtx(params: {
 
       const blurPlan = !target && !skipMotionBlur && !alreadyEvaluated ? layerMotionBlurPlan({ layer: rawLayer, beat: passBeat, doc: passDoc, timeSec: passLocalSec, width, height, entranceAt: (l, t) => computeLayerEntranceTransform(l, t, true, passBeat.durationSec), audioLevel: resolveAudioLevelForLayer(doc, evalTimeSec, rawLayer) }) : undefined;
       const hasGhosts = Boolean(blurPlan?.ghosts.length && effectiveLayer.kind !== 'model3d' && effectiveLayer.kind !== 'media' && effectiveLayer.kind !== 'rig_anchor');
-      const projectionPose = resolveEditorLayerProjection(effectiveLayer, rawLayer, passBeat.layers);
+      const projectionPose = resolveEditorLayerProjection(effectiveLayer, renderRaw, siblings);
+      const children = containerChildren(rawLayer, siblings);
+      if (children.length && !alreadyEvaluated && effectiveLayer.kind !== 'model3d' && groupInnerParentId !== rawLayer.id) {
+        const scratch = getPooledCanvas(`container-${rawLayer.id}`, width, height);
+        const groupCtx = scratch?.getContext('2d');
+        const rawPoint = containerStagePosition(rawLayer, siblings, width, height, { archetype: passDoc.typography.archetype, customFontName: passDoc.brandKit.customFontName }); const rawCx = rawPoint.x, rawCy = rawPoint.y;
+        const plane = containerBoxPx(rawLayer, width, height, { archetype: passDoc.typography.archetype, customFontName: passDoc.brandKit.customFontName }, rawPoint.width);
+        const clip = rawLayer.clipContent || Boolean(rawLayer.autoLayout && containerRadius(rawLayer, plane.height) > 0);
+        const identity: StageLayer = { ...rawLayer, x: rawCx / width * 100, y: rawCy / height * 100, widthPct: rawPoint.width / width * 100, scale: 1, rotationDeg: 0, rot3dX: 0, rot3dY: 0, rot3dZ: 0, zDepth: 0, opacity: 1, entrance: 'none', inSec: 0, delaySec: 0, outSec: undefined, motionTarget: undefined, motionKeyframes: rawLayer.motionKeyframes.filter((key) => !['x', 'y', 'scale', 'rotationDeg', 'opacity', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth'].includes(key.channel)) };
+        const passChildren = children.map((child) => ({ ...child, parentLayerId: child.parentLayerId ?? rawLayer.id }));
+        // Retain references in the raw clones so nested containers can discover their own descendants.
+        const flat = [identity, ...passChildren.sort((a, b) => (a.z ?? 0) - (b.z ?? 0))];
+        if (scratch && groupCtx) {
+          resetScratchTarget(groupCtx);
+          if (clip) { groupCtx.save(); drawRoundedRect(groupCtx, rawCx - plane.width / 2, rawCy - plane.height / 2, plane.width, plane.height, containerRadius(rawLayer, plane.height)); groupCtx.clip(); }
+          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, flat, false, groupCtx, false, true, rawLayer.id, siblings, matteSkipIds);
+          if (clip) groupCtx.restore();
+          const pad = Math.max(8, mu * 2);
+          const descendants = (parent: StageLayer, visited = new Set<string>()): StageLayer[] => { if (visited.has(parent.id)) return []; visited.add(parent.id); return containerChildren(parent, siblings).flatMap((child) => [child, ...descendants(child, visited)]); };
+          const extent = descendants(rawLayer).reduce((acc, child) => { const pos = containerStagePosition(child, siblings, width, height); const box = containerBoxPx(child, width, height, undefined, pos.width); return { x: Math.min(acc.x, pos.x - pos.width / 2), y: Math.min(acc.y, pos.y - box.height / 2), right: Math.max(acc.right, pos.x + pos.width / 2), bottom: Math.max(acc.bottom, pos.y + box.height / 2) }; }, { x: rawCx - plane.width / 2, y: rawCy - plane.height / 2, right: rawCx + plane.width / 2, bottom: rawCy + plane.height / 2 });
+          const rect = { x: Math.max(0, Math.floor(extent.x - pad)), y: Math.max(0, Math.floor(extent.y - pad)), width: Math.max(1, Math.min(width, Math.ceil(extent.right + pad)) - Math.max(0, Math.floor(extent.x - pad))), height: Math.max(1, Math.min(height, Math.ceil(extent.bottom + pad)) - Math.max(0, Math.floor(extent.y - pad))) };
+          dst.save(); dst.globalAlpha *= clamp(ent.opacity, 0, 1); dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
+          if (effectiveLayer.blurPx + ent.blurPx > 0.35 && typeof dst.filter === 'string') dst.filter = `blur(${((effectiveLayer.blurPx + ent.blurPx) * (mu / 3.8)).toFixed(1)}px)`;
+          dst.translate(cx, cy); dst.rotate(finalRotDeg * Math.PI / 180); dst.scale(finalScale, finalScale); dst.translate(-rawCx, -rawCy);
+          if (layerProjectionActive(projectionPose)) warpProjectedCanvas(dst, scratch, rect, { x: rawCx, y: rawCy }, projectionPose); else dst.drawImage(scratch, 0, 0);
+          dst.restore(); continue;
+        }
+        // No scratch context (headless/recording): still paint the complete group in order.
+        dst.save(); dst.globalAlpha *= clamp(ent.opacity, 0, 1); dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
+        if (effectiveLayer.blurPx + ent.blurPx > 0.35 && typeof dst.filter === 'string') dst.filter = `blur(${((effectiveLayer.blurPx + ent.blurPx) * (mu / 3.8)).toFixed(1)}px)`;
+        dst.translate(cx, cy); if (Math.abs(finalRotDeg) > 0.05) dst.rotate(finalRotDeg * Math.PI / 180); dst.scale(finalScale, finalScale); dst.translate(-rawCx, -rawCy);
+        if (clip) { dst.save(); drawRoundedRect(dst, rawCx - plane.width / 2, rawCy - plane.height / 2, plane.width, plane.height, containerRadius(rawLayer, plane.height)); dst.clip(); }
+        drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, flat, false, target, false, true, rawLayer.id, siblings, matteSkipIds);
+        if (clip) dst.restore(); dst.restore(); continue;
+      }
       const projection = !skipProjection && effectiveLayer.kind !== 'model3d' && layerProjectionActive(projectionPose);
       if (!target && !effectiveLayer.trackMatte && (projection || hasGhosts)) {
-        const projected = getPooledCanvas('layer-projection', width, height);
+        const projected = getPooledCanvas(`layer-projection-${rawLayer.id}`, width, height);
         const projectedCtx = projected?.getContext('2d');
         if (projected && projectedCtx) {
           resetScratchTarget(projectedCtx);
-          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, [rawLayer], alreadyEvaluated, projectedCtx, true, true);
+          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, [rawLayer], alreadyEvaluated, projectedCtx, true, true, groupInnerParentId, siblings, matteSkipIds);
           let source = projected;
           if (hasGhosts && blurPlan) {
-            const composite = getPooledCanvas('layer-motion-blur', width, height); const compositeCtx = composite?.getContext('2d');
+            const composite = getPooledCanvas(`layer-motion-blur-${rawLayer.id}`, width, height); const compositeCtx = composite?.getContext('2d');
             if (composite && compositeCtx) {
               resetScratchTarget(compositeCtx); compositeCtx.drawImage(projected, 0, 0);
               for (const ghost of blurPlan.ghosts) { compositeCtx.save(); compositeCtx.globalAlpha = Math.min(0.22, ghost.weight * 0.18); compositeCtx.translate(cx + ghost.dxPx, cy + ghost.dyPx); compositeCtx.rotate(ghost.rotDeg * Math.PI / 180); compositeCtx.scale(ghost.scale, ghost.scale); compositeCtx.translate(-cx, -cy); compositeCtx.drawImage(projected, 0, 0); compositeCtx.restore(); }
@@ -3312,8 +3351,12 @@ export function renderMotionDocSubframeToCtx(params: {
         dst.clip();
       }
 
-      const toneColor = resolveTextLayerColor(effectiveLayer, passPalette);
+      const toneColor = effectiveLayer.kind === 'text' || effectiveLayer.kind === 'metric' ? resolveLayerTextInk(effectiveLayer, passPalette, siblings, passDoc, passBeat) : resolveTextLayerColor(effectiveLayer, passPalette);
 
+      if (effectiveLayer.kind === 'text' && !effectiveLayer.text?.trim()) {
+        dst.restore();
+        continue;
+      }
       if (effectiveLayer.kind === 'text') {
         const roleKind =
           effectiveLayer.textRole === 'monoLabel'
@@ -3394,7 +3437,7 @@ export function renderMotionDocSubframeToCtx(params: {
           effectiveLayer.loopMotion === 'marqueeRight';
 
         if (isMarquee) {
-          const cleanStrip = (effectiveLayer.text || 'Tap Edit to change text').replace(/\s*\/\s*/g, '  ·  ');
+          const cleanStrip = repairBrokenWordSlash(effectiveLayer.text ?? '').replace(/\s*\/\s*/g, '  ·  ');
           const dirRight = effectiveLayer.loopMotion === 'marqueeRight';
           const speed = effectiveLayer.loopSpeed ?? 1.0;
           const tokens = tokenizeStyledTextLine(cleanStrip);
@@ -3487,22 +3530,25 @@ export function renderMotionDocSubframeToCtx(params: {
             );
           }
 
-          const lines = wrapRichLines(dst, displayRaw, bw, effectiveLayer.lineHeight !== undefined);
+          const boxCfg = effectiveLayer.boxStyle;
+          const padX = boxCfg ? (boxCfg.paddingXMu ?? 1.8) * mu : 0;
+          const padY = boxCfg ? (boxCfg.paddingYMu ?? 0.9) * mu : 0;
+          const textBw = Math.max(1, bw - padX * 2);
+          const lines = wrapRichLines(dst, displayRaw, textBw, effectiveLayer.lineHeight !== undefined);
           const lineH = fontPx * resolveTextLineHeight(effectiveLayer, stack.lineHeight);
           const totalTextH = lines.length * lineH;
           let startY = -totalTextH * 0.5 + lineH * 0.5;
 
-          if (effectiveLayer.boxStyle) {
-            const boxCfg = effectiveLayer.boxStyle;
-            const padX = (boxCfg.paddingXMu ?? 1.8) * mu;
-            const padY = (boxCfg.paddingYMu ?? 0.9) * mu;
+          let boxX = -bw * 0.5;
+          let boxW = bw;
+          if (boxCfg) {
             const maxLineW = lines.reduce(
               (mx, ln) => Math.max(mx, ln.reduce((s, tok) => s + dst.measureText(tok.text).width, 0)),
               fontPx * 0.6
             );
-            const boxW = boxCfg.hugContent !== false ? Math.min(bw, maxLineW + padX * 2) : bw;
+            boxW = boxCfg.hugContent !== false ? Math.min(bw, maxLineW + padX * 2) : bw;
             const boxH = totalTextH + padY * 2;
-            const boxX =
+            boxX =
               effectiveLayer.align === 'center'
                 ? -boxW * 0.5
                 : effectiveLayer.align === 'right'
@@ -3523,7 +3569,7 @@ export function renderMotionDocSubframeToCtx(params: {
             }
             dst.save();
             dst.fillStyle = boxFill;
-            drawRoundedRect(dst, boxX, boxY, boxW, boxH, boxCfg.radiusPx ?? 12);
+            drawRoundedRect(dst, boxX, boxY, boxW, boxH, clampTextBoxRadius(boxCfg.radiusPx, boxH));
             dst.fill();
             if ((boxCfg.borderWidthPx ?? 1) > 0) {
               dst.strokeStyle = boxCfg.borderColor || passPalette.fgAccent;
@@ -3562,30 +3608,24 @@ export function renderMotionDocSubframeToCtx(params: {
             for (const aLine of authorLines) {
               const rows: typeof rangeEval.tokens[] = [[]];
               let rowW = 0;
-              for (const tok of aLine) {
-                const isWs = /^\s+$/.test(tok.text);
+              for (const group of groupRangeTokensByWord(aLine)) {
+                const isWs = /^\s+$/.test(group[0].text);
                 if (isWs && rows[rows.length - 1].length === 0) continue;
-                const w = dst.measureText(tok.text).width;
-                if (rows[rows.length - 1].length > 0 && rowW + w > bw && !isWs) {
-                  while (rows[rows.length - 1].length > 0 && /^\s+$/.test(rows[rows.length - 1][rows[rows.length - 1].length - 1].text)) {
-                    rows[rows.length - 1].pop();
-                  }
-                  rows.push([tok]);
-                  rowW = w;
-                } else {
-                  rows[rows.length - 1].push(tok);
-                  rowW += w;
-                }
+                const w = group.reduce((sum, tok) => sum + dst.measureText(tok.text).width, 0);
+                if (rows[rows.length - 1].length > 0 && rowW + w > textBw && !isWs) {
+                  while (rows[rows.length - 1].length > 0 && /^\s+$/.test(rows[rows.length - 1][rows[rows.length - 1].length - 1].text)) rows[rows.length - 1].pop();
+                  rows.push([...group]); rowW = w;
+                } else { rows[rows.length - 1].push(...group); rowW += w; }
               }
               for (const row of rows) {
                 const widths = row.map((tok) => dst.measureText(tok.text).width);
                 const totalRowW = widths.reduce((a, b) => a + b, 0);
                 let curX =
                   effectiveLayer.align === 'center'
-                    ? -totalRowW * 0.5
+                    ? boxX + boxW * 0.5 - totalRowW * 0.5
                     : effectiveLayer.align === 'right'
-                    ? bw * 0.5 - totalRowW
-                    : -bw * 0.5;
+                    ? boxX + boxW - padX - totalRowW
+                    : boxX + padX;
                 row.forEach((tok, ti) => {
                   const pose = tok.unitIndex >= 0 ? rangeEval.poses[tok.unitIndex] : undefined;
                   const wordAlpha = pose ? pose.opacity : 1;
@@ -3639,10 +3679,10 @@ export function renderMotionDocSubframeToCtx(params: {
               const totalLineW = dst.measureText(fullLineStr).width;
               const baseLineX =
                 effectiveLayer.align === 'center'
-                  ? -totalLineW * 0.5
+                  ? boxX + boxW * 0.5 - totalLineW * 0.5
                   : effectiveLayer.align === 'right'
-                  ? bw * 0.5 - totalLineW
-                  : -bw * 0.5;
+                  ? boxX + boxW - padX - totalLineW
+                  : boxX + padX;
               let prevAdvW = 0;
               for (let ci = 0; ci < cLine.length; ci++) {
                 const c = cLine[ci];
@@ -3697,10 +3737,10 @@ export function renderMotionDocSubframeToCtx(params: {
               const totalLineW = lineWidths.reduce((a, b) => a + b, 0);
               let curX =
                 effectiveLayer.align === 'center'
-                  ? -totalLineW * 0.5
+                  ? boxX + boxW * 0.5 - totalLineW * 0.5
                   : effectiveLayer.align === 'right'
-                  ? bw * 0.5 - totalLineW
-                  : -bw * 0.5;
+                  ? boxX + boxW - padX - totalLineW
+                  : boxX + padX;
 
               ln.forEach((tok, ti) => {
                 const isWhitespace = /^\s+$/.test(tok.text);
@@ -3795,18 +3835,18 @@ export function renderMotionDocSubframeToCtx(params: {
           passDoc.brandKit.customFontName
         ).fontFamily;
         const statPx = Math.max(16, effectiveLayer.fontSizeMu * mu);
+        const labelPx = Math.max(10, Math.round(mu * 3.1));
         dst.font = `800 ${Math.round(statPx)}px ${statDisplayFont}`;
         if ('letterSpacing' in dst) {
           (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '-0.04em';
         }
-        dst.fillStyle =
-          effectiveLayer.colorTone === 'custom' && effectiveLayer.customColor
-            ? effectiveLayer.customColor
-            : passPalette.fgAccent;
+        dst.fillStyle = toneColor;
         dst.textAlign = effectiveLayer.align;
         dst.textBaseline = 'middle';
         const anchorX =
           effectiveLayer.align === 'center' ? 0 : effectiveLayer.align === 'right' ? bw * 0.5 : -bw * 0.5;
+        const labelCount = effectiveLayer.metricLabel ? (() => { const prior = dst.font; const tracking = 'letterSpacing' in dst ? (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing : ''; dst.font = `500 ${labelPx}px ${statBodyFont}`; if ('letterSpacing' in dst) (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px'; const count = wrapRichLines(dst, effectiveLayer.metricLabel, bw, true).length; dst.font = prior; if ('letterSpacing' in dst) (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = tracking; return count; })() : 0;
+        const geometry = metricTextGeometry(statPx, labelCount, mu);
         const isSlotBlurring = effectiveLayer.countUp && effectiveLayer.rollStyle === 'slotBlur' && rollU < 0.96;
         const slotBlurPx = isSlotBlurring ? (1 - rollU / 0.96) * 3.5 * effectScale : 0;
         const slotJitterY = isSlotBlurring ? Math.sin(passLocalSec * 48) * (1 - rollU) * 3 * effectScale : 0;
@@ -3815,16 +3855,17 @@ export function renderMotionDocSubframeToCtx(params: {
         if (slotBlurPx > 0.25 && typeof dst.filter === 'string') {
           dst.filter = `blur(${slotBlurPx.toFixed(1)}px)`;
         }
-        dst.fillText(displayVal, anchorX, (effectiveLayer.metricLabel ? -mu * 1.8 : 0) + slotJitterY);
+        dst.fillText(displayVal, anchorX, geometry.valueY + slotJitterY);
         dst.restore();
 
         if ('letterSpacing' in dst) {
           (dst as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px';
         }
         if (effectiveLayer.metricLabel) {
-          dst.font = `500 ${Math.max(10, Math.round(mu * 3.1))}px ${statBodyFont}`;
-          dst.fillStyle = passPalette.fgSecondary;
-          dst.fillText(effectiveLayer.metricLabel, anchorX, statPx * 0.52 + mu * 1.4);
+          dst.font = `500 ${labelPx}px ${statBodyFont}`;
+          dst.fillStyle = resolveLayerTextInk({ ...effectiveLayer, colorTone: 'secondary', customColor: undefined }, passPalette, siblings, passDoc, passBeat);
+          const labels = wrapRichLines(dst, effectiveLayer.metricLabel, bw, true);
+          labels.forEach((line, index) => dst.fillText(line.map((token) => token.text).join(''), anchorX, geometry.labelY + index * geometry.labelLinePx));
         }
       } else if (effectiveLayer.kind === 'widget') {
         paintWidgetLayerCanvas(
@@ -3836,7 +3877,7 @@ export function renderMotionDocSubframeToCtx(params: {
           bw,
           passLocalProgress,
           passLocalSec,
-          { siblings: passBeat.layers, loadedImages, loadedVideos }
+          { siblings: siblings, loadedImages, loadedVideos }
         );
       } else if (effectiveLayer.kind === 'vector' || effectiveLayer.kind === 'rig_part') {
         const vectorLayer = resolveVectorSymbol(doc, effectiveLayer);
@@ -4263,7 +4304,7 @@ export function renderMotionDocSubframeToCtx(params: {
       palette,
       localSec,
       localProgress,
-      [...globalOverlays.below].sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
+      [...globalOverlays.below].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)), false, null, false, false, undefined, globalSiblings
     );
   }
 
@@ -4372,7 +4413,7 @@ export function renderMotionDocSubframeToCtx(params: {
       palette,
       localSec,
       localProgress,
-      [...globalOverlays.above].sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
+      [...globalOverlays.above].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)), false, null, false, false, undefined, globalSiblings
     );
   }
 
@@ -4394,7 +4435,8 @@ export function renderMotionDocSubframeToCtx(params: {
   if (doc.watermark.enabled && doc.watermark.tier === 'free') {
     ctx.save();
     ctx.globalAlpha = clamp(doc.watermark.opacity, 0.2, 1);
-    const wmSrc = palette.isDarkStage ? doc.brandKit.logos.white : doc.brandKit.logos.gradient;
+    const watermark = watermarkInk(doc, currentBeat);
+    const wmSrc = doc.brandKit.logos[watermark.logo] ?? doc.brandKit.logos[watermark.logo === 'white' ? 'black' : 'white'];
     const wmImg = wmSrc ? loadedImages.get(wmSrc) : undefined;
     const wmH = Math.max(13, Math.round(height * 0.026));
     const marginX = width * 0.042;
@@ -4411,7 +4453,7 @@ export function renderMotionDocSubframeToCtx(params: {
         'display',
         doc.brandKit.customFontName
       ).fontFamily;
-      ctx.fillStyle = palette.fgSecondary;
+      ctx.fillStyle = watermark.color;
       ctx.font = `800 ${wmH}px ${wmFont}`;
       ctx.textBaseline = 'top';
       const tw = ctx.measureText('M2').width;
@@ -4588,7 +4630,7 @@ export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(dataUrl));
     const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
     return { dataUrl, beatId, frameProgress: progress, timeSec, hash };
-  } finally { rig?.dispose(); }
+  } finally { rig?.dispose(); releasePooledCanvases(); }
 }
 
 function yieldToBrowser(): Promise<void> {
@@ -4693,7 +4735,7 @@ export async function exportStudioDeliverable(
   options: VideoExportOptions
 ): Promise<VideoExportOutcome> {
   const startedAt = Date.now();
-  let doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc)).doc;
+  let doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc, { preserveLocks: true })).doc;
   const tier = options.resolutionTier ?? doc.format.resolutionTier;
   const dims = resolvePixelDimensions(doc.format.aspectRatio, tier);
   // Enforce strict even pixel dimensions for H.264 / YUV420p compatibility
@@ -4704,7 +4746,7 @@ export async function exportStudioDeliverable(
   const includeAudio = options.includeAudio ?? true;
   const requestedFormat: VideoExportFormat = options.format ?? 'mp4';
 
-  let durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc));
+  let durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc, options.preserveBeatIds ? new Set(options.preserveBeatIds) : undefined));
   let totalFrames = Math.max(1, Math.round(durationSec * fps));
 
   const slug =
@@ -4714,6 +4756,7 @@ export async function exportStudioDeliverable(
       .replace(/^-|-$/g, '') || 'm2m-film';
 
   const warnings: string[] = [];
+  const fixedTiming = new Set(options.preserveBeatIds ?? []);
 
   try {
     // 0. If Voiceover is ON, guarantee EVERY scripted beat has a real, fresh 48kHz neural voice clip
@@ -4722,21 +4765,7 @@ export async function exportStudioDeliverable(
       typeof window !== 'undefined' && !/jsdom/i.test(navigator.userAgent || '');
 
     if (includeAudio && doc.audio.voiceoverEnabled && isRealBrowser) {
-      const needsNeuralVoSynthesis = doc.beats.some((b) => {
-        const line = b.voiceoverLine?.trim() || '';
-        if (!line) return false;
-        if (!b.voiceoverAudioDataUrl) return true;
-        // If user recorded/uploaded a custom mic clip (no `voiceoverClipSig`), preserve their mic recording!
-        if (!b.voiceoverClipSig) return false;
-        const expectedSig = computeVoiceClipSignature({
-          voice: b.beatVoice || doc.audio.ttsVoice || 'onyx',
-          rate: doc.audio.voiceRate ?? 1.0,
-          pitch: doc.audio.voicePitch ?? 0,
-          style: doc.audio.voiceStyle ?? 'natural',
-          text: line,
-        });
-        return b.voiceoverClipSig !== expectedSig;
-      });
+      const needsNeuralVoSynthesis = remainingVoiceoverBeatIds(doc).length > 0;
 
       if (needsNeuralVoSynthesis) {
         options.onProgress?.({
@@ -4750,7 +4779,8 @@ export async function exportStudioDeliverable(
         const batch = await requestAllBeatsTtsVoiceover({
           doc,
           byok: options.byok ?? FALLBACK_EXPORT_BYOK,
-          autoSyncTiming: doc.audio.voiceAutoSyncEnabled !== false,
+          autoSyncTiming: doc.audio.voiceAutoSyncEnabled !== false && !doc.constraints,
+          fixedBeatIds: fixedTiming,
           allowBrowserFallback: false,
           onProgress: (done, total) => {
             options.onProgress?.({
@@ -4764,19 +4794,24 @@ export async function exportStudioDeliverable(
         });
 
         if (batch.synthesizedCount > 0) {
-          doc = normalizeMotionDoc(batch.doc);
-          options.onSyncedDoc?.(doc);
+          const merged = mergeAutoVoiceoverClips(doc, batch.doc, fixedTiming);
+          if (merged.overflowedIndices.length) warnings.push(`Voiceover exceeded fixed beat duration on Beat(s) ${merged.overflowedIndices.join(', ')}; explicit timing was preserved and those clips were not applied.`);
+          doc = normalizeMotionDoc(merged.doc, { preserveLocks: true });
+          if (merged.appliedCount) options.onSyncedDoc?.(doc);
         } else {
           warnings.push(
             'Could not synthesize neural voiceover clips online; check network connection for voice export.'
           );
         }
-      } else if (doc.audio.voiceAutoSyncEnabled !== false) {
-        doc = normalizeMotionDoc(computeVoiceoverAutoSyncDoc(doc));
+      } else if (doc.audio.voiceAutoSyncEnabled !== false && !doc.constraints) {
+        const before = doc;
+        doc = normalizeMotionDoc(computeVoiceoverAutoSyncDoc(doc, fixedTiming), { preserveLocks: true });
+        if (doc.beats.some((beat, index) => beat.durationSec !== before.beats[index]?.durationSec)) options.onSyncedDoc?.(doc);
       }
     }
 
-    durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc));
+    for (const [index, beat] of doc.beats.entries()) if (isBeatTimingFixed(doc, beat, fixedTiming) && (beat.voiceoverDurationSec ?? 0) + 0.1 > beat.durationSec) warnings.push(`Voiceover exceeds fixed beat ${index + 1} duration; explicit timing was preserved.`);
+    durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc, fixedTiming));
     totalFrames = Math.max(1, Math.round(durationSec * fps));
 
     // 1. Prepare 48,000 Hz Master Audio Mix
@@ -4789,7 +4824,7 @@ export async function exportStudioDeliverable(
     });
 
     const masterMix = includeAudio
-      ? await prepareExportMasterAudio(doc)
+      ? await prepareExportMasterAudio(doc, fixedTiming)
       : renderMasterMixBuffer(
           {
             ...doc,
@@ -4804,7 +4839,7 @@ export async function exportStudioDeliverable(
               voiceoverEnabled: false,
             },
           },
-          { sampleRate: 48000 }
+          { sampleRate: 48000, preserveBeatIds: fixedTiming }
         );
 
     // Lock video frame count to the exact master audio duration so voiceover is NEVER cut short!
@@ -5291,6 +5326,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
       }
       return await exportViaMediaRecorderFallback({
         doc,
+        format: requestedFormat,
         slug,
         width,
         height,
@@ -5310,6 +5346,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
       });
     } finally {
       threeRig?.dispose();
+      releasePooledCanvases();
     }
   } catch (err) {
     const elapsedMs = Math.max(1, Date.now() - startedAt);
@@ -5317,8 +5354,8 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
     return {
       ok: false,
       blob: null,
-      filename: `${slug}.mp4`,
-      mimeType: 'video/mp4',
+      filename: `${slug}.${requestedFormat === 'webm' ? 'webm' : 'mp4'}`,
+      mimeType: requestedFormat === 'webm' ? 'video/webm' : 'video/mp4',
       width,
       height,
       fps,
@@ -5339,8 +5376,16 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
   }
 }
 
+/** Explicit WebM never silently becomes MP4; MP4 may fall back to WebM on older browsers. */
+export function selectMediaRecorderMime(format: 'mp4' | 'webm', isSupported: (mime: string) => boolean): string | undefined {
+  const webm = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm'];
+  const candidates = format === 'webm' ? webm : ['video/mp4;codecs=avc1', 'video/mp4', ...webm];
+  return candidates.find((mime) => { try { return isSupported(mime); } catch { return false; } });
+}
+
 async function exportViaMediaRecorderFallback(params: {
   doc: MotionDoc;
+  format: 'mp4' | 'webm';
   slug: string;
   width: number;
   height: number;
@@ -5360,6 +5405,7 @@ async function exportViaMediaRecorderFallback(params: {
 }): Promise<VideoExportOutcome> {
   const {
     doc,
+    format,
     slug,
     width,
     height,
@@ -5397,21 +5443,8 @@ async function exportViaMediaRecorderFallback(params: {
   }
   const scratchCtx = scratchCanvas ? scratchCanvas.getContext('2d') : null;
 
-  const mimeCandidates = [
-    'video/mp4;codecs=avc1',
-    'video/mp4',
-    'video/webm;codecs=vp9,opus',
-    'video/webm;codecs=vp8,opus',
-    'video/webm',
-  ];
-  const chosenMime =
-    mimeCandidates.find((m) => {
-      try {
-        return MediaRecorder.isTypeSupported(m);
-      } catch {
-        return false;
-      }
-    }) || 'video/webm';
+  const chosenMime = selectMediaRecorderMime(format, (mime) => MediaRecorder.isTypeSupported(mime)) ?? (format === 'mp4' ? 'video/webm' : undefined);
+  if (!chosenMime) throw new Error('WebM recording is unavailable in this browser. Use MP4 or PNG Sequence + WAV (.zip) export.');
 
   const isMp4Container = chosenMime.startsWith('video/mp4');
   const ext = isMp4Container ? 'mp4' : 'webm';

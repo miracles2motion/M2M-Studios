@@ -1,10 +1,12 @@
-import { isDarkStageMood, stageLayerSchema, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { isDarkStageMood, layerEasingSchema, stageLayerSchema, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import type { SkillComponentRecipe, SkillVariableModePalette, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { collectSkillSlotTokens, fillSkillSlotTokens, skillRecipeLayerName } from '../marketplace/skillImport';
 import { remapSkillThingReferences, resolveSkillThingDefinitions } from '../marketplace/skillThingReferences';
-import { ensureReadableTextAccent, pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
-import { relativeLuminance, resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode, resolveTextLayerColor } from '../stage/stageContrast';
+import { pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
+import { readableInkPair, relativeLuminance, resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode, resolveTextLayerColor } from '../stage/stageContrast';
 import { resolveSkillPaletteTokens, skillHex, skillPaletteForMode, type SkillColorMode } from '../marketplace/skillPalette';
+import { globalChromeRole } from '../stage/globalLayers';
+import { stripStyledTextMarkup } from '../text/styledTextMarkup';
 import { expandVectorMacro } from '../vector/proceduralMacros';
 
 export type ComponentRefStampLayer = Partial<StageLayer> & {
@@ -16,7 +18,7 @@ export type ComponentRefStampLayer = Partial<StageLayer> & {
   overrides?: Record<string, unknown>;
 };
 
-export interface HydrateSkillOptions { mode?: 'light' | 'dark'; colorMode?: SkillColorMode; palette?: Partial<SkillVariableModePalette>; skill?: TasteSkillSpec; occupiedIds?: ReadonlySet<string>; thingDefinitions?: MotionDoc['thingDefinitions'] }
+export interface HydrateSkillOptions { mode?: 'light' | 'dark'; colorMode?: SkillColorMode; palette?: Partial<SkillVariableModePalette>; skill?: TasteSkillSpec; occupiedIds?: ReadonlySet<string>; thingDefinitions?: MotionDoc['thingDefinitions']; motionSignature?: MotionDoc['motionSignature'] }
 const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 const refFields = new Set(['parentLayerId', 'layoutParentId', 'cursorTargetLayerId', 'connectorFromLayerId', 'connectorToLayerId', 'duplicatorPathLayerId', 'frameAssetLayerId', 'sourceLayerId', 'pathLayerId', 'vectorSymbolSourceId', 'focusAnchorA', 'focusAnchorB']);
 
@@ -48,10 +50,6 @@ export function allocateSkillStampBase(recipeId: string, occupiedIds: Iterable<s
   return base;
 }
 
-function slotLabel(slot: string): string {
-  return slot.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
-}
-
 function chartValueSlot(part: SkillComponentRecipe['layers'][number], declared: readonly string[]): string | undefined {
   if (part.kind !== 'widget') return undefined;
   const direct = collectSkillSlotTokens(part.widgetData?.values, declared)[0];
@@ -69,7 +67,7 @@ export function skillRecipeSlotDefaults(recipe: SkillComponentRecipe, palette?: 
     scalarSlots.has(slot) || /^(value|metric|stat|number)$/i.test(slot) && !chartSlots.has(slot) ? '0'
       : chartSlots.has(slot) || /^(values|data)$/i.test(slot) ? '32, 56, 78'
       : /color$/i.test(slot) || /^(accent|secondary)$/i.test(slot) ? (/secondary/i.test(slot) ? palette?.secondary : palette?.accent) ?? '#6366F1'
-      : slotLabel(slot),
+      : '',
   ]));
 }
 
@@ -240,17 +238,28 @@ export function hydrateSkillComponentRef(
     if (stampScale !== 1) merged.scale = clamp((typeof merged.scale === 'number' ? merged.scale : 1) * stampScale, 0.25, 3.5);
     merged.z = clamp(baseZ + localZ, -240, 240);
     delete merged.componentRef;
-    if (typeof layer.inSec === 'number') merged.inSec = layer.inSec;
+    const partStart = typeof part.inSec === 'number' ? part.inSec : part.delaySec ?? 0;
+    if (typeof layer.inSec === 'number') merged.inSec = Number(Math.min(30, layer.inSec + partStart).toFixed(3));
+    else if (typeof layer.delaySec === 'number' && layer.delaySec > 0) merged.inSec = Number(Math.min(30, layer.delaySec + partStart).toFixed(3));
+    else if (part.inSec === undefined && part.delaySec !== undefined && part.delaySec > 0) merged.inSec = part.delaySec;
     if (typeof layer.outSec === 'number') merged.outSec = layer.outSec;
     if (layer.entrance) merged.entrance = layer.entrance;
     if (layer.easing && layer.easing !== 'auto') merged.easing = layer.easing;
     else if (part.easing && part.easing !== 'auto') merged.easing = part.easing;
+    else if (opts.motionSignature?.easing && opts.motionSignature.easing !== 'auto' && layerEasingSchema.options.includes(opts.motionSignature.easing as StageLayer['easing'])) merged.easing = opts.motionSignature.easing as StageLayer['easing'];
+    else if (opts.skill?.motionSignature.easing && opts.skill.motionSignature.easing !== 'auto' && layerEasingSchema.options.includes(opts.skill.motionSignature.easing as StageLayer['easing'])) merged.easing = opts.skill.motionSignature.easing as StageLayer['easing'];
     if (layer.exitAnimation) merged.exitAnimation = layer.exitAnimation;
     if (typeof layer.opacity === 'number') merged.opacity = layer.opacity;
     if (layer.morphId && i === 0) merged.morphId = layer.morphId;
     if (part.kind === 'text') {
       if (i === primary && headline && !headlineSlot) merged.text = headline;
       else if (i === secondary && caption && !captionSlot) merged.text = caption;
+      if (typeof merged.text === 'string' && typeof part.text === 'string' && collectSkillSlotTokens(part.text, declared).length) {
+        const raw = merged.text.trim();
+        const visible = stripStyledTextMarkup(raw).replace(/\{\{[^}]+\}\}/g, '').replace(/[\s*~\[\]=]/g, '');
+        if (!visible) merged.text = '';
+        else if (raw !== merged.text) merged.text = raw;
+      }
     }
     if (part.kind === 'metric') {
       if (layer.metricValue?.trim() && !valueSlot) merged.metricValue = layer.metricValue;
@@ -272,7 +281,7 @@ export function hydrateDocSkillComponents(
   recipes: SkillComponentRecipe[],
   options?: HydrateSkillOptions | TasteSkillSpec
 ): { doc: MotionDoc; hydratedCount: number } {
-  if (!recipes.length) return { doc, hydratedCount: 0 };
+  if (!recipes.length) return { doc: pruneDuplicateSkillChrome(doc), hydratedCount: 0 };
 
   let hydratedCount = 0;
 
@@ -289,7 +298,7 @@ export function hydrateDocSkillComponents(
       const ink = pickReadableInk(palette.accent, palette.inkDark ?? '#090A0D', palette.inkLight ?? '#FFFFFF');
       return { ...base, surface: palette.accent, ink, mutedInk: ink };
     };
-    const beatOptions = { ...opts, mode, thingDefinitions: opts.thingDefinitions ?? doc.thingDefinitions, ...(paletteForMode(mode) ? { palette: paletteForMode(mode) } : {}) };
+    const beatOptions = { ...opts, mode, motionSignature: opts.motionSignature ?? doc.motionSignature, thingDefinitions: opts.thingDefinitions ?? doc.thingDefinitions, ...(paletteForMode(mode) ? { palette: paletteForMode(mode) } : {}) };
     const usedIds = new Set(beat.layers.filter((l) => !l.componentRef).map((l) => l.id));
     const nextLayers: StageLayer[] = [];
 
@@ -320,13 +329,29 @@ export function hydrateDocSkillComponents(
   });
 
   if (hydratedCount === 0) {
-    return { doc, hydratedCount: 0 };
+    return { doc: pruneDuplicateSkillChrome(doc), hydratedCount: 0 };
   }
 
   return {
-    doc: { ...doc, beats: nextBeats },
+    doc: pruneDuplicateSkillChrome({ ...doc, beats: nextBeats }),
     hydratedCount,
   };
+}
+
+
+/** Remove beat-level chrome only when an equivalent global layer owns the same semantic role. */
+export function pruneDuplicateSkillChrome(doc: MotionDoc): MotionDoc {
+  const globals = new Set((doc.globalLayers ?? []).map(globalChromeRole).filter((role): role is 'brand' | 'counter' => Boolean(role)));
+  if (!globals.size) return doc;
+  const isChrome = (layer: StageLayer) => {
+    if (layer.locked || layer.kind === 'text' && layer.text !== undefined && !layer.text.trim()) return false;
+    const semantic = layer.kind === 'text' || layer.kind === 'metric' ? layer : layer.componentRef || layer.componentId || layer.groupId ? { kind: 'text', componentRef: layer.componentRef, componentId: layer.componentId, groupId: layer.groupId } : undefined;
+    const role = semantic ? globalChromeRole(semantic) : undefined;
+    return Boolean(role && globals.has(role));
+  };
+  let changed = false;
+  const beats = doc.beats.map((beat) => { const layers = beat.layers.filter((layer) => !isChrome(layer)); if (layers.length !== beat.layers.length) changed = true; return layers.length === beat.layers.length ? beat : { ...beat, layers }; });
+  return changed ? { ...doc, beats } : doc;
 }
 
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -335,8 +360,8 @@ const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
  * Post-commit WCAG AA contrast auto-fix:
  * For any `text` or `metric` layer with an explicit hex `customColor` whose contrast ratio
  * against its backing surface (`boxStyle.fill` if hex, otherwise the beat's stage mood hex)
- * falls below `minRatio` (4.5:1), smoothly lifts `customColor` via `ensureReadableTextAccent`
- * (falling back to `pickReadableInk`) so Co-Director can never commit invisible dark-on-dark
+ * falls below `minRatio` (4.5:1), flips `customColor` to the stronger Studio ink
+ * so Co-Director can never commit invisible dark-on-dark
  * or washed-out light-on-light text.
  */
 export function autoFixLowContrastText(
@@ -346,19 +371,17 @@ export function autoFixLowContrastText(
   let fixedCount = 0;
 
   const fixLayer = (layer: StageLayer, bgBaseHex: string, siblings: readonly StageLayer[], beat: MotionDoc['beats'][number]): StageLayer => {
-    if (layer.kind !== 'text' && layer.kind !== 'metric') return layer;
+    if (layer.locked || layer.kind !== 'text' && layer.kind !== 'metric' || layer.kind === 'text' && layer.text !== undefined && !layer.text.trim()) return layer;
     const explicit = typeof layer.customColor === 'string' ? layer.customColor.trim() : '';
-    const rawColor = layer.colorTone === 'custom' && HEX_COLOR_RE.test(explicit) ? explicit : resolveTextLayerColor(layer, resolveAccessibleStagePalette(doc, beat));
+    const palette = resolveAccessibleStagePalette(doc, beat);
+    const rawColor = layer.colorTone === 'custom' && HEX_COLOR_RE.test(explicit) ? explicit : layer.kind === 'metric' && layer.colorTone === 'primary' ? palette.fgAccent : resolveTextLayerColor(layer, palette);
     if (!rawColor || !HEX_COLOR_RE.test(rawColor)) return layer;
 
     const surfaceHex = resolveLayerBackingFill(layer, siblings, bgBaseHex, doc, beat);
 
     if (wcagContrastRatio(rawColor, surfaceHex) >= minRatio) return layer;
 
-    let lifted = ensureReadableTextAccent(rawColor, surfaceHex, minRatio);
-    if (wcagContrastRatio(lifted, surfaceHex) < minRatio) {
-      lifted = pickReadableInk(surfaceHex);
-    }
+    const lifted = readableInkPair(surfaceHex);
     fixedCount += 1;
     return { ...layer, colorTone: 'custom', customColor: lifted };
   };

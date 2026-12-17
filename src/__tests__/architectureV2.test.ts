@@ -18,8 +18,8 @@ import { aspectFromOrientationText, isStandaloneOrientationIntent } from '../rai
 import { autoFixLowContrastText } from '../ops/hydrateSkillComponents';
 
 const skill = (): TasteSkillSpec => ({ ...getSkillById('swiss-brutalist-grid')!, id: 'obsidian-atelier-monograph', dimensionProfile: '2d+3d', plates: [{ id: 'specimen', name: 'Specimen', description: '3D specimen with caption', camera: { preset: 'frontClean', move: 'orbitLeft' }, slots: [{ slot: 'hero', kind: 'model3d', x: 40, y: 55, widthPct: 50, align: 'center' }, { slot: 'headline', kind: 'text', x: 8, y: 20, widthPct: 40, align: 'left', componentId: 'swiss-hero-title' }, { slot: 'caption', kind: 'text', x: 8, y: 80, widthPct: 30, align: 'left' }] }] });
-const doc = () => motionDocSchema.parse({ title: 'Native test', format: { aspectRatio: '9:16' }, tasteSkillId: 'swiss-brutalist-grid', beats: [{ id: 'first', role: 'hook', durationSec: 5, layers: [{ id: 'hero', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torus', morphId: 'meridian-rule', x: 50, y: 55, widthPct: 35 }] }, { id: 'second', role: 'mechanism', durationSec: 5, layers: [{ id: 'earlier', kind: 'text', text: 'Earlier', x: 50, y: 30 }] }] });
-const plan = () => implementationPlanSchema.parse({ id: 'plan', title: 'Native', beats: [{ n: 1, title: 'First', durationSec: 5, beatId: 'first' }, { n: 2, title: 'Second', durationSec: 5, beatId: 'second', heroMedium: '3d-primitive', componentRefs: ['swiss-hero-title'], morphAnchors: ['meridian-rule'] }], createdAt: 1, updatedAt: 1 });
+const doc = () => motionDocSchema.parse({ title: 'Native test', format: { aspectRatio: '9:16' }, tasteSkillId: 'swiss-brutalist-grid', beats: [{ id: 'first', role: 'hook', durationSec: 5, layers: [{ id: 'hero', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torus', morphId: 'shared-rule', x: 50, y: 55, widthPct: 35 }] }, { id: 'second', role: 'mechanism', durationSec: 5, layers: [{ id: 'earlier', kind: 'text', text: 'Earlier', x: 50, y: 30 }] }] });
+const plan = () => implementationPlanSchema.parse({ id: 'plan', title: 'Native', beats: [{ n: 1, title: 'First', durationSec: 5, beatId: 'first' }, { n: 2, title: 'Second', durationSec: 5, beatId: 'second', heroMedium: '3d-primitive', componentRefs: ['swiss-hero-title'], morphAnchors: ['shared-rule'] }], createdAt: 1, updatedAt: 1 });
 
 function native(base = doc(), raw: unknown = { beat: { id: 'second', durationSec: 6, layers: [{ id: 'new', kind: 'text', text: 'New', x: 50, y: 60 }] } }, revision = false) {
   return compileNativeBeat(JSON.stringify(raw), { baseDoc: base, targetId: 'second', beatIndex: 1, revision, planBeat: plan().beats[1] });
@@ -40,7 +40,7 @@ describe('Architecture v2 — native beat transaction', () => {
     expect(compiled.ok, compiled.telemetry.syntaxWarnings.join('; ')).toBe(true);
     expect(compiled.doc!.beats[0]).toEqual(base.beats[0]);
     expect(compiled.doc!.beats[1].layers.some((layer) => layer.componentRef === 'swiss-hero-title')).toBe(true);
-    expect(compiled.doc!.beats[1].layers.find((layer) => layer.id === 'new')?.morphId).toBe('meridian-rule');
+    expect(compiled.doc!.beats[1].layers.find((layer) => layer.id === 'new')?.morphId).toBe('shared-rule');
     expect(scopeDocToBeat({ ...compiled.doc!, beats: compiled.doc!.beats.map((beat) => ({ ...beat, durationSec: 9 })) }, base, 'second').beats[0]).toEqual(base.beats[0]);
   });
   it('rejects model-invented GLB bytes and reports invalid layers without deleting prior work', () => {
@@ -86,13 +86,13 @@ describe('Architecture v2 — plates, macros and 9:16 chrome', () => {
     expect(layers.find((layer) => layer.id === 'second-caption')).toMatchObject({ x: 65, y: 76 });
     expect(applySkillBeatPolarity({ colorMode: 'accent' }, active)).toMatchObject({ backgroundOverride: { enabled: true, family: 'solid', preset: 'solidColor', customBgColor: active.palette.accent } });
   });
-  it('produces editable vector geometry and extruded precision gears', () => {
+  it('produces editable vector geometry and rejects retired public macros', () => {
     const vector = expandVectorMacro({ id: 'ticks', kind: 'vector', vectorMacro: 'radialTicks', vectorMacroParams: { count: 12 } });
     expect(vector.vectorPrimitive).toBe('path'); expect((vector.vectorPathData as string).match(/ M /g)?.length).toBe(11); expect(vector.vectorFill).toEqual({ kind: 'none' });
     expect(vector).toMatchObject({ vectorMacro: 'radialTicks', vectorMacroParams: { count: 12 } });
     expect(expandVectorMacro({ ...vector, heightScale: 1.5 }).heightScale).toBe(1.5);
-    const gear = expandVectorMacro({ id: 'gear', kind: 'model3d', vectorMacro: 'precisionGear', vectorMacroParams: { teeth: 12 } });
-    expect(gear).toMatchObject({ kind: 'model3d', assembly3d: 'Extrude3D' }); expect((gear.geometryPathData as string).match(/Z/g)?.length).toBe(2);
+    expect(() => expandVectorMacro({ id: 'gear', kind: 'model3d', vectorMacro: 'precisionGear', vectorMacroParams: { teeth: 12 } })).toThrow(/Unknown/);
+    expect(() => expandVectorMacro({ id: 'frame', kind: 'vector', vectorMacro: 'deviceFrame' })).toThrow(/Unknown/);
     expect(() => expandVectorMacro({ vectorMacro: 'invented' })).toThrow(/Unknown/);
   });
   it('normalizes provider-friendly 3D and widget fields without dropping authored content', () => {
@@ -139,7 +139,7 @@ describe('Architecture v2 — context and scoped QA/judge', () => {
     expect(blocks.map((block) => block.text)).toEqual(buildStaticBuildContext(active).map((block) => block.text));
     expect(blocks.every((block) => block.stable)).toBe(true);
     const context = buildBeatUserContext({ doc: base, plan: plan(), beat: row, tier: 'compact' });
-    expect(context.length).toBeLessThan(7000); expect(context).toContain('meridian-rule'); expect(context).not.toContain('Earlier');
+    expect(context.length).toBeLessThan(7000); expect(context).toContain('shared-rule'); expect(context).not.toContain('Earlier');
     expect(contextTier({ contextLength: 256000, supportsReasoning: true })).toBe('cinema'); expect(contextTier({ contextLength: 32000, supportsReasoning: true })).toBe('compact');
   });
   it('describes only the target and bounds judge revisions', () => {

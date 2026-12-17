@@ -20,6 +20,7 @@ import {
 } from '../types/motionDoc';
 import { parseAssetLibrary } from '../assets/projectAssetLibrary';
 import { layerAuthoringBounds } from '../types/layerBounds';
+import { migrateLegacyVectorMacros } from './legacyVectorMacros';
 
 export interface BuildExportOptions {
   project: ProjectRecord;
@@ -175,7 +176,7 @@ function clampFinite(value: unknown, min: number, max: number): unknown {
 
 export function healImportCandidate(candidate: unknown): unknown {
   if (!candidate || typeof candidate !== 'object') return candidate;
-  const root = candidate as Record<string, unknown>;
+  const root = migrateLegacyVectorMacros(candidate) as Record<string, unknown>;
   const doc = (root.doc && typeof root.doc === 'object' ? root.doc : root) as Record<string, unknown>;
   const beats = Array.isArray(doc.beats) ? doc.beats : [];
   for (const beat of beats) {
@@ -198,7 +199,7 @@ export function healImportCandidate(candidate: unknown): unknown {
       if (typeof l.outSec === 'number' && Number.isFinite(l.outSec)) l.outSec = Math.min(beatDurationSec, l.outSec);
     }
   }
-  return candidate;
+  return root;
 }
 
 function friendlyImportError(error: unknown): Error {
@@ -244,7 +245,7 @@ function rejectRetiredBuiltIn3D(candidate: Record<string, unknown>): void {
 export function importProjectJson(jsonText: string): ProjectRecord {
   let parsed: Record<string, unknown>;
   try {
-    parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    parsed = migrateLegacyVectorMacros(JSON.parse(jsonText)) as Record<string, unknown>;
   } catch {
     throw new Error('That file is not valid JSON. Make sure it contains only the JSON object (starts with { and ends with }) and import again.');
   }

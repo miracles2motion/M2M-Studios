@@ -15,6 +15,7 @@ import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import { computeEffectivePlaybackDurationSec } from '../audio/eventsBus';
 import { ensureCustomFontLoaded } from '../fonts/fontRegistry';
 import { sanitizeNarrationDoc } from '../ops/narrationIntegrity';
+import { releasePooledCanvases } from '../stage/matteAdjustment';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
 import {
@@ -122,6 +123,7 @@ export function encodeRgbaFramesToGif(
 
 export interface GifExportOptions {
   doc: MotionDoc;
+  preserveBeatIds?: readonly string[];
   resolutionTier?: ResolutionTier;
   /** Long-edge clamp in px (default 480). */
   maxEdgePx?: number;
@@ -151,12 +153,12 @@ function slugify(title: string): string {
  */
 export async function exportAnimatedGif(options: GifExportOptions): Promise<VideoExportOutcome> {
   const startedAt = Date.now();
-  const doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc)).doc;
+  const doc = sanitizeNarrationDoc(normalizeMotionDoc(options.doc, { preserveLocks: true })).doc;
   const tier = options.resolutionTier ?? doc.format.resolutionTier;
   const profileDims = resolvePixelDimensions(doc.format.aspectRatio, tier);
   const { width, height } = clampGifDimensions(profileDims.width, profileDims.height, options.maxEdgePx);
   const fps = resolveGifFps(doc.format.fps, options.fpsCap);
-  const durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc));
+  const durationSec = Math.max(0.5, computeEffectivePlaybackDurationSec(doc, options.preserveBeatIds ? new Set(options.preserveBeatIds) : undefined));
   const totalFrames = planGifFrameCount(durationSec, fps);
   const slug = slugify(doc.title);
   const warnings: string[] = [];
@@ -340,6 +342,7 @@ export async function exportAnimatedGif(options: GifExportOptions): Promise<Vide
       };
     } finally {
       threeRig?.dispose();
+      releasePooledCanvases();
     }
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));

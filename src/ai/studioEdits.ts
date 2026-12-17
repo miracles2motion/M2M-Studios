@@ -200,7 +200,7 @@ export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, co
       if (typeof style.radiusPx === 'number' && layer.vectorCornerRadius === undefined) layer.vectorCornerRadius = clampNumber(style.radiusPx, 0, 35);
       notes?.push('shape.boxStyle was auto-healed into a rounded vector with canonical fill/stroke/radius.');
     } else if (!layer.vectorPrimitive && !layer.vectorPathData) {
-      const thin = /line|rule|divider|meridian|hairline|bar|underline/i.test(`${layer.id ?? ''} ${layer.name ?? ''}`);
+      const thin = /line|rule|divider|hairline|bar|underline|arrow|connector|rail|curve|path/i.test(`${layer.id ?? ''} ${layer.name ?? ''}`);
       if (thin) { layer.kind = 'vector'; layer.vectorPrimitive = 'line'; layer.heightScale ??= 0.1; }
       else { layer.shapeKind = 'highlightBlock'; layer.heightScale ??= 0.1; }
       notes?.push('shape without shapeKind was auto-healed into thin native geometry.');
@@ -208,13 +208,13 @@ export function normalizeLayerDialect(value: unknown, stageAspectWH = 16 / 9, co
   }
   if ((layer.kind ?? effectiveKind) === 'vector' && !layer.vectorPrimitive && !layer.vectorMacro && !layer.vectorSymbolId && !layer.vectorSymbolSourceId && (!context?.layer || layer.vectorPrimitive !== undefined || layer.vectorPathData !== undefined || layer.vectorMacro !== undefined || layer.vectorSymbolId !== undefined || layer.vectorSymbolSourceId !== undefined)) {
     if (typeof layer.vectorPathData === 'string' && layer.vectorPathData.trim()) layer.vectorPrimitive = 'path';
-    else { layer.vectorPrimitive = /line|rule|divider|meridian|hairline|bar|underline/i.test(`${layer.id ?? ''} ${layer.name ?? ''}`) ? 'line' : 'roundedRectangle'; notes?.push(`Empty vector was auto-healed to ${layer.vectorPrimitive}.`); }
+    else { const thin = /line|rule|divider|hairline|bar|underline|arrow|connector|rail|curve|path/i.test(`${layer.id ?? ''} ${layer.name ?? ''}`); layer.vectorPrimitive = thin ? 'line' : 'roundedRectangle'; if (thin) { layer.vectorFill ??= { kind: 'none' }; layer.vectorStroke ??= { kind: 'solid', color: typeof layer.customColor === 'string' && /^#[0-9a-f]{3,8}$/i.test(layer.customColor) ? layer.customColor : 'var(--m2m-accent)' }; layer.heightScale ??= 0.1; } notes?.push(`Empty vector was auto-healed to ${layer.vectorPrimitive}.`); }
   }
   if (effectiveKind === 'vector' && (layer.vectorPrimitive === 'roundedRectangle' || layer.vectorPrimitive === 'roundedrectangle') && (layer.vectorCornerRadius === undefined || layer.vectorCornerRadius === 0)) {
     const radius = layer.mediaCornerRadius ?? layer.cornerRadiusPx;
     if (typeof radius === 'number' && Number.isFinite(radius)) { layer.vectorCornerRadius = noteClamp('vectorCornerRadius', radius, 0, 35); notes?.push('layer.mediaCornerRadius/cornerRadiusPx was mapped to vectorCornerRadius on a roundedRectangle vector.'); }
   }
-  if (effectiveKind === 'vector') { delete layer.mediaCornerRadius; delete layer.cornerRadiusPx; }
+  if (effectiveKind === 'vector') { if (typeof layer.vectorPathData === 'string' && layer.vectorPathData.trim() && /line|rule|divider|hairline|bar|underline|arrow|connector|rail|curve|path/i.test(`${layer.id ?? ''} ${layer.name ?? ''}`) && !layer.vectorStroke && !layer.vectorFill) { layer.vectorFill = { kind: 'none' }; layer.vectorStroke = { kind: 'solid', color: typeof layer.customColor === 'string' && /^#[0-9a-f]{3,8}$/i.test(layer.customColor) ? layer.customColor : 'var(--m2m-accent)' }; } delete layer.mediaCornerRadius; delete layer.cornerRadiusPx; }
   if (layer.componentRef) for (const field of ['componentSlots', 'slots', 'slotValues']) {
     const values = layer[field];
     if (isPlainObject(values) && isPlainObject(values[layer.componentRef])) layer[field] = values[layer.componentRef];

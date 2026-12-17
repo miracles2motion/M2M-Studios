@@ -10,7 +10,7 @@
  * Units: pixels at the given frame size W x H. Callers convert to stage percent.
  */
 import type { StageLayer, TypographyArchetype } from './motionDoc';
-import { measureTextBox, resolveTextLineHeight } from '../stage/textMeasure';
+import { measureTextBox, metricTextGeometry, resolveTextLineHeight } from '../stage/textMeasure';
 import { resolveStageFontStack } from '../fonts/fontRegistry';
 import { fontAxisCss, resolveFontAxes } from '../fonts/fontAxes';
 
@@ -64,17 +64,18 @@ export function unscaledLayerBoxPx(layer: StageLayer, W: number, H: number, typo
       lineHeight: lineH,
       legacyLeading: !explicit,
       maxWidthPx: boxWidthPx,
-      paddingXMu: layer.boxStyle?.paddingXMu ?? (explicit && layer.boxStyle ? 1.8 : 0),
-      paddingYMu: layer.boxStyle?.paddingYMu ?? (explicit && layer.boxStyle ? 0.9 : 0),
+      paddingXMu: layer.boxStyle?.paddingXMu ?? (layer.boxStyle ? 1.8 : 0),
+      paddingYMu: layer.boxStyle?.paddingYMu ?? (layer.boxStyle ? 0.9 : 0),
       mu,
       hugContent: Boolean(layer.boxStyle && layer.boxStyle.hugContent !== false),
     });
     widthPx = measured.widthPx;
     heightPx = measured.heightPx;
   } else if (layer.kind === 'metric') {
-    const fontPx = (layer.fontSizeMu || 8) * mu;
-    const labelPx = layer.metricLabel ? 4.6 * mu : 1.2 * mu;
-    heightPx = (fontPx * 1.15 + labelPx) * hScale;
+    const fontPx = Math.max(16, (layer.fontSizeMu || 8) * mu);
+    const body = resolveStageFontStack(typography?.archetype ?? 'geometricModern', 'body', typography?.customFontName);
+    const label = layer.metricLabel ? measureTextBox({ text: layer.metricLabel, fontSizePx: 3.1 * mu, fontWeight: 500, fontFamily: body.fontFamily, lineHeight: 1.2, maxWidthPx: widthPx, mu }) : undefined;
+    heightPx = metricTextGeometry(fontPx, label?.lineCount ?? 0, mu).totalPx * hScale;
   } else if (layer.kind === 'widget') {
     const itemCount = layer.widgetData?.items?.length ?? 0;
     const baseMu = 20.5 + Math.min(5, itemCount) * 2.8;

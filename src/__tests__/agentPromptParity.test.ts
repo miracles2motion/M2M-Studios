@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildMotionStageSystemPrompt } from '../openui/motionStageLibrary';
 import { buildStoryboardSystemPrompt } from '../openui/chatRailLibrary';
+import { buildStaticBuildContext } from '../ai/buildContext';
 import {
   componentSlotSchema,
   lightingRigSchema,
+  layerEasingSchema,
   material3dPresetSchema,
   primitive3dShapeSchema,
 } from '../types/motionDoc';
@@ -65,6 +67,15 @@ describe('In-App Agent Prompt Parity with Engine Capabilities', () => {
     const storyboard = buildStoryboardSystemPrompt({ aspectRatio: '9:16', renderMode: '2.5dSpatial' });
     expect(storyboard).toContain('BYOK Vault');
     expect(storyboard).toContain('never invent a visual clone');
+  });
+
+  it('exposes native SVG, proportional ticks and every easing to both authoring prompts', () => {
+    const director = buildStaticBuildContext().map((block) => block.text).join(' ');
+    for (const easing of layerEasingSchema.options) { expect(prompt).toContain(easing); expect(director).toContain(easing); }
+    expect(prompt).toContain('Native svg compiles to editable grouped vectors');
+    expect(prompt).toContain('radialTicks fits radii proportionally');
+    expect(director).toContain('motionSignature.easing');
+    expect(director).toContain('reading-order stagger');
   });
 
   it('exposes Milestone B demo choreography (live frames, cursor waypoints, follow-zoom, recipes)', () => {

@@ -15,7 +15,7 @@ import {
 import type { SkillComponentRecipe } from '../marketplace/tasteSkillTypes';
 import { pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
 import { isRetiredAsset, validateNewAuthoring } from '../ops/creationPolicy';
-import { autoFixLowContrastText, hydrateDocSkillComponents, hydrateSkillComponentRef } from '../ops/hydrateSkillComponents';
+import { autoFixLowContrastText, hydrateDocSkillComponents, hydrateSkillComponentRef, skillRecipeSlotDefaults } from '../ops/hydrateSkillComponents';
 import { resolveAccessibleStagePalette, resolveTextLayerColor } from '../stage/stageContrast';
 import { motionDocSchema, stageLayerSchema } from '../types/motionDoc';
 import { liveBlendTargetColor } from '../vector/vectorModifiers';
@@ -243,8 +243,28 @@ describe('Taste Skill importer and component compiler v2 fidelity', () => {
     expect(title.groupId).toBe(frame.groupId);
     expect(prop).toMatchObject({ id: 'prop-stamp__prop', componentSourceId: 'prop', x: 72, y: 46, z: 10, assembly3d: 'Primitive3D', primitiveShape: 'torusKnot', pbr: { roughness: 0.21, metalness: 0.8, clearcoat: 0.6 }, surfaceMap: { resolution: 512, albedoSvg: authored[1].layers[0].surfaceMap?.albedoSvg } });
     expect(motionDocSchema.safeParse(hydrated.doc).success).toBe(true);
-    expect(hydrateSkillComponentRef({ id: 'direct', componentRef: 'authored-card' }, authored)[1].text).toBe('Headline');
+    expect(hydrateSkillComponentRef({ id: 'direct', componentRef: 'authored-card' }, authored)[1].text).toBe('');
     expect(hydrateDocSkillComponents(hydrated.doc, authored).hydratedCount).toBe(0);
+  });
+
+  it('leaves unfilled text slots blank and inherits document easing and per-part timing without losing explicit values', () => {
+    const recipe: SkillComponentRecipe = { id: 'timed', name: 'Timed', category: 'card', description: 'Timing and slots', slots: ['title', 'value', 'values', 'accent'], layers: [
+      { id: 'title', kind: 'text', text: '{{title}}', inSec: 0.2, easing: 'auto' },
+      { id: 'authored', kind: 'text', text: 'Authored', delaySec: 0.4, easing: 'quintOut' },
+      { id: 'metric', kind: 'metric', metricValue: '{{value}}' },
+      { id: 'chart', kind: 'widget', widgetKind: 'BarGrowth', widgetData: { values: '{{values}}' as unknown as number[] } },
+    ] };
+    const skill = getSkillById('swiss-brutalist-grid')!;
+    const signature = { entrance: 'editorialMaskSlide', easing: 'expoOut', transitionOut: 'baselineMaskWipe', staggerSec: 0.08 };
+    const defaults = skillRecipeSlotDefaults(recipe, { accent: '#FF4D24' });
+    expect(defaults).toMatchObject({ title: '', value: '0', values: '32, 56, 78', accent: '#FF4D24' });
+    const parts = hydrateSkillComponentRef({ id: 'stamp', componentRef: recipe.id, inSec: 0.5 }, [recipe], { skill, motionSignature: signature });
+    expect(parts[0]).toMatchObject({ text: '', inSec: 0.7, easing: 'expoOut' });
+    expect(parts[1]).toMatchObject({ text: 'Authored', inSec: 0.9, easing: 'quintOut' });
+    expect(parts[2]).toMatchObject({ metricValue: '0', inSec: 0.5, easing: 'expoOut' });
+    expect(parts[3]).toMatchObject({ inSec: 0.5, easing: 'expoOut' });
+    const explicit = hydrateSkillComponentRef({ id: 'explicit', componentRef: recipe.id, easing: 'springGentle', componentSlots: { title: 'Subject copy' } }, [recipe], { skill, motionSignature: signature });
+    expect(explicit[0]).toMatchObject({ text: 'Subject copy', easing: 'springGentle' });
   });
 
   it('switches semantic tokens by beat mood and preserves explicit contrast-checked hex overrides', () => {

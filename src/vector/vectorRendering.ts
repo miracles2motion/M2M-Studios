@@ -1,3 +1,4 @@
+import svgpath from 'svgpath';
 import type { StageLayer, VectorPaint } from '../types/motionDoc';
 import { compoundVectorPaths, createVectorGeometry, parseVectorViewBox, pointsToCubicSvgPath } from './pathEditing';
 import type { VectorPoint } from './pathEditing';
@@ -354,7 +355,7 @@ export function vectorSvgMarkup(
       ? `${revealClip}<clipPath id="${id}-clip" clipPathUnits="userSpaceOnUse"${revealAttr}><path d="${escapeSvg(layer.vectorClipPathData)}" clip-rule="${layer.vectorFillRule}"/></clipPath>`
       : `${revealClip}<mask id="${id}-mask" maskUnits="userSpaceOnUse" ${region} style="mask-type:${layer.vectorMaskMode === 'alpha' ? 'alpha' : 'luminance'}">${layer.vectorMaskMode === 'inverted' ? `<rect ${region} fill="white"/>` : ''}<g${revealAttr}><path d="${escapeSvg(layer.vectorClipPathData)}" fill="${paintValue(layer.vectorMaskPaint, 'mask-paint', maskColor)}" fill-rule="${layer.vectorFillRule}" opacity="${layer.vectorMaskOpacity * layer.vectorMaskPaint.opacity}"/></g></mask>`;
   const dash = vectorDash(layer, progress);
-  const nonScalingStroke = Math.abs((layer.heightScale ?? 1) - 1) > 1e-4 ? ' vector-effect="non-scaling-stroke"' : '';
+  const nonScalingStroke = (layer.vectorNonScalingStroke ?? (Math.abs((layer.heightScale ?? 1) - 1) > 1e-4)) ? ' vector-effect="non-scaling-stroke"' : '';
   /* Phase 6 (C1b): tapered strokes render the stroke as a filled outline
      (shared `taperedStrokeOutline` geometry). Empty outline = fall back to
      the legacy constant-width stroke, so degenerate input never breaks. */
@@ -566,6 +567,34 @@ export function paintVectorCanvas(
   const scaleX = width / box.width;
   const scaleY = height / box.height;
   const dash = vectorDash(layer, progress);
+  const nonScaling = layer.vectorNonScalingStroke ?? (Math.abs((layer.heightScale ?? 1) - 1) > 1e-4);
+  const viewportPaths = new Map<string, Path2D>();
+  const strokePath = (source: string, fallback: Path2D, copy: number): Path2D => {
+    if (!nonScaling) return fallback;
+    const angle = layer.vectorRepeaterRotation * copy * Math.PI / 180;
+    const repeater = Math.pow(layer.vectorRepeaterScale, copy), cos = Math.cos(angle) * repeater, sin = Math.sin(angle) * repeater;
+    const a = cos * scaleX, b = sin * scaleX, c = -sin * scaleY, d = cos * scaleY;
+    const cx = box.minX + box.width / 2, cy = box.minY + box.height / 2;
+    const matrix = [a, b, c, d, -a * cx - c * cy, -b * cx - d * cy] as [number, number, number, number, number, number];
+    const key = `${matrix.join(',')}|${source}`;
+    let path = viewportPaths.get(key);
+    if (!path) { path = new Path2D(svgpath(source).matrix(matrix).abs().round(4).toString()); viewportPaths.set(key, path); }
+    return path;
+  };
+  const stroke = (target: CanvasRenderingContext2D, copy: number, source: string, fallback: Path2D) => {
+    if (nonScaling) {
+      if (Math.abs(scaleX) < 1e-9 || Math.abs(scaleY) < 1e-9) return;
+      // SVG vector-effect suppresses the SVG viewBox/repeater CTM, not the outer CSS layer/camera transform.
+      // Flatten geometry into viewport space, then undo the inner CTM: width and dash stay constant in
+      // viewport units even under nonuniform scale, while the outer Canvas CTM still scales them.
+      target.translate(box.minX + box.width / 2, box.minY + box.height / 2);
+      target.scale(1 / scaleX, 1 / scaleY);
+      const repeater = Math.pow(layer.vectorRepeaterScale, copy);
+      target.scale(1 / repeater, 1 / repeater);
+      target.rotate(-layer.vectorRepeaterRotation * copy * Math.PI / 180);
+    }
+    target.stroke(strokePath(source, fallback, copy));
+  };
   const mask =
     layer.vectorClipPathData && layer.vectorMaskMode !== 'none'
       ? new Path2D(layer.vectorClipPathData)
@@ -598,9 +627,10 @@ export function paintVectorCanvas(
       ghostPaths && overlay
         ? ghostPaths.map((ghost, g) => ({
             path: ghost,
+            data: overlay.paths[g],
             fill: { ...layer.vectorFill, kind: 'solid', color: overlay.fills[g] } as VectorPaint,
           }))
-        : [{ path, fill: layer.vectorFill }];
+        : [{ path, data, fill: layer.vectorFill }];
     if (canvasStacked) {
       for (const entry of canvasFills) {
         if (entry.kind === 'none' || entry.color === 'none') continue;
@@ -643,7 +673,7 @@ export function paintVectorCanvas(
         target.miterLimit = layer.vectorMiterLimit;
         target.setLineDash(dash.array);
         target.lineDashOffset = dash.offset;
-        target.stroke(path);
+        stroke(target, copy, data, path);
         target.restore();
       }
     } else
@@ -688,7 +718,7 @@ export function paintVectorCanvas(
         target.miterLimit = layer.vectorMiterLimit;
         target.setLineDash(dash.array);
         target.lineDashOffset = dash.offset;
-        target.stroke(pass.path);
+        stroke(target, copy, pass.data, pass.path);
         target.restore();
       }
       if (canvasTaperEffective) {

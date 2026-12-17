@@ -10,9 +10,21 @@ export interface StyledTextRun {
 
 const STYLED_MARKUP = /(==[^=]+==|\[\[[^\]]+\]\]|\*[^*]+\*|~~[^~]+~~|~[^~]+~)/g;
 
+/** Repair a slash that split a single short word, without touching intentional labels or technical paths. */
+export function repairBrokenWordSlash(text: string): string {
+  const match = /^([A-Za-z]{5,})(\s*)\/(\s*)([A-Za-z]{1,3})$/.exec(text.trim());
+  if (!match) return text;
+  const [, first, before, after, suffix] = match;
+  if (!before && !after && !(first === first.toUpperCase() && suffix === suffix.toUpperCase())) return text;
+  if (!/^(?:s|es|ed|er|ly|re|ing|ion|ate|ous|ful|less)$/i.test(suffix)) return text;
+  const vowel = (char: string) => /[aeiou]/i.test(char);
+  if (vowel(first.slice(-1)) === vowel(suffix[0])) return text;
+  return first + suffix;
+}
+
 /** Legacy slash line breaks stay intact; escaped and technical slashes stay literal on Stage and export. */
 export function splitStyledTextLines(text: string): string[] {
-  const raw = String(text ?? '');
+  const raw = repairBrokenWordSlash(String(text ?? ''));
   const lines: string[] = [];
   let line = '';
   for (let index = 0; index < raw.length; index++) {

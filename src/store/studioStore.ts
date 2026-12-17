@@ -13,6 +13,7 @@ import { synchronizeVectorSymbols } from '../vector/vectorScene';
 import {
   computeEffectivePlaybackDurationSec,
 } from '../audio/eventsBus';
+import { plannedTimingBeatIds, syncMeasuredVoiceoverTiming } from '../audio/voiceoverState';
 import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
 import { expandRigAnchors } from '../export/projectJson';
@@ -1392,12 +1393,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const draftClone: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
     const parsedDraft = motionDocSchema.parse(updater(draftClone));
     const shrinkWarnings = autoLayoutShrinkReport(parsedDraft);
-    // Import-unlock follow-through: normalizeMotionDoc strips locks on the way
-    // in, which would also erase an explicit in-editor unlock toggle. Re-apply
-    // only the locks the user *intentionally* set in this mutation: a layer/
-    // beat/camera/doc lock that is true in the draft AND was false (or absent)
-    // in the previous doc is an intentional lock-on; everything else stays
-    // unlocked. Conversely a deliberate unlock (true->false) is preserved.
+    // Imports still open unlocked via normalizeMotionDoc. Once an owner sets a
+    // lock in-editor, preserve it across subsequent edits/synthesis; only an
+    // explicit user unlock clears it. Agent/system normalization may not erase it.
     const withIntentionalLocks = (next: MotionDoc): MotionDoc => {
       const prevByBeat = new Map(proj.doc.beats.map((b) => [b.id, b] as const));
       const beats = next.beats.map((beat) => {
@@ -1405,24 +1403,29 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         const prevLayers = new Map((prev?.layers ?? []).map((l) => [l.id, l] as const));
         const layersIntentional = beat.layers.map((layer) => {
           const draftLayer = parsedDraft.beats.find((b) => b.id === beat.id)?.layers.find((l) => l.id === layer.id);
-          const intentional = draftLayer?.locked === true && prevLayers.get(layer.id)?.locked !== true;
-          return intentional ? { ...layer, locked: true } : layer;
+          const locked = draftLayer?.locked === true || source !== 'user' && prevLayers.get(layer.id)?.locked === true;
+          return locked ? { ...layer, locked: true } : layer;
         });
         const prevBeat = prev;
         const draftBeat = parsedDraft.beats.find((b) => b.id === beat.id);
-        const beatIntentional = draftBeat?.locked === true && prevBeat?.locked !== true;
-        const cameraIntentional = draftBeat?.camera.locked === true && prevBeat?.camera.locked !== true;
+        const beatIntentional = draftBeat?.locked === true || source !== 'user' && prevBeat?.locked === true;
+        const cameraIntentional = draftBeat?.camera.locked === true || source !== 'user' && prevBeat?.camera.locked === true;
+        const visualLocked = draftBeat?.visualDurationLocked === true || source !== 'user' && prevBeat?.visualDurationLocked === true;
+        const priorVisual = source !== 'user' && prevBeat?.visualDurationLocked === true ? prevBeat : undefined;
         return {
           ...beat,
           locked: beatIntentional,
+          ...(priorVisual ? { durationSec: priorVisual.durationSec, ...(priorVisual.visualDurationSec !== undefined ? { visualDurationSec: priorVisual.visualDurationSec } : {}) } : {}),
+          ...(visualLocked ? { visualDurationLocked: true } : {}),
           camera: { ...beat.camera, locked: cameraIntentional },
           layers: layersIntentional,
         };
       });
       const locks: Record<string, boolean> = {};
       for (const [key, value] of Object.entries(parsedDraft.locks ?? {})) {
-        if (value === true && proj.doc.locks[key] !== true) locks[key] = true;
+        if (value === true || source !== 'user' && proj.doc.locks[key] === true) locks[key] = true;
       }
+      if (source !== 'user') for (const [key, value] of Object.entries(proj.doc.locks ?? {})) if (value === true) locks[key] = true;
       return { ...next, beats, locks };
     };
     const nextDoc = withIntentionalLocks(synchronizeVectorSymbols(normalizeMotionDoc(parsedDraft), proj.doc));
@@ -2181,7 +2184,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             if (d === undefined) return l;
             return {
               ...l,
-              ...(l.inSec !== undefined ? { inSec: d } : { delaySec: d }),
+              inSec: d,
+              delaySec: d,
               // Ensure staggered layers have a visible entrance if previously set to 'none'
               entrance:
                 mode !== 'simultaneous' && l.entrance === 'none'
@@ -2218,12 +2222,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   seekTo: (timeSec) => {
     const proj = get().activeProject;
     if (!proj) return;
-    const total = proj.doc.beats.reduce((acc, b) => acc + b.durationSec, 0);
+    const timed = syncMeasuredVoiceoverTiming(proj.doc);
+    const total = computeEffectivePlaybackDurationSec(timed, plannedTimingBeatIds(proj.implementationPlan, timed));
     const clamped = Math.max(0, Math.min(total, timeSec));
 
     let acc = 0;
-    let activeBeat = proj.doc.beats[0]?.id ?? null;
-    for (const b of proj.doc.beats) {
+    let activeBeat = timed.beats[0]?.id ?? null;
+    for (const b of timed.beats) {
       if (clamped >= acc && clamped <= acc + b.durationSec + 0.001) {
         activeBeat = b.id;
         break;
@@ -2236,7 +2241,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   stepPlayback: (deltaSec) => {
     const proj = get().activeProject;
     if (!proj || !get().isPlaying) return;
-    const total = computeEffectivePlaybackDurationSec(proj.doc);
+    const timed = syncMeasuredVoiceoverTiming(proj.doc);
+    const total = computeEffectivePlaybackDurationSec(timed, plannedTimingBeatIds(proj.implementationPlan, timed));
     if (total <= 0) return;
 
     let next = get().currentTimeSec + deltaSec;
@@ -2250,8 +2256,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
 
     let acc = 0;
-    let activeBeat = proj.doc.beats[proj.doc.beats.length - 1]?.id ?? null;
-    for (const b of proj.doc.beats) {
+    let activeBeat = timed.beats[timed.beats.length - 1]?.id ?? null;
+    for (const b of timed.beats) {
       if (next >= acc && next < acc + b.durationSec) {
         activeBeat = b.id;
         break;

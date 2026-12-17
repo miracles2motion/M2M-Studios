@@ -10,10 +10,19 @@ export interface SoundPlanResult { doc: MotionDoc; notes: string[] }
  * that is exactly how a film ships silent while looking "done". Voice is the
  * default for narrated films; deliberate silence is respected and disclosed.
  */
-const silentSound = (text: string) => /(?<!not )\b(silent|silence|mute|muted|no sound(?!\s+effects)|no audio|without sound(?!\s+effects)|without audio)\b/.test(text);
-const noMusicSound = (text: string) => /\b(no|without|disable|off)\s+(?:background\s+)?music\b|\bmusic\s*(?:off|disabled|none)\b/.test(text);
-const noVoiceSound = (text: string) => /\b(no|without|disable|off)\s+(?:voiceover|voice|narration)\b|\b(?:voiceover|voice|narration)\s*(?:off|disabled|none)\b/.test(text);
-const noSfxSound = (text: string) => /\b(no|without|disable|off)\s+(?:sound effects|sfx|foley)\b|\b(?:sound effects|sfx|foley)\s*(?:off|disabled|none)\b/.test(text);
+const localSound = /\b(?:under|beneath|at|during|for|on|in|before|after)\s+(?:(?:the|a|an|this|that|final|closing|last|end|opening|first|recap|outro|intro)\s+)*(?:beat|recap|line|ending|end|outro|intro|pause|moment|scene|shot|chapter)\b/;
+const silentSound = (text: string) => {
+  const value = text.trim().toLowerCase();
+  if (/^(?:silent|silence|muted|mute|no audio|no sound|without audio|without sound)[.!]?$/.test(value)) return true;
+  return /\b(?:completely|entirely|fully|totally)\s+(?:silent|muted)\b|\b(?:silent|muted)\s+(?:film|video|project)\b|\b(?:film|video|project)\s+(?:is|will be|should be)?\s*(?:silent|muted)\b|\b(?:no|without)\s+(?:audio|sound)\s+(?:for|throughout|across)\s+(?:the\s+)?(?:whole\s+|entire\s+)?(?:film|video|project)\b|\b(?:whole|entire|film-wide|all)\s+(?:film|video|project|beats)\s+(?:is\s+)?(?:silent|muted)\b/.test(value) && !localSound.test(value);
+};
+const noTrack = (text: string, track: 'music' | 'voice' | 'sfx') => {
+  const pattern = track === 'music' ? /\b(no|without|disable|off)\s+(?:background\s+)?music\b|\bmusic\s*(?:off|disabled|none)\b/g : track === 'voice' ? /\b(no|without|disable|off)\s+(?:voiceover|voice|narration)\b|\b(?:voiceover|voice|narration)\s*(?:off|disabled|none)\b/g : /\b(no|without|disable|off)\s+(?:sound effects|sfx|foley)\b|\b(?:sound effects|sfx|foley)\s*(?:off|disabled|none)\b/g;
+  return [...text.matchAll(pattern)].some((match) => !localSound.test(text.slice(match.index).split(/[,;.!?]/)[0]));
+};
+const noMusicSound = (text: string) => noTrack(text, 'music');
+const noVoiceSound = (text: string) => noTrack(text, 'voice');
+const noSfxSound = (text: string) => noTrack(text, 'sfx');
 
 /** Interpret a Storyboard sound-plan without inventing a music URL or overriding owner silence. */
 export function inferStoryboardSoundPlan(audio: MotionDoc['audio'], soundPlan?: string): MotionDoc['audio'] {
@@ -24,8 +33,10 @@ export function inferStoryboardSoundPlan(audio: MotionDoc['audio'], soundPlan?: 
   const noVoice = noVoiceSound(text);
   const noSfx = noSfxSound(text);
   const normalized = text.replace(/[^a-z0-9]/g, '');
-  const bed = musicBedSchema.options.find((value) => value !== 'none' && normalized.includes(value.toLowerCase()));
-  const pack = soundPackSchema.options.find((value) => value !== 'silent' && normalized.includes(value.toLowerCase()));
+  const namedBed = musicBedSchema.options.find((value) => value !== 'none' && normalized.includes(value.toLowerCase()));
+  const bed = namedBed ?? (/\blofi|lo-fi\b/.test(text) ? 'lofiChord' : /\bpiano\b/.test(text) ? 'pianoChord' : /\belectronic|drone\b/.test(text) ? 'editorialDrone' : /\bpulse\b/.test(text) ? 'warmPulse' : undefined);
+  const namedPack = soundPackSchema.options.find((value) => value !== 'silent' && normalized.includes(value.toLowerCase()));
+  const pack = namedPack ?? (/\b(?:click|tick|glass)\b/.test(text) ? /warm|tactile|analog/.test(text) ? 'warmTactile' : 'cleanGlass' : /\btactile\b/.test(text) ? 'warmTactile' : undefined);
   const musicIntent = /music|score|soundtrack|bed|ambient|drone|piano|pluck|marimba|groove|pulse|chill|lofi/.test(text);
   const sfxIntent = /sfx|foley|sound effects|whoosh|click|chime|impact|tactile|glass|analog|transition sound/.test(text);
   const out = { ...audio };
@@ -34,6 +45,7 @@ export function inferStoryboardSoundPlan(audio: MotionDoc['audio'], soundPlan?: 
   if (silent || noSfx) { out.sfxEnabled = false; out.soundPack = 'silent'; }
   else if (pack || sfxIntent) { out.sfxEnabled = true; out.soundPack = pack ?? (audio.soundPack !== 'silent' ? audio.soundPack : 'warmTactile'); }
   if (silent || noVoice) out.voiceoverEnabled = false;
+  else if (/\b(?:spoken|narration|voiceover|voice)\b/.test(text)) out.voiceoverEnabled = true;
   return out;
 }
 
@@ -46,7 +58,7 @@ export function ensureSoundPlan(candidate: MotionDoc, base: MotionDoc, storyboar
       `Removed production notes from ${sanitized.clearedBeatIds.length} narration field(s); those words were directions, not speech, so they will not be read aloud.`
     );
   }
-  let defaults = { ...doc.audio };
+  let defaults = { ...(base.audio.selectionSource === 'user' && doc.audio.selectionSource !== 'user' ? base.audio : doc.audio) };
   if (defaults.selectionSource !== 'user') {
     const patch = skill?.docPatch?.audio as Partial<MotionDoc['audio']> | undefined;
     const sound = (storyboardSoundPlan ?? '').toLowerCase();
@@ -74,18 +86,19 @@ export function ensureSoundPlan(candidate: MotionDoc, base: MotionDoc, storyboar
     const silent = silentSound(sound);
     const noMusic = noMusicSound(sound);
     const noSfx = noSfxSound(sound);
-    const namedBed = musicBedSchema.options.some((bed) => bed !== 'none' && normalized.includes(bed.toLowerCase()));
-    const namedPack = soundPackSchema.options.some((pack) => pack !== 'silent' && normalized.includes(pack.toLowerCase()));
+    const namedBed = musicBedSchema.options.some((bed) => bed !== 'none' && normalized.includes(bed.toLowerCase())) || /piano|pulse|electronic|drone|lofi/.test(sound);
+    const namedPack = soundPackSchema.options.some((pack) => pack !== 'silent' && normalized.includes(pack.toLowerCase())) || /click|tick|tactile/.test(sound);
     if (!silent && !noMusic && !namedBed && patch.musicEnabled !== undefined) inferred = { ...inferred, musicEnabled: patch.musicEnabled };
     if (!silent && !noMusic && !namedBed && patch.musicBed !== undefined) inferred = { ...inferred, musicBed: patch.musicBed, ...(patch.musicEnabled === undefined ? { musicEnabled: patch.musicBed !== 'none' } : {}) };
     if (!silent && !noSfx && !namedPack && patch.sfxEnabled !== undefined) inferred = { ...inferred, sfxEnabled: patch.sfxEnabled };
     if (!silent && !noSfx && !namedPack && patch.soundPack !== undefined) inferred = { ...inferred, soundPack: patch.soundPack, ...(patch.sfxEnabled === undefined ? { sfxEnabled: patch.soundPack !== 'silent' } : {}) };
   }
+  if (storyboardSoundPlan?.trim() && (musicIntentFromPlan(storyboardSoundPlan) || sfxIntentFromPlan(storyboardSoundPlan))) inferred = { ...inferred, selectionSource: inferred.selectionSource === 'unset' ? 'agent' : inferred.selectionSource };
   if (JSON.stringify(inferred) !== JSON.stringify(doc.audio)) { doc = { ...doc, audio: inferred }; notes.push('Applied the Storyboard sound plan to valid Studio music and SFX presets.'); }
   const lines = doc.beats.filter((beat) => beat.voiceoverLine?.trim()).length;
 
-  if (lines > 0 && !doc.audio.voiceoverEnabled && (base.audio.voiceoverEnabled || base.audio.selectionSource === 'user' || (silentSound((storyboardSoundPlan ?? '').toLowerCase()) || noVoiceSound((storyboardSoundPlan ?? '').toLowerCase())))) {
-    notes.push('Voiceover was turned off this turn; the narration lines are kept but will not be spoken unless you re-enable voice.');
+  if (lines > 0 && !doc.audio.voiceoverEnabled && (silentSound((storyboardSoundPlan ?? '').toLowerCase()) || noVoiceSound((storyboardSoundPlan ?? '').toLowerCase()) || base.audio.voiceoverEnabled || base.audio.selectionSource === 'user' || doc.audio.selectionSource === 'user')) {
+    notes.push('Voiceover stays off: the narration lines are kept but will not be spoken unless you re-enable voice.');
   } else if (lines > 0 && !doc.audio.voiceoverEnabled) {
     doc = { ...doc, audio: { ...doc.audio, voiceoverEnabled: true, selectionSource: doc.audio.selectionSource === 'unset' ? 'agent' : doc.audio.selectionSource } };
     notes.push(`Narration was written for ${lines} beat(s) but voiceover was off — Studio Neural voice is now enabled and clips will synthesize automatically (playback stays silent until they land, rather than mixing voices).`);
@@ -106,6 +119,9 @@ export function describeSoundPlan(doc: MotionDoc): string {
   const music = doc.audio.musicEnabled || doc.audio.openverseMusicUrl || doc.audio.customMusicDataUrl ? 'music on' : 'no music';
   return `${voice}; ${music}`;
 }
+
+const musicIntentFromPlan = (text: string) => /music|score|soundtrack|bed|ambient|drone|piano|pluck|marimba|groove|pulse|chill|lofi/i.test(text);
+const sfxIntentFromPlan = (text: string) => /sfx|foley|sound effects|whoosh|click|tick|chime|impact|tactile|glass|analog|transition sound/i.test(text);
 
 const KIND_BEDS: Record<string, string[]> = {
   explainer: ['acousticMarimba', 'minimalPluck', 'pianoChord', 'warmPulse'],

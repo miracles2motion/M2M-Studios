@@ -11,7 +11,7 @@ import type {
 import { mapLayerSoundCueToSpriteSlice, type SndSpriteSliceName } from './foleySynth';
 import { cursorChoreographyClicks, cursorClickCueForIndex } from '../stage/primitives';
 import { computeBeatVoiceCadence, measureScriptSpeechTiming } from './voiceCatalog';
-import { scaleBeatTiming, synthesizedBeatDuration } from './voiceoverState';
+import { isBeatTimingFixed, scaleBeatTiming, syncMeasuredVoiceoverTiming, synthesizedBeatDuration } from './voiceoverState';
 
 /**
  * Picks a tailored, cinema-appropriate Studio Sound Pack + CC0 Music Loop for any MotionDoc
@@ -483,13 +483,13 @@ export function estimateVoiceoverDurationSec(
  * tight visual timing (e.g. a 20–25s music-only cut), while when Voiceover is ON no beat ever cuts off
  * another beat's narration or rushes without breathing room!
  */
-export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
+export function computeVoiceoverAutoSyncDoc(doc: MotionDoc, fixedBeatIds?: ReadonlySet<string>): MotionDoc {
   const voiceRate = doc.audio.voiceRate ?? 1.0;
   const breathPause = doc.audio.voiceBreathPause ?? 0.45;
   const totalBeats = doc.beats.length;
 
   const nextBeats = doc.beats.map((beat, idx) => {
-    if (beat.locked) return beat;
+    if (isBeatTimingFixed(doc, beat, fixedBeatIds)) return beat;
     const isFinalBeat = idx === totalBeats - 1;
     const isFinalCta = isFinalBeat && beat.role === 'cta';
     const hasVo =
@@ -498,8 +498,8 @@ export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
     if (!hasVo) return beat;
 
     const measuredVo = typeof beat.voiceoverDurationSec === 'number' && beat.voiceoverDurationSec > 0.2 ? beat.voiceoverDurationSec : undefined;
-    const staleVisual = measuredVo !== undefined && typeof beat.visualDurationSec === 'number' && beat.visualDurationSec > measuredVo + 1.2 && !beat.visualDurationLocked;
-    const preservedVisualSec = typeof beat.visualDurationSec === 'number' && beat.visualDurationSec >= 0.8 && !staleVisual ? beat.visualDurationSec : measuredVo !== undefined && beat.durationSec > measuredVo + 1.2 && !beat.visualDurationLocked ? undefined : beat.durationSec;
+    const staleVisual = measuredVo !== undefined && typeof beat.visualDurationSec === 'number' && beat.visualDurationSec > measuredVo + 1.2;
+    const preservedVisualSec = typeof beat.visualDurationSec === 'number' && beat.visualDurationSec >= 0.8 && !staleVisual ? beat.visualDurationSec : measuredVo !== undefined && beat.durationSec > measuredVo + 1.2 ? undefined : beat.durationSec;
 
     const readFloor = computeBeatReadTimeFloorSec(beat);
     const voFloor = estimateVoiceoverDurationSec(beat, {
@@ -511,7 +511,7 @@ export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
       breathPause,
     });
     const syncedSec = measuredVo !== undefined
-      ? beat.visualDurationLocked ? Math.max(preservedVisualSec ?? 0, voFloor) : voFloor
+      ? voFloor
       : Math.min(30.0, Math.max(1.8, preservedVisualSec ?? 0, readFloor, voFloor));
 
     return {
@@ -537,7 +537,7 @@ export function computeVoiceoverAutoSyncDoc(doc: MotionDoc): MotionDoc {
  * so a 20–25s visual cut immediately snaps back to its tight musical timing!
  */
 export function restoreVisualTimingOnVoiceOff(doc: MotionDoc): MotionDoc {
-  const shouldRestoreVisual = doc.audio.voiceAutoSyncEnabled !== false;
+  const shouldRestoreVisual = doc.audio.voiceAutoSyncEnabled !== false && !doc.constraints;
   return {
     ...doc,
     audio: {
@@ -546,7 +546,7 @@ export function restoreVisualTimingOnVoiceOff(doc: MotionDoc): MotionDoc {
     },
     beats: shouldRestoreVisual
       ? doc.beats.map((beat) => {
-          if (beat.locked || typeof beat.visualDurationSec !== 'number') return beat;
+          if (beat.locked || beat.visualDurationLocked || typeof beat.visualDurationSec !== 'number') return beat;
           return {
             ...beat,
             durationSec: Number(Math.max(1.0, Math.min(30.0, beat.visualDurationSec)).toFixed(2)),
@@ -561,19 +561,21 @@ export function restoreVisualTimingOnVoiceOff(doc: MotionDoc): MotionDoc {
  * Computes the effective timeline end time (`seconds`), extending the final beat hold if
  * `voiceoverEnabled` is ON and auto-sync is enabled; with auto-sync disabled, authored beat durations are a hard cap.
  */
-export function computeEffectivePlaybackDurationSec(doc: MotionDoc): number {
-  const nominalTotal = doc.beats.reduce((sum, b) => sum + b.durationSec, 0);
-  if (nominalTotal <= 0 || !doc.audio.voiceoverEnabled || doc.beats.length === 0 || doc.audio.voiceAutoSyncEnabled === false) {
+export function computeEffectivePlaybackDurationSec(doc: MotionDoc, preserveBeatIds?: ReadonlySet<string>): number {
+  const timed = syncMeasuredVoiceoverTiming(doc, preserveBeatIds);
+  const nominalTotal = timed.beats.reduce((sum, b) => sum + b.durationSec, 0);
+  if (nominalTotal <= 0 || !timed.audio.voiceoverEnabled || timed.beats.length === 0 || timed.audio.voiceAutoSyncEnabled === false || timed.constraints) {
     return nominalTotal;
   }
 
   const breathPause = doc.audio.voiceBreathPause ?? 0.45;
-  const totalBeats = doc.beats.length;
+  const totalBeats = timed.beats.length;
   let maxRequiredEnd = nominalTotal;
   let cursor = 0;
 
-  doc.beats.forEach((beat, idx) => {
+  timed.beats.forEach((beat, idx) => {
     const isFinal = idx === totalBeats - 1;
+    if (isBeatTimingFixed(timed, beat, preserveBeatIds)) { cursor += beat.durationSec; return; }
     const cadence = computeBeatVoiceCadence(beat, idx, totalBeats, breathPause);
     if (typeof beat.voiceoverDurationSec === 'number' && beat.voiceoverDurationSec > 0.2) {
       if (beat.durationSec < beat.voiceoverDurationSec + 0.35) {

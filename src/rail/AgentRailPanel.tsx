@@ -12,7 +12,7 @@ import { compileNativeBeat, extractNativeBeat } from '../ai/nativeBeat';
 import { classifyProviderError, computeRetryDelayMs, isVisionInputRejection, isVisionUnavailableReply } from '../ai/providerErrors';
 import { isProviderCapacityFailure, isProviderRecoveryReason, PROVIDER_CAPACITY_BACKOFF_MS, providerRecoveryMessage } from '../ai/providerRecovery';
 import { applyTasteSkillToDoc, buildSkillPromptPack, enforceSkillRulesOnDoc, getSkillById, resolveNamedSkillRequest } from '../marketplace/tasteSkillsRegistry';
-import { autoFixLowContrastText, hydrateDocSkillComponents } from '../ops/hydrateSkillComponents';
+import { autoFixLowContrastText, hydrateDocSkillComponents, pruneDuplicateSkillChrome } from '../ops/hydrateSkillComponents';
 import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, scopeDocToBeat, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { analyzeReferenceVideoFile, buildReferenceCloneDecompositionPrompt } from '../ai/referenceVideoCloner';
 import { buildJudgeRevisionInstruction, describeChangedBeatsForJudge, judgeFixPolicy, runBlindJudge, type JudgeTransport } from '../ai/designJudge';
@@ -25,6 +25,8 @@ import { compileOpenUILangToDoc, type OpenUICompileResult } from '../openui/moti
 import { applyStudioEdits } from '../ai/studioEdits';
 import { analyzeBeatOverlaps, analyzeDesignRichness, analyzeLayoutOverlaps, guardAgentBeatGeometry, repairLayoutOverlaps } from '../ops/layoutGuard';
 import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicLoop } from '../audio/openverseAudioClient';
+import { requestAllBeatsTtsVoiceover } from '../audio/liveStudioAudioPlayer';
+import { completeRemainingVoiceover, remainingVoiceoverBeatIds } from '../audio/voiceoverState';
 import { markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
 import { traceLogoDataUrl } from '../vector/logoDnaEngine';
@@ -597,7 +599,6 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     const activeSkill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
     const artworkChanged = g.phase === 'build' || doc.beats.length !== g.project.doc.beats.length || doc.beats.some((beat, index) => JSON.stringify(beat.layers) !== JSON.stringify(g.project.doc.beats[index]?.layers));
     if (brief) doc = enforceBriefTokens(doc, brief).doc;
-    if (artworkChanged && (brief || activeSkill)) doc = applyMotionFloor(doc, brief).doc;
     if (artworkChanged && brief) doc = applyLaunchFloor(doc, brief).doc;
     if (brief) {
       if (!doc.tasteSkillId) {
@@ -611,6 +612,8 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     if (activeSkill && artworkChanged) {
       doc = enforceSkillRulesOnDoc(doc, activeSkill).doc;
     }
+    if (artworkChanged && (brief || activeSkill || doc.motionSignature)) doc = applyMotionFloor(doc, brief).doc;
+    doc = pruneDuplicateSkillChrome(doc);
     if (scopeBeatId || g.phase === 'build') doc = guardAgentBeatGeometry(doc, scopeBeatId).doc;
     doc = autoFixLowContrastText(doc).doc;
     // Phase 1 quality loop: deterministic audit of the exact doc about to
@@ -800,9 +803,9 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       try { audit = auditBeatQuality(project.doc, beatId, project.creativeBrief); } catch { /* advisory */ }
       const basePolicy = judgeFixPolicy(round, verdict, project.creativeBrief?.subjectKind ?? 'general');
       const qaFloor = skill ? 85 : 80;
-      const policy = basePolicy === 'accept' && audit && audit.qa.score < qaFloor ? round >= 2 ? 'ask-owner' : 'revise' : basePolicy;
+      const policy = basePolicy;
       judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: policy === 'accept' ? 'parsed-pass' : 'parsed-fail', judgeScore: verdict.score };
-      if (policy === 'accept') { finish('reply', `passed (${verdict.score}/10, subject recognized).`, lastCompiled); return; }
+      if (policy === 'accept') { finish('passed', `passed (${verdict.score}/10${audit && audit.qa.score < qaFloor ? `; technical QA ${audit.qa.score}/100 is advisory` : ', subject recognized'}).`, lastCompiled); return; }
       if (policy === 'ask-owner') { finish('failed', `judge still scored ${verdict.score}/10 after two scoped revisions; the committed change stands. Review this beat or ask for an edit.`, lastCompiled); return; }
       const revision = buildJudgeRevisionInstruction(verdict, beatId);
       const auditRepair = audit && (!audit.pass || audit.qa.score < qaFloor) ? `\n\n${buildRepairInstruction(audit, { beatId, request: text })}${audit.qa.score < qaFloor ? `\nQA score ${audit.qa.score}/100; target ${qaFloor}/100.` : ''}` : '';
@@ -1567,8 +1570,9 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       // round). Advisory richness notes must never throw away a clean, 0-overlap beat and
       // waste 2+ minutes re-generating it.
       const scopedBeat = (docBeatId ? compiled.doc.beats.find((candidate) => candidate.id === docBeatId) : undefined) ?? compiled.doc.beats[n - 1];
+      const timedDoc = compiled.doc;
       state().setAgentActivity({ kind: 'building', beatN: n, beatM: planAtStart.beats.length, label: 'Checking layout and Skill rules…', detail: 'Validating the beat, checking overlaps and contrast before it is applied.', phase: 'checking' });
-      const geometry = guardAgentBeatGeometry(compiled.doc, scopedBeat?.id);
+      const geometry = guardAgentBeatGeometry(timedDoc, scopedBeat?.id);
       const guardedDoc = geometry.doc;
       compiled = { ...compiled, doc: guardedDoc };
       const beatOverlaps = scopedBeat ? analyzeBeatOverlaps(guardedDoc, guardedDoc.beats.find((item) => item.id === scopedBeat.id) ?? scopedBeat) : [];
@@ -1624,6 +1628,21 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
   };
 
   /** Auto-only driver: build sequentially from beat `fromN` to the end — never more than one beat per provider turn, never an owner gate between beats. Pause/queue are consumed only at beat boundaries. */
+  const completeBuildVoiceover = async (g: Pick<Generation, 'project'>): Promise<boolean> => {
+    const project = state().activeProject; if (!project || project.id !== g.project.id) return false;
+    const pending = remainingVoiceoverBeatIds(project.doc); if (!pending.length) return true;
+    state().appendRailMessage('agent', 'The film is built. I’m generating the remaining voiceover before it is ready to export.');
+    try {
+      const merged = await completeRemainingVoiceover({ doc: project.doc, request: async (ids, fixed) => (await requestAllBeatsTtsVoiceover({ doc: project.doc, byok: state().byok, autoSyncTiming: project.doc.audio.voiceAutoSyncEnabled !== false && !project.doc.constraints, fixedBeatIds: fixed, allowBrowserFallback: false, beatIds: [...ids] })).doc, latest: () => { const latest = state().activeProject; return latest?.id === project.id ? latest.doc : undefined; } });
+      if (!merged) return false;
+      if (merged.appliedCount) state().mutateDoc('build_complete_voiceover', `Generated ${merged.appliedCount} voiceover clip(s) at Build completion`, () => merged.doc, 'system');
+      if (merged.overflowedIndices.length) state().appendRailMessage('agent', `Voiceover exceeded fixed beat duration on Beat(s) ${merged.overflowedIndices.join(', ')}; kept other fitting clips.`);
+      const remaining = remainingVoiceoverBeatIds(state().activeProject?.doc);
+      state().appendRailMessage('agent', remaining.length ? `Voiceover is still pending for ${remaining.length} beat(s); retry synthesis before exporting if you need the voice.` : 'Voiceover is ready to export.');
+      return remaining.length === 0;
+    } catch (error) { if (state().activeProject?.id === project.id) state().appendRailMessage('agent', `Voiceover is still pending; retry synthesis before exporting. ${error instanceof Error ? error.message : ''}`); return false; }
+  };
+
   const runPlanDriver = async (fromN: number) => {
     const startProject = state().activeProject;
     if (!startProject?.implementationPlan || generationRef.current) return;
@@ -1658,7 +1677,8 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
               return;
             }
             if (liveNow.status !== 'complete') state().setImplementationPlan(withPlanStatus(liveNow, 'complete'), { summary: 'Implementation plan complete: every beat is on the canvas.' });
-            state().appendRailMessage('agent', '✓ The film is built — all ' + liveNow.beats.length + ' beats, one at a time.\n\n' + formatPlanChecklist(liveNow.status === 'complete' ? liveNow : { ...liveNow, status: 'complete' }) + '\n\nPlay it from the top, export it, or ask me for edits beat by beat.');
+            const voiceReady = await completeBuildVoiceover(g);
+            state().appendRailMessage('agent', '✓ The film is built — all ' + liveNow.beats.length + ' beats, one at a time.\n\n' + formatPlanChecklist(liveNow.status === 'complete' ? liveNow : { ...liveNow, status: 'complete' }) + (voiceReady ? '\n\nPlay it from the top, export it, or ask me for edits beat by beat.' : '\n\nThe visual cut is ready; retry the pending voiceover before exporting with narration.'));
             return;
           }
           n = nx.n;
@@ -1690,14 +1710,16 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
             if (finalAudit.qa.score < 85) {
               const weakest = advanced.plan.beats.map((beat) => ({ beat, audit: (beat.beatId ? fresh.doc.beats.find((item) => item.id === beat.beatId) : fresh.doc.beats[beat.n - 1]) ? auditBeatQuality(fresh.doc, (beat.beatId ?? fresh.doc.beats[beat.n - 1]?.id)!, fresh.creativeBrief) : undefined })).filter((entry) => entry.audit).sort((a, b) => a.audit!.qa.score - b.audit!.qa.score)[0]?.beat;
               const next = weakest ? { ...markBeatNeedsChange(advanced.plan, weakest.n), status: 'paused' as const } : { ...advanced.plan, status: 'paused' as const };
-              state().setImplementationPlan(next, { summary: `Final Skill QA ${finalAudit.qa.score}/100${weakest ? `; beat ${weakest.n} needs a focused revision` : '; review the remaining quality findings'}.`, source: 'system' });
-              state().setLastStopReason(`Final Skill QA ${finalAudit.qa.score}/100${weakest ? `; beat ${weakest.n} needs a focused revision` : '; review the remaining quality findings'}.`);
-              state().appendRailMessage('agent', `The artwork is saved, but final Skill QA is ${finalAudit.qa.score}/100 (target 85). ${weakest ? `Beat ${weakest.n} needs a focused revision before completion; earlier work is preserved.` : 'Review the remaining quality findings before completing the film.'}`);
+              const exact = [formatAuditSummary(finalAudit), ...finalAudit.rejectedOps.map((op) => `Rejected operation: ${op}`), ...finalAudit.overlaps.map((overlap) => overlap.message)].filter(Boolean).join('; ');
+              state().setImplementationPlan(next, { summary: exact.slice(0, 4000), source: 'system' });
+              state().setLastStopReason(exact.slice(0, 4000));
+              state().appendRailMessage('agent', `The artwork is saved, but final Skill QA is ${finalAudit.qa.score}/100 (target 85). ${weakest ? `Beat ${weakest.n} needs a focused revision before completion; earlier work is preserved.` : 'Review the remaining quality findings before completing the film.'}\n${exact.slice(0, 2000)}`);
               return;
             }
           }
           if (flagged.flagged.length) state().setImplementationPlan(flagged.plan, { summary: 'Clone contract check flagged beat(s) ' + flagged.flagged.join(', ') + '.', source: 'system' });
-          state().appendRailMessage('agent', '✓ The film is built — all ' + advanced.plan.beats.length + ' beats, one at a time.\n\n' + formatPlanChecklist(flagged.flagged.length ? flagged.plan : advanced.plan) + '\n\nPlay it from the top, export it, or ask me for edits beat by beat.');
+          const voiceReady = await completeBuildVoiceover(g);
+          state().appendRailMessage('agent', '✓ The film is built — all ' + advanced.plan.beats.length + ' beats, one at a time.\n\n' + formatPlanChecklist(flagged.flagged.length ? flagged.plan : advanced.plan) + (voiceReady ? '\n\nPlay it from the top, export it, or ask me for edits beat by beat.' : '\n\nThe visual cut is ready; retry the pending voiceover before exporting with narration.'));
           return;
         }
         if (consumePauseAtBoundary()) return;
@@ -1806,7 +1828,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     if (!plan || isStreaming || generationRef.current) return;
     syncPlanAfterExternalCommit();
     plan = state().activeProject?.implementationPlan ?? plan;
-    if (plan.status === 'complete') { state().appendRailMessage('agent', '✓ The film is complete — every planned beat is built. Play it from the top or ask me for edits.'); return; }
+    if (plan.status === 'complete') { if (project && remainingVoiceoverBeatIds(project.doc).length) { void completeBuildVoiceover({ project }); } else state().appendRailMessage('agent', '✓ The film is complete — every planned beat is built. Play it from the top or ask me for edits.'); return; }
     if (awaitingBeat(plan)) {
       const ticked = tickAwaitingBeat(plan);
       state().setImplementationPlan(ticked.plan, { summary: 'Legacy review beat ticked done (Auto-only).', source: 'system' });

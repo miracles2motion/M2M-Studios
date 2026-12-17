@@ -2,12 +2,13 @@ import { layerMotionBlurPlan } from './layerMotionBlur';
 import { layerAllowsWideBounds, layerAuthoringBounds } from '../types/layerBounds';
 import { layerCornerRadius, layerMaskCss } from './layerClip';
 import { editorLayerTransform } from './layerProjection';
+import { containerBoxPx, containerChildren, containerParent, containerRadius, containerChildRenderLayer, containerStagePosition, localContainerPosition } from './containerGeometry';
 import { fitStageFrame } from './stageFrameFit';
 import { resolveEditorBeatTime } from './stageTime';
 import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, model3dHasRenderableSource } from './three/renderPlanes3d';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { computeParticles2D, particle2dGlyphGeometry, particle2dUsesCustomGeometry } from './particle2dEngine';
-import { resolveTextLineHeight } from './textMeasure';
+import { clampTextBoxRadius, measureTextBox, metricTextGeometry, resolveTextLineHeight } from './textMeasure';
 import {
   AlignCenter,
   Check,
@@ -40,7 +41,7 @@ import {
   stopPreviewAudioUrl,
   useLiveStudioAudioSync,
 } from '../audio/liveStudioAudioPlayer';
-import { mergeAutoVoiceoverClips, remainingVoiceoverBeatIds, voiceoverClipSignature, voiceoverNeedsSynthesis } from '../audio/voiceoverState';
+import { mergeAutoVoiceoverClips, plannedTimingBeatIds, remainingVoiceoverBeatIds, syncMeasuredVoiceoverTiming, voiceoverClipSignature, voiceoverNeedsSynthesis } from '../audio/voiceoverState';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { HEIGHT_SCALE_RANGE, SHAPE_NATIVE_MU } from '../types/layerBoxModel';
 import { pickReadableInk } from '../marketplace/wcagContrast';
@@ -78,14 +79,16 @@ import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
   ensureMinContrast,
+  watermarkInk,
+  resolveLayerTextInk,
   resolveAccessibleStagePalette,
   resolveTextLayerColor,
   resolveBeatEffectiveDoc,
   resolveHighlightMarker,
   type AccessibleStagePalette,
 } from './stageContrast';
-import { splitStyledTextLines, parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, SELECTION_EDGE, SELECTION_FILL, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
-import { addLetterSpacingEm, evaluateTextRange, resolveTextRangeParams, type TextRangeEvaluation } from '../text/textRangeAnimator';
+import { repairBrokenWordSlash, splitStyledTextLines, parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, SELECTION_EDGE, SELECTION_FILL, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
+import { addLetterSpacingEm, evaluateTextRange, groupRangeTokensByWord, resolveTextRangeParams, type TextRangeEvaluation } from '../text/textRangeAnimator';
 import { globalLayersForBeat, isGlobalOverlayLayerId } from './globalLayers';
 import {
   adjustmentCssFilter,
@@ -93,6 +96,9 @@ import {
   hiddenMatteSourceIdsFor,
   resolveTrackMatteSource,
   trackMatteCssMask,
+  type MatteSourceEntry,
+  type MatteSourceOptions,
+  type PctBox,
 } from './matteAdjustment';
 import { cssBackdropFilter, cssBlendMode, cssLayerFilter, resolveLayerShadow } from './layerEffects';
 import { cursorClickProgress, connectorPulsePhase, duplicatorItemAt, duplicatorPoses, resolveIconSlug, cursorChoreographyPoseAt } from './primitives';
@@ -169,48 +175,18 @@ export function renderTextRangeUnits(
   fontPx: number
 ): React.ReactNode[] {
   const lines: React.ReactNode[][] = [[]];
-  rangeEval.tokens.forEach((tok, ti) => {
+  const groups = groupRangeTokensByWord(rangeEval.tokens);
+  groups.forEach((group, gi) => {
     const current = lines[lines.length - 1];
-    if (tok.lineBreak) {
-      lines.push([]);
-      return;
-    }
-    if (tok.space || tok.unitIndex < 0) {
-      current.push(<React.Fragment key={ti}>{tok.text}</React.Fragment>);
-      return;
-    }
-    const pose = rangeEval.poses[tok.unitIndex];
-    if (!pose) {
-      current.push(<React.Fragment key={ti}>{tok.text}</React.Fragment>);
-      return;
-    }
-    current.push(
-      <span
-        key={ti}
-        style={{
-          display: 'inline-block',
-          opacity: pose.opacity,
-          transform: `translateY(${(pose.dyEm * fontPx).toFixed(1)}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(2)}deg)`,
-          filter: pose.blurPx > 0.05 ? `blur(${pose.blurPx.toFixed(1)}px)` : undefined,
-          color: tok.highlight ? ensureMinContrast(palette.fgPrimary, palette.fgAccent, 4.5) : tok.accent ? palette.fgAccent : undefined,
-          textDecoration: tok.strikethrough ? 'line-through' : tok.underline ? 'underline' : undefined,
-          textDecorationColor: tok.underline && !tok.strikethrough ? palette.fgAccent : undefined,
-          backgroundColor: tok.highlight ? palette.fgAccent : tok.selection ? SELECTION_FILL : undefined,
-          boxShadow: tok.selection && !tok.highlight ? `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}` : undefined,
-          borderRadius: tok.highlight ? '0.22em' : tok.selection ? '2px' : undefined,
-          padding: tok.highlight ? '0.025em 0.14em' : undefined,
-        }}
-      >
-        {tok.text}
-      </span>
-    );
+    if (group[0].lineBreak) { lines.push([]); return; }
+    if (group[0].space || /^\s+$/.test(group[0].text)) { current.push(<React.Fragment key={gi}>{group.map((token) => token.text).join('')}</React.Fragment>); return; }
+    current.push(<span key={gi} style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{group.map((tok, ti) => {
+      const pose = rangeEval.poses[tok.unitIndex];
+      if (!pose) return <React.Fragment key={ti}>{tok.text}</React.Fragment>;
+      return <span key={ti} style={{ display: 'inline-block', opacity: pose.opacity, transform: `translateY(${(pose.dyEm * fontPx).toFixed(1)}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(2)}deg)`, filter: pose.blurPx > 0.05 ? `blur(${pose.blurPx.toFixed(1)}px)` : undefined, color: tok.highlight ? ensureMinContrast(palette.fgPrimary, palette.fgAccent, 4.5) : tok.accent ? palette.fgAccent : undefined, textDecoration: tok.strikethrough ? 'line-through' : tok.underline ? 'underline' : undefined, textDecorationColor: tok.underline && !tok.strikethrough ? palette.fgAccent : undefined, backgroundColor: tok.highlight ? palette.fgAccent : tok.selection ? SELECTION_FILL : undefined, boxShadow: tok.selection && !tok.highlight ? `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}` : undefined, borderRadius: tok.highlight ? '0.22em' : tok.selection ? '2px' : undefined, padding: tok.highlight ? '0.025em 0.14em' : undefined }}>{tok.text}</span>;
+    })}</span>);
   });
-  return lines.map((line, li) => (
-    <React.Fragment key={li}>
-      {line}
-      {li < lines.length - 1 && <br />}
-    </React.Fragment>
-  ));
+  return lines.map((line, li) => (<React.Fragment key={li}>{line}{li < lines.length - 1 && <br />}</React.Fragment>));
 }
 
 /**
@@ -225,46 +201,24 @@ export function renderStyledCharRuns(
   renderChar: (char: StyledChar, index: number, style: React.CSSProperties) => React.ReactNode
 ): React.ReactNode[] {
   const out: React.ReactNode[] = [];
-  let i = 0;
-  while (i < line.length) {
-    const kind = line[i].kind;
-    const start = i;
-    while (i < line.length && line[i].kind === kind) i++;
+  let cursor = 0;
+  while (cursor < line.length) {
+    const start = cursor; const kind = line[cursor].kind;
+    while (cursor < line.length && line[cursor].kind === kind) cursor++;
+    const end = cursor;
     const style = styledCharStyle(kind, accent, foreground);
-    const chars = line.slice(start, i).map((char, k) => renderChar(char, indexBase + start + k, style));
-    if (kind === 'highlight') {
-      out.push(
-        <span
-          key={`hl-${indexBase + start}`}
-          style={{
-            backgroundColor: accent,
-            borderRadius: '0.22em',
-            padding: '0.025em 0.14em',
-            boxDecorationBreak: 'clone',
-            WebkitBoxDecorationBreak: 'clone',
-          }}
-        >
-          {chars}
-        </span>
-      );
-    } else if (kind === 'selection') {
-      out.push(
-        <span
-          key={`sel-${indexBase + start}`}
-          style={{
-            backgroundColor: SELECTION_FILL,
-            boxShadow: `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}`,
-            borderRadius: '2px',
-            boxDecorationBreak: 'clone',
-            WebkitBoxDecorationBreak: 'clone',
-          }}
-        >
-          {chars}
-        </span>
-      );
-    } else {
-      out.push(...chars);
+    const content: React.ReactNode[] = [];
+    let word = start;
+    while (word < end) {
+      const wordStart = word; const whitespace = /\s/.test(line[word].ch);
+      while (word < end && /\s/.test(line[word].ch) === whitespace) word++;
+      const chars = line.slice(wordStart, word).map((char, k) => renderChar(char, indexBase + wordStart + k, style));
+      if (whitespace) content.push(...chars);
+      else content.push(<span key={`word-${indexBase + wordStart}`} style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{chars}</span>);
     }
+    if (kind === 'highlight') out.push(<span key={`hl-${indexBase + start}`} style={{ backgroundColor: accent, borderRadius: '0.22em', padding: '0.025em 0.14em', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }}>{content}</span>);
+    else if (kind === 'selection') out.push(<span key={`sel-${indexBase + start}`} style={{ backgroundColor: SELECTION_FILL, boxShadow: `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}`, borderRadius: '2px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }}>{content}</span>);
+    else out.push(...content);
   }
   return out;
 }
@@ -584,12 +538,27 @@ export function bakeLayerPoseForMorph(
   };
 }
 
-/**
- * Phase 6 (C2a): CSS mask approximating a text-source track matte. Non-text
- * and 3D sources return undefined (matte ignored in preview; export still
- * applies the exact canvas composite). See `trackMatteCssMask` for the
- * documented approximations (estimated glyph layout, untransformed box).
- */
+function matteLayerBox(layer: StageLayer, siblings: readonly StageLayer[], aspect: AspectRatio, typography: { archetype: MotionDoc['typography']['archetype']; customFontName?: string }): PctBox {
+  const dims = resolvePixelDimensions(aspect, '1080p');
+  const point = containerStagePosition(layer, siblings, dims.width, dims.height, typography);
+  const effective = { ...layer, x: point.x / dims.width * 100, y: point.y / dims.height * 100, widthPct: point.width / dims.width * 100, scale: 1, rotationDeg: 0, motionTarget: undefined };
+  const measured = measureLayerBox(effective, aspect, typography);
+  let width = point.width / dims.width * 100;
+  let height = measured.heightPct;
+  if (layer.kind === 'vector' || layer.kind === 'rig_part') height = containerBoxPx(effective, dims.width, dims.height, typography, point.width).height / dims.height * 100;
+  else if (layer.kind === 'shape' && layer.shapeKind === 'pillLine') height = Math.min(dims.width, dims.height) / 100 * 1.15 * (layer.heightScale ?? 1) / dims.height * 100;
+  else if (layer.kind === 'shape' && (layer.shapeKind === 'circleOrb' || layer.shapeKind === 'crosshair')) width = measured.widthPct;
+  return { left: point.x / dims.width * 100 - width / 2, top: point.y / dims.height * 100 - height / 2, widthPct: width, heightPct: height };
+}
+
+function matteOptions(layer: StageLayer, box: PctBox, doc: MotionDoc, palette: AccessibleStagePalette, aspect: AspectRatio): MatteSourceOptions {
+  const dims = resolvePixelDimensions(aspect, '1080p');
+  const role = layer.textRole === 'monoLabel' ? 'mono' : layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 'body' : 'display';
+  const stack = resolveStageFontStack(doc.typography.archetype, role, doc.brandKit.customFontName);
+  return { fontFamily: layer.fontFamilyOverride ?? stack.fontFamily, fontWeight: layer.fontWeight, color: layer.kind === 'vector' || layer.kind === 'rig_part' ? palette.fgAccent : resolveTextLayerColor(layer, palette), frameWidthPx: box.widthPct / 100 * dims.width, frameHeightPx: box.heightPct / 100 * dims.height, mu: Math.min(dims.width, dims.height) / 100, surfaceColor: palette.cardBg, doc, align: layer.align };
+}
+
+/** Shared CSS matte for native sources; Canvas still owns media/widget/3D pixels. */
 export function matteMaskStyleFor(
   layer: StageLayer,
   siblings: readonly StageLayer[],
@@ -599,21 +568,22 @@ export function matteMaskStyleFor(
 ): React.CSSProperties | undefined {
   if (!layer.trackMatte) return undefined;
   const source = resolveTrackMatteSource(siblings, layer);
-  if (!source || source.kind !== 'text') return undefined;
-  const contentBox = measureLayerBox(layer, aspectRatio, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName });
-  const sourceBox = measureLayerBox(source, aspectRatio, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName });
-  const roleKind =
-    source.textRole === 'monoLabel'
-      ? 'mono'
-      : source.textRole === 'subtitle' || source.textRole === 'caption'
-        ? 'body'
-        : 'display';
-  const stack = resolveStageFontStack(doc.typography.archetype, roleKind, doc.brandKit.customFontName);
-  const mask = trackMatteCssMask(contentBox, sourceBox, source, layer.trackMatte.mode ?? 'alpha', {
-    fontFamily: stack.fontFamily,
-    fontWeight: source.fontWeight,
-    color: resolveTextLayerColor(source, palette),
-  });
+  if (!source) return undefined;
+  const typography = { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName };
+  const contentBox = matteLayerBox(layer, siblings, aspectRatio, typography);
+  const sourceBox = matteLayerBox(source, siblings, aspectRatio, typography);
+  const options = matteOptions(source, sourceBox, doc, palette, aspectRatio);
+  const hidden = hiddenMatteSourceIdsFor(siblings);
+  const entries: MatteSourceEntry[] = [];
+  const visit = (item: StageLayer, seen = new Set<string>()) => {
+    if (seen.has(item.id) || item.id !== source.id && hidden.has(item.id)) return;
+    seen.add(item.id);
+    const box = item.id === source.id ? sourceBox : matteLayerBox(item, siblings, aspectRatio, typography);
+    entries.push({ layer: item, box, options: item.id === source.id ? options : matteOptions(item, box, doc, palette, aspectRatio) });
+    for (const child of containerChildren(item, siblings).sort((a, b) => a.z - b.z)) visit(child, seen);
+  };
+  visit(source);
+  const mask = trackMatteCssMask(contentBox, sourceBox, source, layer.trackMatte.mode ?? 'alpha', options, entries);
   if (!mask) return undefined;
   return {
     maskImage: mask.maskImage,
@@ -643,6 +613,7 @@ export function PassiveStageLayerView({
   alreadyEvaluated = false,
   zIndex,
   editorCanvas = false,
+  nested = false,
 }: {
   layer: StageLayer;
   beat: BeatNode;
@@ -658,10 +629,20 @@ export function PassiveStageLayerView({
   alreadyEvaluated?: boolean;
   zIndex?: number;
   editorCanvas?: boolean;
+  nested?: boolean;
 }) {
   const splitZ = foregroundSplitZ(doc, beat);
+  const ratio = aspectRatioValue(doc.format.aspectRatio); const width = ratio >= 1 ? mu * 100 * ratio : mu * 100, height = ratio >= 1 ? mu * 100 : mu * 100 / ratio;
+  const typography = { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName };
+  const parent = nested ? containerParent(layer, siblings) : undefined;
+  const parentPoint = parent ? containerStagePosition(parent, siblings, width, height, typography) : undefined;
+  const parentPlane = parent ? containerBoxPx(parent, width, height, typography, parentPoint?.width) : undefined;
+  const local = parent ? localContainerPosition(layer, parent, width, height, typography, parentPoint?.width, parentPoint) : undefined;
+  const point = containerStagePosition(layer, siblings, width, height, typography);
+  const children = alreadyEvaluated ? [] : containerChildren(layer, siblings);
+  const plane = children.length ? containerBoxPx(layer, width, height, typography, point.width) : undefined;
   const blurPlan = isPlaying ? stageMotionBlurPlan(layer, doc, beat, localTimeSec, mu, audioLevel) : undefined;
-  const effectiveLayer = alreadyEvaluated ? layer : resolveEffectiveLayerMotionProps(layer, beat, doc);
+  const effectiveLayer = alreadyEvaluated ? layer : resolveEffectiveLayerMotionProps(parent ? containerChildRenderLayer(layer, parent, siblings, width, height, typography) : layer, beat, doc);
   const motionLayer = alreadyEvaluated
     ? layer
     : evaluateMotionLayer(
@@ -679,7 +660,7 @@ export function PassiveStageLayerView({
     !alreadyEvaluated && isPlaying && layer.easing && layer.easing !== 'auto'
       ? clamp(evaluateLayerEasingCurve(layer.easing, localTimeSec, Math.max(0.2, beat.durationSec), false), 0, 1.25)
       : localProgress;
-  const mt = !alreadyEvaluated && isPlaying ? layer.motionTarget : undefined;
+  const mt = !alreadyEvaluated && isPlaying ? effectiveLayer.motionTarget : undefined;
   const driftDx = mt ? mt.dxPct * driftCurve : 0;
   const driftDy = mt ? mt.dyPct * driftCurve : 0;
   const driftScale = mt ? 1 + mt.dScale * driftCurve : 1;
@@ -691,6 +672,7 @@ export function PassiveStageLayerView({
   if (motionLayer.hideMatteSource && hiddenMatteSourceIdsFor(siblings).has(motionLayer.id)) {
     return null;
   }
+  if (motionLayer.kind === 'text' && !motionLayer.text?.trim() && !children.length) return null;
   const isAdjustment = motionLayer.kind === 'adjustment';
   const adjustmentCss = isAdjustment ? adjustmentCssFilter(motionLayer.adjustment) : undefined;
   const adjustmentGlow = isAdjustment ? clampAdjustmentParams(motionLayer.adjustment).glow : 0;
@@ -737,15 +719,16 @@ export function PassiveStageLayerView({
     <div
       style={{
         position: 'absolute',
-        left: `${motionLayer.x + driftDx}%`,
-        top: `${motionLayer.y + driftDy}%`,
-        width: `${motionLayer.widthPct}%`,
+        left: local && parentPlane ? `${50 + (local.x + (motionLayer.x - effectiveLayer.x + driftDx) / 100 * width) / parentPlane.width * 100}%` : `${motionLayer.x + driftDx}%`,
+        top: local && parentPlane ? `${50 + (local.y + (motionLayer.y - effectiveLayer.y + driftDy) / 100 * height) / parentPlane.height * 100}%` : `${motionLayer.y + driftDy}%`,
+        width: local && parentPlane ? `${local.width / parentPlane.width * 100 * motionLayer.widthPct / Math.max(0.001, effectiveLayer.widthPct)}%` : `${motionLayer.widthPct}%`,
+        ...(plane ? { height: `${plane.height}px`, transformStyle: 'preserve-3d' as const } : {}),
         zIndex: zIndex ?? (layer.layerRole === 'background' ? 1 : beatLayerStackZ(layer, splitZ)),
         transform: editorCanvas
           ? editorLayerTransform(motionLayer, { dxPx: ent.dxPx, dyPx: ent.dyPx, scale: finalScale, rotationDeg: finalRot }, effectiveLayer, siblings)
           : `${rotXDeg || rotYDeg || rotZDeg || motionLayer.zDepth ? `perspective(${motionLayer.perspectivePx ?? 960}px) ` : ''}translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${rotXDeg.toFixed(1)}deg) rotateY(${rotYDeg.toFixed(1)}deg) rotateZ(${rotZDeg.toFixed(1)}deg)`,
         perspective: editorCanvas ? undefined : (motionLayer.perspectivePx ?? 960) + 'px',
-        ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${layerCornerRadius(motionLayer)}px`, ...layerMaskCss(motionLayer) } : {}),
+        ...(motionLayer.clipContent || children.length && motionLayer.autoLayout && containerRadius(motionLayer, plane?.height ?? height) > 0 ? { overflow: 'hidden' as const, borderRadius: `${containerRadius(motionLayer, plane?.height ?? height)}px`, ...layerMaskCss(motionLayer) } : {}),
         opacity: ent.opacity,
         filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && webGlActive && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
         backdropFilter: motionLayer.glassmorphic?.enabled
@@ -771,7 +754,7 @@ export function PassiveStageLayerView({
         pointerEvents: 'none',
       }}
     >
-      {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} siblings={siblings} beatDurationSec={beat.durationSec} />}
+      {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} siblings={siblings} beat={beat} beatDurationSec={beat.durationSec} />}
       <StageLayerVisual
         layer={motionLayer}
         doc={doc}
@@ -784,8 +767,10 @@ export function PassiveStageLayerView({
         webGlActive={webGlActive}
         editorCanvas={editorCanvas}
         siblings={siblings}
+        beat={beat}
         beatDurationSec={beat.durationSec}
       />
+      {children.map((child) => <PassiveStageLayerView key={child.id} layer={child} beat={beat} doc={doc} siblings={siblings} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={isPlaying} audioLevel={audioLevel} webGlActive={webGlActive} editorCanvas={editorCanvas} nested />)}
       {(motionLayer.frameDecoration ?? 'none') !== 'none' && (
         <div aria-hidden="true" style={{ position: 'absolute', inset: '-0.25em 0', pointerEvents: 'none' }}>
           <FrameDecorationOverlay layer={motionLayer} />
@@ -804,9 +789,9 @@ function stageMotionBlurPlan(layer: StageLayer, doc: MotionDoc, beat: BeatNode, 
   return layerMotionBlurPlan({ layer, beat, doc, timeSec: localTimeSec, width, height, entranceAt: (l, t) => computeLayerEntranceTransform(l, t, true, beat.durationSec), audioLevel });
 }
 
-function MotionBlurGhostVisuals({ plan, baseScale, layer, doc, palette, mu, localTimeSec, localProgress, siblings, beatDurationSec }: { plan: NonNullable<ReturnType<typeof stageMotionBlurPlan>>; baseScale: number; layer: StageLayer; doc: MotionDoc; palette: AccessibleStagePalette; mu: number; localTimeSec: number; localProgress: number; siblings: StageLayer[]; beatDurationSec: number }) {
+function MotionBlurGhostVisuals({ plan, baseScale, layer, doc, palette, mu, localTimeSec, localProgress, siblings, beat, beatDurationSec }: { plan: NonNullable<ReturnType<typeof stageMotionBlurPlan>>; baseScale: number; layer: StageLayer; doc: MotionDoc; palette: AccessibleStagePalette; mu: number; localTimeSec: number; localProgress: number; siblings: StageLayer[]; beat: BeatNode; beatDurationSec: number }) {
   if (layer.kind === 'model3d' || layer.kind === 'media' || layer.kind === 'rig_anchor' || !plan.ghosts.length) return null;
-  return <>{plan.ghosts.map((ghost, i) => <div key={`blur-${i}`} aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: Math.min(0.22, ghost.weight * 0.18), transform: `translate(${ghost.dxPx / Math.max(0.001, baseScale)}px, ${ghost.dyPx / Math.max(0.001, baseScale)}px) rotate(${ghost.rotDeg}deg) scale(${ghost.scale})`, transformOrigin: 'center' }}><StageLayerVisual layer={layer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={true} isEditing={false} siblings={siblings} beatDurationSec={beatDurationSec} /></div>)}</>;
+  return <>{plan.ghosts.map((ghost, i) => <div key={`blur-${i}`} aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: Math.min(0.22, ghost.weight * 0.18), transform: `translate(${ghost.dxPx / Math.max(0.001, baseScale)}px, ${ghost.dyPx / Math.max(0.001, baseScale)}px) rotate(${ghost.rotDeg}deg) scale(${ghost.scale})`, transformOrigin: 'center' }}><StageLayerVisual layer={layer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={true} isEditing={false} siblings={siblings} beat={beat} beatDurationSec={beatDurationSec} /></div>)}</>;
 }
 
 export function StageLayerVisual({
@@ -820,6 +805,7 @@ export function StageLayerVisual({
   isEditing,
   webGlActive = false,
   siblings = [],
+  beat,
   onPatchLayer,
   onEndInlineEdit,
   editorCanvas = false,
@@ -837,12 +823,13 @@ export function StageLayerVisual({
   editorCanvas?: boolean;
   beatDurationSec?: number;
   siblings?: StageLayer[];
+  beat?: BeatNode;
   onPatchLayer?: (summary: string, patch: Partial<StageLayer>) => void;
   onEndInlineEdit?: () => void;
 }) {
   // Phase 6 (C2a): adjustment layers paint no content; the wrapper grades the below-composite.
   if (layer.kind === 'adjustment') return null;
-  const toneColor = resolveTextLayerColor(layer, palette);
+  const toneColor = layer.kind === 'text' || layer.kind === 'metric' ? resolveLayerTextInk(layer, palette, siblings, doc, beat) : resolveTextLayerColor(layer, palette);
 
   const inlinePanelStyle: React.CSSProperties = {
     width: '100%',
@@ -920,13 +907,15 @@ export function StageLayerVisual({
       );
     }
 
+    if (!layer.text?.trim()) return null;
+
     const isMarquee =
       layer.entrance === 'marqueeScroll' ||
       layer.loopMotion === 'marqueeLeft' ||
       layer.loopMotion === 'marqueeRight';
 
     if (isMarquee) {
-      const cleanStrip = (layer.text || 'Tap Edit to change text').replace(/\s*\/\s*/g, '  ·  ');
+      const cleanStrip = repairBrokenWordSlash(layer.text ?? '').replace(/\s*\/\s*/g, '  ·  ');
       const dirRight = layer.loopMotion === 'marqueeRight';
       const speed = layer.loopSpeed ?? 1.0;
       const cyclePct = ((localTimeSec * 14 * speed) % 50 + 50) % 50;
@@ -975,7 +964,7 @@ export function StageLayerVisual({
       );
     }
 
-    const rawText = layer.text || 'Tap Edit to change text';
+    const rawText = layer.text ?? '';
     const textWrapMode = (
       layer.lineHeight !== undefined ? 'wrap' : layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 'pretty' : 'balance'
     ) as React.CSSProperties['textWrap'];
@@ -983,11 +972,14 @@ export function StageLayerVisual({
     const boxFill = boxCfg
       ? boxCfg.fill || (palette.isDarkStage ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.06)')
       : undefined;
-    const resolvedBoxTextColor = boxFill && /^#[0-9a-f]{6}$/i.test(boxFill)
-      ? ensureMinContrast(toneColor, boxFill, 4.5)
-      : toneColor;
+    const resolvedBoxTextColor = toneColor;
+    const frameW = mu * 100 * Math.max(1, aspectRatioValue(doc.format.aspectRatio)); const frameH = mu * 100 / Math.min(1, aspectRatioValue(doc.format.aspectRatio));
+    const boxWidth = layer.containerCoordinates === 'local' ? containerStagePosition(layer, siblings, frameW, frameH, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }).width : layer.widthPct / 100 * frameW;
+    const boxMeasure = boxCfg ? measureTextBox({ text: rawText, fontSizePx: fontPx, fontWeight: axisCss.fontWeight, fontFamily: effStack.fontFamily, lineHeight: resolveTextLineHeight(layer, stack.lineHeight), maxWidthPx: Math.max(1, boxWidth), paddingXMu: boxCfg.paddingXMu ?? 1.8, paddingYMu: boxCfg.paddingYMu ?? 0.9, mu }) : undefined;
+    const boxRadius = boxCfg && boxMeasure ? clampTextBoxRadius(boxCfg.radiusPx, boxMeasure.contentHeightPx + (boxCfg.paddingYMu ?? 0.9) * mu * 2) : undefined;
     const baseTextStyle: React.CSSProperties = {
       width: boxCfg && boxCfg.hugContent !== false ? 'fit-content' : '100%',
+      boxSizing: 'border-box',
       maxWidth: '100%',
       margin: boxCfg && boxCfg.hugContent !== false
         ? layer.align === 'center'
@@ -1005,13 +997,13 @@ export function StageLayerVisual({
       textAlign: layer.align,
       color: resolvedBoxTextColor,
       textWrap: textWrapMode,
-      overflowWrap: 'break-word',
-      wordBreak: 'break-word',
+      overflowWrap: 'normal',
+      wordBreak: 'normal',
       WebkitFontSmoothing: 'antialiased',
       ...(boxCfg
         ? {
             background: boxFill,
-            borderRadius: `${boxCfg.radiusPx ?? 12}px`,
+            borderRadius: `${boxRadius ?? 12}px`,
             padding: `${(boxCfg.paddingYMu ?? 0.9) * mu}px ${(boxCfg.paddingXMu ?? 1.8) * mu}px`,
             border:
               (boxCfg.borderWidthPx ?? 1) > 0
@@ -1350,6 +1342,7 @@ export function StageLayerVisual({
     }
 
     const stack = resolveStageFontStack(doc.typography.archetype, 'display', doc.brandKit.customFontName);
+    const bodyStack = resolveStageFontStack(doc.typography.archetype, 'body', doc.brandKit.customFontName);
     const valStr = layer.metricValue || '94%';
     const rollU = clamp(localProgress * 1.5, 0, 1);
     const displayVal =
@@ -1359,17 +1352,23 @@ export function StageLayerVisual({
     const isSlotBlurring = isPlaying && layer.countUp && layer.rollStyle === 'slotBlur' && rollU < 0.96;
     const slotBlurPx = isSlotBlurring ? (1 - rollU / 0.96) * 3.5 : 0;
     const slotJitterY = isSlotBlurring ? Math.sin(localTimeSec * 48) * (1 - rollU) * 3 : 0;
+    const metricFontPx = Math.max(16, layer.fontSizeMu * mu);
+    const metricFrameW = aspectRatioValue(doc.format.aspectRatio) >= 1 ? mu * 100 * aspectRatioValue(doc.format.aspectRatio) : mu * 100;
+    const metricFrameH = aspectRatioValue(doc.format.aspectRatio) >= 1 ? mu * 100 : mu * 100 / aspectRatioValue(doc.format.aspectRatio);
+    const metricWidth = layer.containerCoordinates === 'local' ? containerStagePosition(layer, siblings, metricFrameW, metricFrameH, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }).width : layer.widthPct / 100 * metricFrameW;
+    const metricGeometry = metricTextGeometry(metricFontPx, layer.metricLabel ? measureTextBox({ text: layer.metricLabel, fontSizePx: 3.1 * mu, fontWeight: 500, fontFamily: bodyStack.fontFamily, lineHeight: 1.2, maxWidthPx: metricWidth, mu }).lineCount : 0, mu);
     return (
       <div style={{ width: '100%', textAlign: layer.align }}>
         <div
           style={{
             fontFamily: stack.fontFamily,
-            fontSize: `${layer.fontSizeMu * mu}px`,
+            fontSize: `${metricFontPx}px`,
             fontWeight: 800,
             lineHeight: 0.98,
             letterSpacing: '-0.04em',
             fontVariantNumeric: 'tabular-nums',
-            color: layer.colorTone === 'custom' && layer.customColor ? layer.customColor : palette.fgAccent,
+            whiteSpace: 'nowrap', overflowWrap: 'normal', wordBreak: 'normal',
+            color: toneColor,
             filter: slotBlurPx > 0.1 ? `blur(${slotBlurPx.toFixed(1)}px)` : undefined,
             transform: Math.abs(slotJitterY) > 0.1 ? `translateY(${slotJitterY.toFixed(1)}px)` : undefined,
           }}
@@ -1379,9 +1378,10 @@ export function StageLayerVisual({
         {layer.metricLabel && (
           <div
             style={{
-              marginTop: `${mu * 1.1}px`,
+              marginTop: `${metricGeometry.gapPx}px`,
               fontSize: `${mu * 3.1}px`,
-              color: palette.fgSecondary,
+              fontFamily: bodyStack.fontFamily, lineHeight: 1.2, overflowWrap: 'normal', wordBreak: 'normal',
+              color: resolveLayerTextInk({ ...layer, colorTone: 'secondary', customColor: undefined }, palette, siblings, doc, beat),
               fontWeight: 500,
             }}
           >
@@ -2148,7 +2148,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, motionPreview, stepPlayback]);
 
-  const doc = agentPreviewDoc ?? activeProject?.doc;
+  const sourceDoc = agentPreviewDoc ?? activeProject?.doc;
+  const doc = useMemo(() => sourceDoc ? syncMeasuredVoiceoverTiming(sourceDoc) : undefined, [sourceDoc]);
   const dims = useMemo(
     () => (doc ? resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier) : { width: 1080, height: 1920 }),
     [doc]
@@ -2210,7 +2211,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     if (!latest || !latest.audio.voiceoverEnabled) return;
 
     const remaining = remainingVoiceoverBeatIds(latest);
-    if (!remaining.length) { voRetryRef.current = { key: '', attempts: 0 }; return; }
+    if (!remaining.length) {
+      voRetryRef.current = { key: '', attempts: 0 };
+      const timed = syncMeasuredVoiceoverTiming(latest);
+      if (timed !== latest) useStudioStore.getState().mutateDoc('stage_sync_measured_vo_timing', 'Matched measured voiceover timing to unlocked beats', () => timed, 'system');
+      return;
+    }
     const remainingKey = JSON.stringify([activeProject?.id, voiceProviderId, voiceModel, latest.audio.ttsEngine, latest.audio.ttsVoice, latest.audio.voiceRate, latest.audio.voicePitch, latest.audio.voiceStyle, remaining.map((id) => { const beat = latest.beats.find((item) => item.id === id)!; return [id, voiceoverClipSignature(latest, beat)]; })]);
     if (voRetryRef.current.key !== remainingKey) voRetryRef.current = { key: remainingKey, attempts: 0 };
     if (voAutoSynthBusyRef.current) { voQueuedRef.current = true; return; }
@@ -2225,6 +2231,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       const curByok = useStudioStore.getState().byok;
       if (!curDoc || !curDoc.audio.voiceoverEnabled) return;
       const projectId = useStudioStore.getState().activeProject?.id;
+      const fixed = plannedTimingBeatIds(useStudioStore.getState().activeProject?.implementationPlan, curDoc);
       const targets = remainingVoiceoverBeatIds(curDoc).filter((id) => remaining.includes(id));
       if (!targets.length) return;
       voRetryRef.current.attempts += 1;
@@ -2233,7 +2240,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
         const batch = await requestAllBeatsTtsVoiceover({
           doc: curDoc,
           byok: curByok,
-          autoSyncTiming: curDoc.audio.voiceAutoSyncEnabled !== false,
+          autoSyncTiming: curDoc.audio.voiceAutoSyncEnabled !== false && !curDoc.constraints,
+          fixedBeatIds: fixed,
           allowBrowserFallback: false,
           beatIds: targets,
         });
@@ -2244,7 +2252,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
             if (merged.overflowedIndices.length) {
               useStudioStore.getState().appendRailMessage('system', `Voiceover exceeded fixed beat duration on Beat(s) ${merged.overflowedIndices.join(', ')}; kept other fitting clips.`);
             }
-            if (merged.appliedCount > 0) useStudioStore.getState().mutateDoc('stage_auto_neural_vo', `Auto-synthesized ${merged.appliedCount} Studio Neural voiceover clip(s)`, () => merged.doc);
+            if (merged.appliedCount > 0) useStudioStore.getState().mutateDoc('stage_auto_neural_vo', `Auto-synthesized ${merged.appliedCount} Studio Neural voiceover clip(s)`, () => merged.doc, 'system');
           }
           if (remainingVoiceoverBeatIds(useStudioStore.getState().activeProject?.doc).some((id) => targets.includes(id))) voQueuedRef.current = true;
         }
@@ -2272,7 +2280,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   if (!doc) return null;
 
   const evalTimeSec = posterizeTime(currentTimeSec, doc.format.posterizeFps);
-  const totalDuration = computeEffectivePlaybackDurationSec(doc);
+  const totalDuration = computeEffectivePlaybackDurationSec(doc, plannedTimingBeatIds(activeProject?.implementationPlan, doc));
 
   const beatMidTimes: number[] = [];
   const pitches: number[] = [];
@@ -2320,6 +2328,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   const globalOverlays = globalLayersForBeat(doc, beatIndex);
   const belowGlobalLayers = [...globalOverlays.below].sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
   const aboveGlobalLayers = [...globalOverlays.above].sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+  const globalSiblings = [...belowGlobalLayers, ...aboveGlobalLayers];
   const sortedBeatLayers = [...currentBeat.layers]
     .filter((l) => !(dualComp && dualComp.suppressedIncomingIds.has(l.id)))
     .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
@@ -2678,7 +2687,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       ? { top: '3.2%', right: '4.2%' }
       : { bottom: '3.2%', right: '4.2%' };
 
-  const m2WatermarkSrc = palette.isDarkStage ? doc.brandKit.logos.white : doc.brandKit.logos.gradient;
+  const watermark = watermarkInk(doc, currentBeat);
+  const m2WatermarkSrc = doc.brandKit.logos[watermark.logo] ?? doc.brandKit.logos[watermark.logo === 'white' ? 'black' : 'white'];
 
   return (
     <div
@@ -3208,13 +3218,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
           {/* Persistent Below-Beat Global Overlays (unaffected by beat transition container, strictly below 3D canvas) */}
           {belowGlobalLayers.length > 0 && (
             <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 1 }}>
-              {belowGlobalLayers.map((gLayer) => (
+              {belowGlobalLayers.filter((layer) => !containerParent(layer, belowGlobalLayers)).map((gLayer) => (
                 <PassiveStageLayerView
                   key={gLayer.id}
                   layer={gLayer}
                   beat={currentBeat}
                   doc={effectiveBeatDoc}
-                  siblings={belowGlobalLayers}
+                  siblings={globalSiblings}
                   palette={palette}
                   mu={mu}
                   localTimeSec={localSec}
@@ -3260,7 +3270,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 {[...dualComp.outgoingBeat.layers]
                   .filter(
                     (l) =>
-                      !dualComp.suppressedOutgoingIds.has(l.id) &&
+                      !dualComp.suppressedOutgoingIds.has(l.id) && !containerParent(l, dualComp.outgoingBeat!.layers) &&
                       (l.kind !== 'model3d' || !hasVolumetric3D || !model3dHasRenderableSource(l))
                   )
                   .sort((a, b) => (a.z ?? 0) - (b.z ?? 0))
@@ -3298,13 +3308,21 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
               }}
             >
               {above3dActive && <canvas ref={above3dCanvasRef} data-m2m-stage-above3d="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: above3dStackZ(splitZ), pointerEvents: 'none' }} />}
-              {sortedBeatLayers.map((layer) => {
+              {(() => {
+              const renderLayer = (layer: StageLayer, nested = false): React.ReactNode => {
+                const parent = containerParent(layer, currentBeat.layers);
+                const children = containerChildren(layer, currentBeat.layers);
+                const point = containerStagePosition(layer, currentBeat.layers, stageSize.w, stageSize.h, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName });
+                const parentPoint = nested && parent ? containerStagePosition(parent, currentBeat.layers, stageSize.w, stageSize.h, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }) : undefined;
+                const plane = children.length ? containerBoxPx(layer, stageSize.w, stageSize.h, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }, point.width) : undefined;
+                const local = nested && parent ? localContainerPosition(layer, parent, stageSize.w, stageSize.h, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }, parentPoint?.width, parentPoint) : undefined;
+                const parentPlane = nested && parent ? containerBoxPx(parent, stageSize.w, stageSize.h, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }, parentPoint?.width) : undefined;
                 const multiOrderIdx = selectedLayerIds.indexOf(layer.id);
                 const isSelected =
                   !isPlaying && (multiOrderIdx >= 0 || layer.id === selectedLayerId);
                 const isMultiGroup = !isPlaying && selectedLayerIds.length > 1;
                 const isEditing = !isPlaying && layer.id === editingLayerId;
-                const effectiveLayer = resolveEffectiveLayerMotionProps(layer, currentBeat, doc);
+                const effectiveLayer = resolveEffectiveLayerMotionProps(nested && parent ? containerChildRenderLayer(layer, parent, currentBeat.layers, stageSize.w, stageSize.h, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }) : layer, currentBeat, doc);
                 const motionLayer = evaluateMotionLayer(effectiveLayer, localSec, currentBeat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, evalTimeSec, effectiveLayer));
                 const ent = computeLayerEntranceTransform(
                   motionLayer,
@@ -3327,13 +3345,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                     : localProgress;
 
                 const driftDx =
-                  isMotionActive && layer.motionTarget ? layer.motionTarget.dxPct * driftCurve : 0;
+                  isMotionActive && effectiveLayer.motionTarget ? effectiveLayer.motionTarget.dxPct * driftCurve : 0;
                 const driftDy =
-                  isMotionActive && layer.motionTarget ? layer.motionTarget.dyPct * driftCurve : 0;
+                  isMotionActive && effectiveLayer.motionTarget ? effectiveLayer.motionTarget.dyPct * driftCurve : 0;
                 const driftScale =
-                  isMotionActive && layer.motionTarget ? 1 + layer.motionTarget.dScale * driftCurve : 1;
+                  isMotionActive && effectiveLayer.motionTarget ? 1 + effectiveLayer.motionTarget.dScale * driftCurve : 1;
                 const driftRot =
-                  isMotionActive && layer.motionTarget ? layer.motionTarget.dRotDeg * driftCurve : 0;
+                  isMotionActive && effectiveLayer.motionTarget ? effectiveLayer.motionTarget.dRotDeg * driftCurve : 0;
 
                 const finalScale = isEditing ? 1 : motionLayer.scale * ent.scaleMul * driftScale;
                 const blurPlan = isMotionActive ? stageMotionBlurPlan(layer, doc, currentBeat, localSec, mu, resolveAudioLevelForLayer(doc, evalTimeSec, layer)) : undefined;
@@ -3452,9 +3470,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                     }}
                     style={{
                       position: 'absolute',
-                      left: `${motionLayer.x + driftDx}%`,
-                      top: `${motionLayer.y + driftDy}%`,
-                      width: `${
+                      left: local && parentPlane ? `${50 + (local.x + (motionLayer.x - effectiveLayer.x + driftDx) / 100 * stageSize.w) / parentPlane.width * 100}%` : `${motionLayer.x + driftDx}%`,
+                      top: local && parentPlane ? `${50 + (local.y + (motionLayer.y - effectiveLayer.y + driftDy) / 100 * stageSize.h) / parentPlane.height * 100}%` : `${motionLayer.y + driftDy}%`,
+                      ...(plane ? { height: `${plane.height}px`, transformStyle: 'preserve-3d' as const } : {}),
+                      width: local && parentPlane ? `${local.width / parentPlane.width * 100 * motionLayer.widthPct / Math.max(0.001, effectiveLayer.widthPct)}%` : `${
                         layer.layerRole === 'background' && motionLayer.widthPct >= 95
                           ? 102
                           : isEditing && layer.kind === 'widget'
@@ -3464,7 +3483,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       minHeight: layer.layerRole === 'background' && motionLayer.widthPct >= 95 ? '102%' : undefined,
                       zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 45 : isSelected ? 35 : beatLayerStackZ(layer, splitZ),
                       transform: editorLayerTransform(motionLayer, { dxPx: ent.dxPx, dyPx: ent.dyPx, scale: finalScale, rotationDeg: finalRot }, layer, currentBeat.layers),
-                      ...(motionLayer.clipContent ? { overflow: 'hidden' as const, borderRadius: `${layerCornerRadius(motionLayer)}px`, ...layerMaskCss(motionLayer) } : {}),
+                      ...(motionLayer.clipContent || children.length && motionLayer.autoLayout && containerRadius(motionLayer, plane?.height ?? stageSize.h) > 0 ? { overflow: 'hidden' as const, borderRadius: `${containerRadius(motionLayer, plane?.height ?? stageSize.h)}px`, ...layerMaskCss(motionLayer) } : {}),
                       opacity: ent.opacity,
                       filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && hasVolumetric3D && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
                       backdropFilter: motionLayer.glassmorphic?.enabled
@@ -3473,7 +3492,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       WebkitBackdropFilter: motionLayer.glassmorphic?.enabled
                         ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
                         : cssBackdropFilter(motionLayer.backdropBlurPx),
-                      borderRadius: motionLayer.clipContent ? `${layerCornerRadius(motionLayer)}px` : '6px',
+                      borderRadius: motionLayer.clipContent || children.length && motionLayer.autoLayout && containerRadius(motionLayer, plane?.height ?? stageSize.h) > 0 ? `${containerRadius(motionLayer, plane?.height ?? stageSize.h)}px` : '6px',
                       ...(motionLayer.glassmorphic?.enabled
                         ? {
                             background: palette.isDarkStage
@@ -3497,7 +3516,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       pointerEvents: isOrbitMode || isGlobalOverlayLayerId(layer.id) ? 'none' : 'auto',
                     }}
                   >
-                    {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={effectiveBeatDoc} palette={palette} mu={mu} localTimeSec={localSec} localProgress={localProgress} siblings={currentBeat.layers} beatDurationSec={currentBeat.durationSec} />}
+                    {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={effectiveBeatDoc} palette={palette} mu={mu} localTimeSec={localSec} localProgress={localProgress} siblings={currentBeat.layers} beat={currentBeat} beatDurationSec={currentBeat.durationSec} />}
                     <StageLayerVisual
                       layer={motionLayer}
                       doc={effectiveBeatDoc}
@@ -3510,10 +3529,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       webGlActive={hasVolumetric3D}
                       editorCanvas
                       siblings={currentBeat.layers}
+                      beat={currentBeat}
                       beatDurationSec={currentBeat.durationSec}
                       onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />
+                    {children.map((child) => renderLayer(child, true))}
                     {(motionLayer.frameDecoration ?? 'none') !== 'none' && (
         <div aria-hidden="true" style={{ position: 'absolute', inset: '-0.25em 0', pointerEvents: 'none' }}>
           <FrameDecorationOverlay layer={motionLayer} />
@@ -3661,7 +3682,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                     )}
                   </div>
                 );
-              })}
+              };
+              return sortedBeatLayers.filter((layer) => !containerParent(layer, currentBeat.layers)).map((layer) => renderLayer(layer));
+              })()}
               {isMotionActive &&
                 currentBeat.layers.map((layer) => {
                   if (!layer.particleBurst) return null;
@@ -3737,13 +3760,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
           {/* Persistent Above-Beat Global Overlays (unaffected by beat transition container) */}
           {aboveGlobalLayers.length > 0 && (
             <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 41 }}>
-              {aboveGlobalLayers.map((gLayer) => (
+              {aboveGlobalLayers.filter((layer) => !containerParent(layer, aboveGlobalLayers)).map((gLayer) => (
                 <PassiveStageLayerView
                   key={gLayer.id}
                   layer={gLayer}
                   beat={currentBeat}
                   doc={effectiveBeatDoc}
-                  siblings={aboveGlobalLayers}
+                  siblings={globalSiblings}
                   palette={palette}
                   mu={mu}
                   localTimeSec={localSec}

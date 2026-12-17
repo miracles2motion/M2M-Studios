@@ -4,6 +4,7 @@ import { extractRealCueFromSprite, resolveCueMixStartSample } from './foleySynth
 import type { DecodedStereoClip } from './openverseAudioClient';
 import { computeBeatVoiceCadence } from './voiceCatalog';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
+import { isBeatTimingFixed, syncMeasuredVoiceoverTiming } from './voiceoverState';
 
 export interface DecodedBeatVoiceover {
   beatId: string;
@@ -25,6 +26,8 @@ export interface MasterMixOptions {
   customMusicSampleRate?: number;
   /** Optional decoded per-beat voiceover PCM clips */
   decodedVoiceovers?: Record<string, Float32Array>;
+  /** Explicit fixed beat IDs; plan membership alone is never a timing lock. */
+  preserveBeatIds?: ReadonlySet<string>;
 }
 
 export interface MasterMixResult {
@@ -268,6 +271,13 @@ export function renderMasterMixBuffer(
   opts: MasterMixOptions = {}
 ): MasterMixResult {
   const sampleRate = opts.sampleRate ?? 48000;
+  if (doc.audio.voiceoverEnabled && doc.audio.voiceAutoSyncEnabled !== false && !doc.constraints && opts.decodedVoiceovers) {
+    doc = { ...doc, beats: doc.beats.map((beat) => {
+      const clip = opts.decodedVoiceovers?.[beat.id];
+      return clip && clip.length > 0 && !isBeatTimingFixed(doc, beat, opts.preserveBeatIds) ? { ...beat, voiceoverDurationSec: clip.length / sampleRate } : beat;
+    }) };
+  }
+  doc = syncMeasuredVoiceoverTiming(doc, opts.preserveBeatIds);
   const nominalDurationSec = Math.max(
     0.5,
     doc.beats.reduce((sum, b) => sum + b.durationSec, 0)
@@ -282,7 +292,7 @@ export function renderMasterMixBuffer(
     let cursor = 0;
     doc.beats.forEach((beat, bIdx) => {
       const clip = opts.decodedVoiceovers?.[beat.id];
-      if (clip && clip.length > 0) {
+      if (clip && clip.length > 0 && !isBeatTimingFixed(doc, beat, opts.preserveBeatIds)) {
         const cadence = computeBeatVoiceCadence(beat, bIdx, totalBeats, breathPause);
         const tailPad = bIdx === totalBeats - 1 ? Math.max(0.85, cadence.breathAfterSec * 0.5) : 0.25;
         const clipEndSec = cursor + cadence.leadInSec + clip.length / sampleRate + tailPad;
@@ -314,7 +324,7 @@ export function renderMasterMixBuffer(
     if (decodedVo && decodedVo.length > 0 && (doc.audio.voiceoverVolume ?? 0.95) > 0.001) {
       const startSample = Math.round((beatStartCursor + cadence.leadInSec) * sampleRate);
       const beatEndSample = Math.round((beatStartCursor + beat.durationSec) * sampleRate);
-      const remainingInBeat = doc.audio.voiceAutoSyncEnabled === false
+      const remainingInBeat = isBeatTimingFixed(doc, beat, opts.preserveBeatIds)
         ? Math.max(0, beatEndSample - startSample)
         : totalSamples - startSample;
       const maxLen = Math.max(0, Math.min(decodedVo.length, totalSamples - startSample, remainingInBeat));

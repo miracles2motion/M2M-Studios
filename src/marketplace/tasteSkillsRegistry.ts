@@ -31,6 +31,7 @@ import { remapSkillThingReferences, resolveSkillThingDefinitions } from './skill
 import { resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode } from '../stage/stageContrast';
 import { resolveSkillPaletteTokens, skillPaletteForMode } from './skillPalette';
 import { resolveSkillStageMode } from '../ops/hydrateSkillComponents';
+import { globalChromeRole } from '../stage/globalLayers';
 export { TasteSkillFrontmatterSchema, parseSkillFrontmatter, parseSkillFrontmatterWithDiagnostics, importMarkdownSkillWithDiagnostics, importSkillJson, exportSkillPackage, isSkillPackageJson, getSkillChromeLayers } from './skillImport';
 
 const LIBRARY_STORAGE_KEY = 'm2m_taste_skill_library_v1';
@@ -4333,6 +4334,7 @@ function buildSkillGlobalLayers(
       id,
       kind: layerRest.kind ?? 'text',
       name: layerRest.name ?? id,
+      autoContrastOnBeatGround: layerRest.autoContrastOnBeatGround ?? true,
     });
     const entry: NonNullable<MotionDoc['globalLayers']>[number] = {
       ...parsedLayer,
@@ -4340,6 +4342,8 @@ function buildSkillGlobalLayers(
       ...(beatRange ? { beatRange } : {}),
     };
     const idx = next.findIndex((item) => item.id === id);
+    const role = globalChromeRole({ ...parsedLayer, id });
+    if (idx < 0 && role && next.some((item) => globalChromeRole(item) === role)) continue;
     if (idx >= 0) {
       next[idx] = entry;
     } else {
@@ -4367,7 +4371,7 @@ export function skillPillRadiusExempt(layer: Pick<StageLayer, 'id' | 'name' | 't
   if (layer.boxStyle?.radiusPx !== 999) return false;
   const explicit = [rules?.pillRadiusExempt, rules?.allowPillRadius, rules?.exemptPillRadius, rules?.pillRadius999Exempt].find((value) => typeof value === 'boolean');
   if (explicit !== undefined) return explicit as boolean;
-  return layer.boxStyle.hugContent === true || /pill|chip|badge|tag/i.test(`${layer.id} ${layer.name} ${layer.textRole ?? ''}`);
+  return true; // radius 999 is a pill sentinel unless the Skill explicitly opts out.
 }
 
 const SKILL_BEAT_DEFAULT_KEYS = new Set(['childEntrance', 'childExit', 'transitionOut', 'transitionDurationSec', 'transitionOverlapSec', 'transitionEasing', 'transitionBezier', 'staggerMode', 'staggerStepSec', 'camera', 'foregroundSplitZ', 'backgroundOverride']);

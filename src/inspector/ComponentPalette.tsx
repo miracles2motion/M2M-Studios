@@ -123,7 +123,7 @@ export const ComponentPalette: React.FC = () => {
     const groups = new Set(currentBeat.layers.map((layer) => layer.groupId).filter(Boolean));
     let hash = 2166136261; for (const ch of base) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
     let groupId = `stamp-${(hash >>> 0).toString(36)}`; let groupSuffix = 2; while (groups.has(groupId)) groupId = `stamp-${(hash >>> 0).toString(36)}-${groupSuffix++}`;
-    const expanded = hydrateSkillComponentRef({ id: base, groupId, kind: 'shape', componentRef: recipe.id, colorMode: stampColorMode, x: 50, y: 50, slotValues }, [recipe], { skill: activeSkill, mode, occupiedIds: occupied, thingDefinitions: activeProject.doc.thingDefinitions, ...(mode && activeProject.doc.tasteSkillId === activeSkill.id && activeProject.doc.brandKit.variableModes?.[mode] ? { palette: activeProject.doc.brandKit.variableModes[mode] } : {}) });
+    const expanded = hydrateSkillComponentRef({ id: base, groupId, kind: 'shape', componentRef: recipe.id, colorMode: stampColorMode, x: 50, y: 50, slotValues }, [recipe], { skill: activeSkill, mode, occupiedIds: occupied, motionSignature: activeProject.doc.motionSignature, thingDefinitions: activeProject.doc.thingDefinitions, ...(mode && activeProject.doc.tasteSkillId === activeSkill.id && activeProject.doc.brandKit.variableModes?.[mode] ? { palette: activeProject.doc.brandKit.variableModes[mode] } : {}) });
     if (expanded.length) {
       for (const layer of expanded) if (layer.kind === 'model3d' && layer.glbDataUrl) validateEmbeddedSkillGlb(layer.glbDataUrl);
       mutateDoc('skill_component_stamp', `Stamped ${recipe.name}`, (doc) => ({ ...doc, beats: doc.beats.map((beat) => beat.id === currentBeat.id ? { ...beat, layers: [...beat.layers, ...expanded] } : beat) }));

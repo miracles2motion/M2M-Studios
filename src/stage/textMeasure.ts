@@ -27,6 +27,10 @@ export interface MeasuredTextBox {
   contentHeightPx: number;
   lineCount: number;
   lines: string[];
+  innerWidthPx: number;
+  widestWord: string;
+  widestWordPx: number;
+  midWordBreak: boolean;
 }
 
 /** Explicit leading is an exact em multiplier; absent leading retains the legacy Stage/Canvas safety floor. */
@@ -144,6 +148,7 @@ export function measureTextBox(input: MeasureTextBoxInput): MeasuredTextBox {
 
   const lines: string[] = [];
   let maxLineW = 0;
+  let widestWord = '', widestWordPx = 0;
 
   for (const para of paragraphs) {
     if (!para) {
@@ -153,13 +158,8 @@ export function measureTextBox(input: MeasureTextBoxInput): MeasuredTextBox {
     const words = para.split(/\s+/).filter(Boolean);
     let current = '';
     for (const word of words) {
-      if (explicit && measure(word) > innerMaxW) {
-        if (current) { lines.push(current); maxLineW = Math.max(maxLineW, measure(current)); current = ''; }
-        const chunks = splitTextWordToWidth(word, innerMaxW, measure);
-        for (const chunk of chunks.slice(0, -1)) { lines.push(chunk); maxLineW = Math.max(maxLineW, measure(chunk)); }
-        current = chunks[chunks.length - 1] ?? '';
-        continue;
-      }
+      const wordWidth = measure(word);
+      if (wordWidth > widestWordPx) { widestWord = word; widestWordPx = wordWidth; }
       const candidate = current ? `${current} ${word}` : word;
       if (measure(candidate) <= innerMaxW || !current) {
         current = candidate;
@@ -195,5 +195,18 @@ export function measureTextBox(input: MeasureTextBoxInput): MeasuredTextBox {
     contentHeightPx,
     lineCount: lines.length,
     lines,
+    innerWidthPx: innerMaxW,
+    widestWord, widestWordPx,
+    midWordBreak: widestWordPx > innerMaxW + 0.5,
   };
+}
+
+/** CSS rounds oversized radii to half the box height; Canvas must use the same clamp. */
+export function clampTextBoxRadius(radius: number | undefined, boxHeight: number): number { return Math.max(0, Math.min(radius ?? 12, boxHeight / 2)); }
+
+/** Shared DOM/Canvas metric anchors: value and wrapped label are one measured stack. */
+export function metricTextGeometry(fontPx: number, labelLines: number, mu: number): { totalPx: number; valueY: number; labelY: number; labelLinePx: number; gapPx: number } {
+  const valueH = fontPx * 0.98, labelLinePx = mu * 3.1 * 1.2, gapPx = labelLines ? mu * 1.1 : 0;
+  const totalPx = valueH + gapPx + labelLines * labelLinePx;
+  return { totalPx, valueY: -totalPx / 2 + valueH / 2, labelY: -totalPx / 2 + valueH + gapPx + labelLinePx / 2, labelLinePx, gapPx };
 }

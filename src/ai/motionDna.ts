@@ -238,7 +238,7 @@ export function applyMotionDnaToBeat(beat: BeatNode, dna: MotionDna): BeatNode {
       easing: targetEasing,
       entranceDurationSec: entranceDurSec,
       delaySec,
-      ...(typeof layer.inSec === 'number' ? { inSec: delaySec } : {}),
+      inSec: delaySec,
     };
   });
 
