@@ -366,7 +366,7 @@ function synthesize(entry: { id: string; name: string; category: string; descrip
   const layer = (spec: SkillRecipeLayer, index: number, metric = false): SkillRecipeLayer => ({
     id: `${entry.id}-${index + 1}`, name: spec.name ?? entry.name, layerRole: 'component', groupId: entry.id,
     x: 0, y: 0, z: index + 1, ...motionFor(skill, entry.category, metric),
-    delaySec: Number((index * skill.motionSignature.staggerSec).toFixed(3)), ...spec,
+    ...(skill.motionSignature.staggerSec > 0 ? { inSec: Number((index * skill.motionSignature.staggerSec).toFixed(3)) } : {}), ...spec,
   });
   const add = (spec: SkillRecipeLayer, metric = false, roles: Record<string, NonNullable<SkillComponentRecipe['colorRoles']>[string]> = {}) => {
     layers.push(layer(spec, layers.length, metric));

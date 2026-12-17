@@ -27,8 +27,9 @@ export function proceduralVectorPath(macro: string, raw: Record<string, unknown>
     const cx = (explicitBox?.[0] ?? 0) + width / 2, cy = (explicitBox?.[1] ?? 0) + height / 2;
     const extent = Math.min(width, height) / 2;
     const margin = Math.min(extent * 0.08, Math.max(0.01, extent * 0.05));
-    const fit = (radius: number) => Math.min(Math.max(0, radius), extent - margin);
-    const innerRaw = fit(requestedInner), outerRaw = fit(requestedOuter);
+    const maxRadius = Math.max(requestedInner, requestedOuter);
+    const factor = maxRadius > extent - margin ? (extent - margin) / maxRadius : 1;
+    const innerRaw = requestedInner * factor, outerRaw = requestedOuter * factor;
     // Keep a visible minor stroke even when radii coincide or are clamped to the same boundary.
     const minorLength = Math.min(Math.max(1, extent * 0.02), extent * 0.1);
     const outer = Math.max(minorLength, innerRaw, outerRaw), inner = Math.min(innerRaw, outerRaw);

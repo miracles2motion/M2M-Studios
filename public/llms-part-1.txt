@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.12.05 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.12.06 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.12.05** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.12.06** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -126,7 +126,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.12.05** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.12.06** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -156,7 +156,7 @@ Companion files:
    Ordinary layers may range `x/y` −30…130 (bleed). Reading content should sit on
    stage (roughly 5–95% both axes); role-marked `background`/`decoration` and
    layers in a `camera2dPath` world beat may use `x/y` −500…600.
-   There is no safe-zone clamp/fit - layers are never auto-shrunk.
+   The agent Build guard fits unlocked ordinary reading content within safe margins (6–94% X, 9–91% Y); locked groups, backgrounds and decorations are preserved. Ordinary import does not auto-shrink artwork.
 5. `z` is stage depth/order: higher = closer to camera / in front. Background
    pieces get low `z`, labels above their backgrounds get higher `z`.
 6. Enums are exact and case-sensitive. Copy them verbatim from this spec.
@@ -178,7 +178,7 @@ Companion files:
 | `tasteSkillId` | string (≤80) | Optional active Taste Skill id (e.g. `"swiss-brutalist-grid"`). Locks visual/motion grammar across beats. |
 | `dimensionProfile` | enum | Optional: `2d` · `2d+3d` · `3d`. `2d` forbids foreground 3D and `orbit*`; `2d+3d` unlocks subject-led 3D (0% is valid); `3d` expects topic-matched heroes. Either document or active Skill `2d` vetoes 3D; otherwise `3d` wins across either source. |
 | `threeDMode` | enum | Optional: `auto` (subject-led) · `2d-only` (forbids foreground 3D) · `3d-featured` (prefers topic-relevant 3D; never invents props). Featured is unavailable when either document or Skill is `2d`. |
-| `motionSignature` | object | Optional root motion lock: `{ entrance, easing, transitionOut, staggerSec }` (canonical beat cascade uses `staggerStepSec`). |
+| `motionSignature` | object | Optional root motion lock: `{ entrance, easing, transitionOut, staggerSec }`; `staggerSec` is 0–1.5 seconds (0 suppresses implicit staggering). `easing` uses the layer enum below; non-`auto` layer values win, then document signature, then Skill. Canonical beat cascade uses `staggerStepSec`. |
 | `renderMode` | enum | `2dMinimal` · `2.5dSpatial` (default) · `3dTactileClay` · `hybridCinema` |
 | `format` | object | See §1.1 |
 | `background` | object | Film-wide stage ground. See §1.2 |
@@ -235,7 +235,7 @@ The legacy beveled 3D text hero toggle is retired; imports containing it set to
 - `ttsVoice`: `onyx` `nova` `alloy` `sage` `echo` `coral` `ash` `fable` `shimmer` `aria` `brian` `emma` `ryan` `sonia` `william` `ezinne`
 - `ttsEngine`: `auto` · `studioNeural` · `browserSystem` · `byokCloud`
 - `voiceStyle`: `natural` · `cinematic` · `energetic` · `calm` · `documentary`
-- `voiceRate` 0.65–1.45, `voicePitch` −6…6, `voiceBreathPause` 0.4–1.8 (pause between narrated beats), `voiceAutoSyncEnabled` bool (default true: measured speech is authoritative for unlocked beats; false preserves authored beat durations as hard playback/export caps).
+- `voiceRate` 0.65–1.45, `voicePitch` −6…6, `voiceBreathPause` 0.4–1.8 (pause between narrated beats; 0.45 default, 0.4–0.5 recommended for tight pacing), `voiceAutoSyncEnabled` bool (default true: measured speech is authoritative for unlocked beats; false preserves authored beat durations as hard playback/export caps).
 - With auto-sync off, decoded voice clips are clipped at their beat boundary and browser speech is stopped at the boundary; an overlong line may be cut short. Fit each line to its authored beat or enable auto-sync when a complete line matters more than exact runtime.
 - Music direction: `musicVolume` 0–1, `musicFadeInSec`/`musicFadeOutSec` 0–8, `musicFadeCurve`: `sCurve` `linear` `cinematicSwell`, `beatTransitionStyle`: `none` `subtleDip` `riserSwell`, `transitionSfxEnabled`/`autoLayerSfxEnabled`/`elementSfxEnabled` bools, `sfxVolume` 0–1, `metronomeEnabled` bool.
 - Intent & human-finished fields: `musicSearchQuery` / `sfxSearchQuery` (≤120 chars — describe the track you want; the human picks it in Audio Studio), `openverseMusicUrl` + `openverseMusicTitle` (**only** when the human hands you the exact CC0 URL — never invent one), `customTransitionSfxUrl`/`customTransitionSfxTitle` (same rule). `customMusicDataUrl` is upload-only — never emit it.
@@ -268,7 +268,7 @@ Optional `variableModes: { activeMode: "light"|"dark", light?: { surface, card, 
 | `calloutPill` | string ≤90 | Legacy single pill label; prefer real grouped pill layers. |
 | `camera` | object | See §2.2 |
 | `staggerMode` | enum | `manual` (honour `inSec`, or legacy `delaySec`) · `simultaneous` · `staggerCascade` · `sequentialHold` |
-| `staggerStepSec` | number 0.05–2.0 | Canonical stagger step (seconds) for cascade modes. |
+| `staggerStepSec` | number 0.05–2.0 | Canonical stagger step (seconds) for cascade modes; an explicit beat step takes precedence over a document/Skill signature cadence. `manual`, `simultaneous` and `sequentialHold` preserve authored timing. |
 | `childEntrance` / `childExit` | enums | Beat-wide default entrance/exit for layers. |
 | `backgroundOverride` | object | `{ enabled, stageMood, family, preset, customBgColor, envPreset, envIntensity, envBounceColor, envBounceIntensity }` per-beat ground/environment change; `{ enabled: true, customBgColor: "#123456" }` selects solid for that beat. Disabled overrides inherit the global ground. Bounce color and intensity inherit independently; `envBounceIntensity: 0..2` defaults to `0.6`. |
 | `locked` | boolean | Leave false. |
@@ -310,7 +310,7 @@ Common fields (defaults in brackets):
 | `heightScale` | 0.1–3 [1] | Multiplies the layer kind's native height/geometry; not a universal `heightPx = widthPx × heightScale` formula. See §3.2. |
 | `scale` | 0.25–3.5 [1], `rotationDeg` −180…180, `opacity` 0–1 | |
 | `entrance` | enum §3.1 [wordBlurRise] | How it arrives. |
-| `easing` | enum | `auto` `linear` `easeIn` `easeOut` `easeInOut` `springGentle` `springBouncy` `overshootSnap` `elasticBounce` |
+| `easing` | enum | `auto` `expoOut` `expoInOut` `quintOut` `quintInOut` `linear` `easeIn` `easeOut` `easeInOut` `springGentle` `springBouncy` `overshootSnap` `elasticBounce` |
 | `entranceDurationSec` | 0.1–3.5 [0.55] | Entrance duration. |
 | `inSec` | 0–30 [0] | Optional beat-local start time; `inSec` wins over the legacy `delaySec` alias. |
 | `outSec` | 0–30, exclusive | Optional beat-local end time; must be later than the start and no later than `durationSec`. Exit animation runs immediately before it. |
@@ -406,7 +406,7 @@ Vector sizing and corner radius:
 - For Canvas export, the vector's untransformed width comes from `widthPct` of stage width. Its height is approximately `widthPx × (viewBoxHeight / viewBoxWidth) × heightScale`, before layer scale/rotation. Other layer kinds use their own sizing rules; `heightScale` is not a universal width-to-height formula. Keep it within the schema range 0.1–3 and check the actual aspect ratio and export.
 - `vectorCornerRadius` is geometry/viewBox space, **not** a percentage of the rendered pixel box or its shorter side. A non-1 `heightScale` can stretch rounded corners vertically. Use a modest value for device frames; values near 30–35 make a strongly rounded rectangle, and values above 35 do not enlarge the rounded-rectangle path. For pills, use `capsule` or a rounded rectangle at its effective maximum, then preview it with the final `heightScale`.
 
-Native `svg` input is bounded and compiled into editable grouped vector layers (paths/rect/circle/ellipse/line/polyline/polygon and `g` transforms); styles, paint, opacity and group transforms are preserved. Nested transforms accumulate for stroke width (geometric mean for nonuniform scale); `vector-effect="non-scaling-stroke"` preserves the authored width in Stage and export. The public `vectorMacro` set is `exactRoundedCard` (`w`, `h`, `radius`), `radialTicks` (`count`, `majorEvery`, `innerR`, `outerR`, optional `viewBoxSize`), and `nodeConnectorArc` (`fromX`, `fromY`, `toX`, `toY`, `curveHeight`). Tick radii are ordered and fitted inside the viewBox; minor ticks stay visible even when radii coincide. The root retains its stable ID; additional contours receive IDs prefixed with it. Editing that root prunes only stale generated same-group children; other artwork and locked contours are protected. An owner-approved replacement may replace artwork, but a nonempty complete set is required when saved artwork exists.
+Native `svg` input is bounded and compiled into editable grouped vector layers (paths/rect/circle/ellipse/line/polyline/polygon and `g` transforms); styles, paint, opacity and group transforms are preserved. Nested transforms accumulate for stroke width (geometric mean for nonuniform scale); `vector-effect="non-scaling-stroke"` preserves the authored width in Stage and export. The public `vectorMacro` set is `exactRoundedCard` (`w`, `h`, `radius`), `radialTicks` (`count`, `majorEvery`, `innerR`, `outerR`, optional `viewBoxSize`), and `nodeConnectorArc` (`fromX`, `fromY`, `toX`, `toY`, `curveHeight`). Tick radii are ordered and fitted proportionally inside the viewBox (including rectangular viewBoxes); minor ticks stay visible even when radii coincide. The first tick is major; later major ticks use `majorEvery`. The root retains its stable ID; additional contours receive IDs prefixed with it. Editing that root prunes only stale generated same-group children; other artwork and locked contours are protected. An owner-approved replacement may replace artwork, but a nonempty complete set is required when saved artwork exists.
 
 Pills/badges: use `roundedRectangle` or `capsule` + a centred text layer, same `groupId`; do not treat `vectorCornerRadius: 50` as a radius equal to 50% of the rendered box.
 Advanced vector fields: `vectorFillRule`: `evenodd` `nonzero` (holes in paths);
@@ -532,7 +532,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
   pills: background part then label part, same `groupId`, label centred on
   its background, label `z` higher) → hero text/metric (high `z`).
 - One idea per beat. 4–8 layers per beat is rich; 15+ needs care.
-- Stagger `inSec` in reading order (0, 0.15, 0.35, 0.6…); `delaySec` is the legacy alias.
+- Stagger `inSec` in reading order (0, 0.15, 0.35, 0.6…); `delaySec` is the legacy alias. The motion floor spreads implicit signature/Skill cascades over 40–65% of the available VO window, groups authored component parts, and skips locked, blank and `entrance: "none"` layers. Explicit layer timing is preserved.
 - Full rules: m2m-design-rules.txt.
 
 ## 5. Advanced motion (optional)
@@ -540,7 +540,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 - `motionKeyframes`: `[{ id, timeSec (0–30, within beat), channel, value, easing }]`,
   channels: `x` `y` `scale` `rotationDeg` `opacity` `widthPct` `vectorTrimStart`
   `vectorTrimEnd` `vectorRepeaterCopies` `vectorStrokeWidth` `morphProgress`
-  `rot3dX` `rot3dY` `zDepth` `formationProgress` `letterSpacingEm`. Ids unique per layer.
+  `rot3dX` `rot3dY` `zDepth` `formationProgress` `letterSpacingEm`. Ids unique per layer. An `auto` keyframe easing inherits the layer/document/Skill; authored explicit keyframe easing stays intact. The native TypeScript motion floor enriches still heroes with restrained motion without WASM or a Python sandbox.
 - **Unified text range animator (`textRangeAnimator`)**: one shared evaluator drives per-unit (`character` | `word` | `line`) `opacity`, rise, `blurPx`, `scale`, `rotationDeg` plus `letterSpacingEm` over the entrance window. Cascade order comes from `origin` (`leading` first-to-last, `center` center-out, `edges` edges-in, `randomSeeded` deterministic shuffle by `seed`); per-unit weight shape comes from `shape` (`rampUp` linear rise, `triangle` up-down wave, `smooth` eased). `startPct`/`endPct` bound the cascade window, `offsetPct` shifts it; every unit settles by the window end with defaults. Presets: `baselineMaskRise` (overflow-cropped word risers), `trackingPull` (wide-to-settled tracking pull), `wordStagger` (classic word cascade), `charWave` (character triangle wave). Applies on `wordStagger` / `wordFocusDim` / `letterWave` / `none` (and any non-cascade entrance); `typewriter`, `scrambleDecode` and `highlightSweep` keep their legacy cascades. Stage preview and MP4 export evaluate the same poses.
 - `motionModifiers`: `[{ id, kind: "oscillate"|"pulse"|"spin"|"drift"|"bounce", channel: "x"|"y"|"scale"|"rotationDeg"|"opacity", amplitude, frequencyHz, phaseDeg, seed }]`.
 - `pathMotion`: `{ pathLayerId (same beat), startSec, durationSec, startProgress, endProgress, orientToPath, easing }`.
@@ -584,7 +584,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 ## 5d. Layout, components, audio and effects (v0.08.35)
 
 - **Auto-layout (`autoLayout` on a container layer).** `{ mode: row | column | stack | grid, gapPct 0–20 (default 2), paddingPct 0–25 (default 0), paddingXPct?/paddingYPct? 0–25, padding?: {top?,right?,bottom?,left?,unit?: "pct"|"mu"}, justify: start | center | end | between, align: start | center | end | stretch, columns 1–6 (default 2, grid only), fillWidth (row only), sizing: "fixed" | "hug" (default "fixed"), widthMode?/heightMode?: "fixed"|"hug"|"fill" }`. Children set `layoutParentId` to the container's `id`. The container is the source of truth: its `x`, `y` and `widthPct` place it, and children's `x`, `y` and `widthPct` follow layout. Set `containerCoordinates: "local"` plus `parentLayerId` for explicit parent-relative geometry, including nested labels inside a non-layout frame. `layoutWeight: 0.1–12` shares remaining row/column space after fixed sizes, gaps and margins; in a stack, positive weights scale relative to the maximum. Child `alignSelf: auto|start|center|end|stretch` overrides container alignment; `margin: { top?,right?,bottom?,left?,unit?: "pct"|"mu" }` supports 0–50 per edge. `padding` and `margin` use parent-percent by default; `unit: "mu"` converts against the shorter stage edge. Legacy `paddingPct` remains stage-percent; `paddingXPct`/`paddingYPct` are parent-percent. Hug expands to content; fixed overflow shrinks proportional to fixed children (minimum width 0.5). Child heights use `measureTextBox` and the safe-zone box model. Nesting resolves recursively. Rejections: missing parent, self-parent, parent without `autoLayout`, cycle, or more than 24 children.
-- **Native Text Pill / Card Box (`boxStyle` on `text` layers).** `{ fill?, borderColor?, borderWidthPx?: 0–16, radiusPx?: 0–999, paddingXMu?: 0–10, paddingYMu?: 0–10, backdropBlurPx?: 0–32, hugContent?: boolean }` draws a hug-content card/pill directly around the measured text box identically in Stage and export, eliminating separate-layer shape/text drift. Short pills hug/center and are widened when necessary; words are never split at line wraps, including range/character animation. An indivisible word wider than its box is reported as `mid_word_break` and unlocked agent artwork widens or shrinks its font in 10% steps.
+- **Native Text Pill / Card Box (`boxStyle` on `text` layers).** `{ fill?, borderColor?, borderWidthPx?: 0–16, radiusPx?: 0–999, paddingXMu?: 0–10, paddingYMu?: 0–10, backdropBlurPx?: 0–32, hugContent?: boolean }` draws a hug-content card/pill directly around the measured text box identically in Stage and export, eliminating separate-layer shape/text drift. Short pills hug/center and are widened when necessary; words are never split at line wraps, including range/character animation. Short pills that wrap or split a word (`EVERYWHE / RE`) are reported as `short_pill_wrap` and healed; intentional slashes such as `API / REST` stay intact. An indivisible word wider than its box is reported as `mid_word_break` and unlocked agent artwork widens or shrinks its font in 10% steps. Empty/unfilled text slots do not paint a fallback title or a box.
 - **GLSL Shader 3D (`assembly3d: "ShaderStage3D"` on `model3d` layers).** `{ shaderPreset: "liquidChrome" | "liquidGlass" | "volumetricAurora" | "flutedGlass" | "causticsField" | "sdfMetaballs" | "particleRibbon" | "custom", customFragmentShader?: string (<=4000 chars), shaderIntensity?: 0–2, shaderSpeed?: 0–3 }` runs deterministic WebGL `ShaderMaterial` presets or custom GLSL fragment shaders synced to `(uTime, uAudio, uIntensity, uAccent, uSecondary, vUv, vNormal, vViewPos)` identically in Stage and export.
 - **Dynamic & Decomposable Widgets (`cardChrome: "glass" | "solid" | "minimal" | "none"`).** Set `cardChrome: "none"` for frameless floating charts/flows without SaaS boxes. `widgetData` accepts `{ primaryText, secondaryText, items, values, itemColors, revealStartSec, revealDurationSec, itemStaggerSec }` for per-item colors and explicit timing, and any widget can be detached into editable `autoLayout` + `text` + `shape` layers in the Inspector.
 - **2-Bone IK & Follow-Through Physics.** `rig.ikTargets` (`[{ rootJointId, midJointId, endJointId, targetX, targetY, poleDir?: 1 | -1 }]`) drives analytic 2-bone IK limbs on `rig_anchor` layers. Keyframes accept `bezier: [x1, y1, x2, y2]` for custom speed-graph curves, and `parentFollow.lagSec` (`0–0.6s`) adds deterministic secondary follow-through delay to child layers.

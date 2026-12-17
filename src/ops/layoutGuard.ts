@@ -2,7 +2,7 @@ import type { MotionDoc, StageLayer } from '../types/motionDoc';
 import { layersOverlapInTime, measureLayerBox } from './layerBounds';
 import { foregroundSplitZ, model3dHasRenderableSource, model3dRenderPlane } from '../stage/three/renderPlanes3d';
 import { healTypography } from './typographyQa';
-import { containerParent, containerStagePosition } from '../stage/containerGeometry';
+import { containerBoxPx, containerPadding, containerParent, containerStagePosition } from '../stage/containerGeometry';
 import { resolvePixelDimensions } from '../types/motionDoc';
 
 /**
@@ -30,6 +30,8 @@ type Box = ReturnType<typeof measureLayerBox>;
 interface Placed { layer: StageLayer; box: Box; index: number }
 
 const isTextual = (layer: StageLayer) => layer.kind === 'text' || layer.kind === 'metric';
+const emptyText = (layer: StageLayer) => layer.kind === 'text' && layer.text !== undefined && !layer.text.trim();
+const guardEligible = (layer: StageLayer) => !layer.locked && layer.layerRole !== 'background' && layer.layerRole !== 'decoration' && !emptyText(layer);
 const isSubstantialCard = (layer: StageLayer) => layer.kind === 'vector' && (['rectangle', 'roundedRectangle'].includes(layer.vectorPrimitive ?? '') && (layer.vectorFill.kind !== 'none' && layer.vectorFill.opacity > 0 || /card|panel|box/i.test(layer.name)) || layer.vectorMacro === 'exactRoundedCard' || /card|panel|box/i.test(layer.name) && (layer.vectorFill.kind !== 'none' && layer.vectorFill.opacity > 0 || /z\s*$/i.test(layer.vectorPathData ?? ''))) || layer.kind === 'shape' && (/card|panel|box/i.test(layer.name) || layer.shapeKind === 'frameBox' && layer.fillMode !== 'outline');
 const isModelOrWidget = (layer: StageLayer) => layer.kind === 'model3d' || layer.kind === 'widget';
 const overlap1d = (aMin: number, aMax: number, bMin: number, bMax: number) => Math.min(aMax, bMax) - Math.max(aMin, bMin);
@@ -37,7 +39,7 @@ const overlap1d = (aMin: number, aMax: number, bMin: number, bMax: number) => Ma
 function placedLayers(doc: MotionDoc, beat: MotionDoc['beats'][number]): Placed[] {
   return beat.layers
     .map((layer, index) => ({ layer, index, box: authoredBox(doc, layer, true) }))
-    .filter(({ layer }) => layer.opacity > 0.005 && layer.layerRole !== 'background' && (layer.kind !== 'model3d' || model3dHasRenderableSource(layer)));
+    .filter(({ layer }) => layer.opacity > 0.005 && layer.layerRole !== 'background' && !emptyText(layer) && (layer.kind !== 'model3d' || model3dHasRenderableSource(layer)));
 }
 
 /** Render stacking: higher z wins; on equal z the later layer paints above. */
@@ -156,8 +158,8 @@ function authoredBox(doc: MotionDoc, layer: StageLayer, includeMotion = false): 
   const dims = resolvePixelDimensions(doc.format.aspectRatio, '1080p');
   const point = layer.containerCoordinates === 'local' && beat ? containerStagePosition(layer, beat.layers, dims.width, dims.height, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }) : undefined;
   const x = point ? point.x / dims.width * 100 : layer.x, y = point ? point.y / dims.height * 100 : layer.y;
-  const measured = measureLayerBox({ ...layer, ...(point ? { widthPct: point.width / dims.width * 100 } : {}), ...(includeMotion ? {} : { motionTarget: undefined }) }, doc.format.aspectRatio, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName });
-  return { ...measured, left: x - measured.widthPct / 2, right: x + measured.widthPct / 2, top: y - measured.heightPct / 2, bottom: y + measured.heightPct / 2 };
+  const measured = measureLayerBox({ ...layer, x, y, ...(point ? { widthPct: point.width / dims.width * 100 } : {}), ...(includeMotion ? {} : { motionTarget: undefined }) }, doc.format.aspectRatio, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName });
+  return measured;
 }
 
 function sharedNameToken(a: string | undefined, b: string | undefined): boolean {
@@ -196,7 +198,7 @@ export function analyzeComponentAlignment(
 ): ComponentAlignmentIssue[] {
   const placed = beat.layers
     .map((layer, index) => ({ layer, index, box: authoredBox(doc, layer) }))
-    .filter(({ layer }) => layer.opacity > 0.005 && layer.layerRole !== 'background' && (layer.kind !== 'model3d' || model3dHasRenderableSource(layer)));
+    .filter(({ layer }) => layer.opacity > 0.005 && layer.layerRole !== 'background' && !emptyText(layer) && (layer.kind !== 'model3d' || model3dHasRenderableSource(layer)));
   const issues: ComponentAlignmentIssue[] = [];
 
   const containers = placed.filter(({ layer }) => isComponentContainer(layer));
@@ -533,7 +535,7 @@ export function analyzeDesignRichness(doc: MotionDoc): DesignRichnessFacts {
         if (r + g + b < 220) darkOutlineCount++;
       }
     }
-    const texts = beat.layers.filter(isTextual);
+    const texts = beat.layers.filter((layer) => isTextual(layer) && !emptyText(layer));
     if (texts.length && !art.length) issues.push(`Beat "${beat.displayName || beat.id}" has text but no illustration.`);
     const title = texts.slice().sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
     if (title) {
@@ -593,30 +595,102 @@ export function guardAgentBeatGeometry(doc: MotionDoc, beatId?: string): { doc: 
   const adjusted = new Set<string>(typography.adjustedLayerIds);
   const portrait = doc.format.aspectRatio === '9:16' || doc.format.aspectRatio === '4:5';
   const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+  const round = (value: number) => Number(value.toFixed(3));
+  const dims = resolvePixelDimensions(doc.format.aspectRatio, '1080p');
+  const type = { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName };
+  const localAxes = (layer: StageLayer, siblings: StageLayer[]) => {
+    const parent = containerParent(layer, siblings);
+    if (!parent) return { x: 1, y: 1 };
+    const point = containerStagePosition(parent, siblings, dims.width, dims.height, type);
+    const plane = containerBoxPx(parent, dims.width, dims.height, type, point.width);
+    const padding = containerPadding(parent, plane, dims.width, dims.height);
+    return { x: Math.max(0.0001, plane.width * (1 - (padding.left + padding.right) / 100) / dims.width), y: Math.max(0.0001, plane.height * (1 - (padding.top + padding.bottom) / 100) / dims.height) };
+  };
+  const move = (layer: StageLayer, siblings: StageLayer[], dx: number, dy: number) => {
+    if (!guardEligible(layer)) return;
+    const axes = layer.containerCoordinates === 'local' ? localAxes(layer, siblings) : { x: 1, y: 1 };
+    const x = round(clamp(layer.x + dx / axes.x, -500, 600)), y = round(clamp(layer.y + dy / axes.y, -500, 600));
+    if (Math.abs(x - layer.x) > 0.001 || Math.abs(y - layer.y) > 0.001) { layer.x = x; layer.y = y; adjusted.add(layer.id); }
+  };
+  const groupKey = (layer: StageLayer, siblings: StageLayer[]) => {
+    let root = layer; const seen = new Set<string>([layer.id]); let parent = containerParent(root, siblings);
+    while (parent && !seen.has(parent.id)) { seen.add(parent.id); root = parent; parent = containerParent(root, siblings); }
+    const ownsChildren = siblings.some((item) => item.id !== layer.id && containerParent(item, siblings)?.id === layer.id);
+    return root.id !== layer.id || ownsChildren ? `parent:${root.id}` : layer.groupId ? `group:${layer.groupId}` : `layer:${layer.id}`;
+  };
+  const fitReading = (layer: StageLayer, siblings: StageLayer[]) => {
+    if (!guardEligible(layer) || !isTextual(layer)) return;
+    const metric = layer.kind === 'metric';
+    if (metric) {
+      const factor = layer.containerCoordinates === 'local' ? localAxes(layer, siblings).x : 1;
+      if (layer.widthPct * factor > 87) { layer.widthPct = Math.max(0.5, round(Math.min(87 / factor, layer.widthPct))); adjusted.add(layer.id); }
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      const box = authoredBox(next, layer);
+      const xMin = metric ? 5 : 6, xMax = metric ? 95 : 94, yMin = 9, yMax = 91;
+      const ratio = Math.min(1, (xMax - xMin) / Math.max(0.001, box.widthPct), (yMax - yMin) / Math.max(0.001, box.heightPct));
+      if (ratio < 0.999) {
+        const scale = Math.max(0.25, round(layer.scale * ratio));
+        if (scale < layer.scale) { layer.scale = scale; adjusted.add(layer.id); continue; }
+      }
+      const centerX = (box.left + box.right) / 2, centerY = (box.top + box.bottom) / 2;
+      const dx = box.widthPct > xMax - xMin ? 50 - centerX : box.left < xMin ? xMin - box.left : box.right > xMax ? xMax - box.right : 0;
+      const dy = box.heightPct > yMax - yMin ? 50 - centerY : box.top < yMin ? yMin - box.top : box.bottom > yMax ? yMax - box.bottom : 0;
+      if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) move(layer, siblings, dx, dy);
+      break;
+    }
+  };
   for (const beat of next.beats) {
     if (beatId && beat.id !== beatId) continue;
+    const lockedGroups = new Set(beat.layers.filter((layer) => layer.locked).map((layer) => groupKey(layer, beat.layers)));
     for (const layer of beat.layers) {
-      if (layer.locked || layer.layerRole === 'background' || layer.layerRole === 'decoration') continue;
+      if (!guardEligible(layer) || lockedGroups.has(groupKey(layer, beat.layers))) continue;
       if (layer.widthPct > 88 && layer.containerCoordinates !== 'local') { layer.widthPct = 88; adjusted.add(layer.id); }
-      if (layer.kind === 'metric' && !layer.parentLayerId && !layer.layoutParentId) { if (layer.widthPct > 87) { layer.widthPct = 87; adjusted.add(layer.id); } if (layer.x + layer.widthPct / 2 > 95) { layer.x = Math.max(8 + layer.widthPct / 2, 95 - layer.widthPct / 2); adjusted.add(layer.id); } }
     }
     const groups = new Map<string, StageLayer[]>();
     for (const layer of beat.layers) {
-      let root = layer; const seen = new Set<string>([layer.id]); let parent = containerParent(root, beat.layers); while (parent && !seen.has(parent.id)) { seen.add(parent.id); root = parent; parent = containerParent(root, beat.layers); }
-      const ownsChildren = beat.layers.some((item) => item.id !== layer.id && containerParent(item, beat.layers)?.id === layer.id);
-      const key = root.id !== layer.id || ownsChildren ? `parent:${root.id}` : layer.groupId ? `group:${layer.groupId}` : `layer:${layer.id}`;
+      if (!guardEligible(layer)) continue;
+      const key = groupKey(layer, beat.layers);
+      if (lockedGroups.has(key)) continue;
       const members = groups.get(key) ?? []; members.push(layer); groups.set(key, members);
     }
     for (const members of groups.values()) {
-      if (members.some((member) => member.locked || member.layerRole === 'background' || member.layerRole === 'decoration')) continue;
+      const active = new Set(members.map((member) => member.id));
+      const root = members.find((member) => !containerParent(member, beat.layers));
+      const parented = members.some((member) => { const parent = containerParent(member, beat.layers); return parent && active.has(parent.id); });
       const boxes = members.map((member) => authoredBox(next, member));
       let dx = 0, dy = 0;
       const minX = Math.min(...boxes.map((box) => box.left)); const maxX = Math.max(...boxes.map((box) => box.right));
       const minY = Math.min(...boxes.map((box) => box.top)); const maxY = Math.max(...boxes.map((box) => box.bottom));
       const text = members.some(isTextual);
       const yMin = text ? 9 : 8, yMax = text ? 91 : 92;
-      if (maxX - minX <= 88) { if (minX < 6) dx = 6 - minX; else if (maxX > 94) dx = 94 - maxX; }
-      if (maxY - minY <= yMax - yMin) { if (minY < yMin) dy = yMin - minY; else if (maxY > yMax) dy = yMax - maxY; }
+      const rootBox = parented && root ? authoredBox(next, root) : undefined;
+      const groupX = !rootBox || rootBox.left < 6 || rootBox.right > 94;
+      const groupY = !rootBox || rootBox.top < yMin || rootBox.bottom > yMax;
+      if (groupX) {
+        if (maxX - minX <= 88) { if (minX < 6) dx = 6 - minX; else if (maxX > 94) dx = 94 - maxX; }
+        else if (members.length > 1) {
+          const oldCenter = (minX + maxX) / 2, factor = 88 / (maxX - minX);
+          for (const member of members) {
+            if (member.containerCoordinates === 'local' && active.has(containerParent(member, beat.layers)?.id ?? '')) continue;
+            const center = (authoredBox(next, member).left + authoredBox(next, member).right) / 2;
+            move(member, beat.layers, 50 + (center - oldCenter) * factor - center, 0);
+            if (member.containerCoordinates !== 'local' && member.widthPct * factor >= 0.5) { member.widthPct = round(member.widthPct * factor); adjusted.add(member.id); }
+          }
+        } else { if (minX < 6) dx = 6 - minX; else if (maxX > 94) dx = 94 - maxX; }
+      }
+      if (groupY) {
+        if (maxY - minY <= yMax - yMin) { if (minY < yMin) dy = yMin - minY; else if (maxY > yMax) dy = yMax - maxY; }
+        else if (members.length > 1) {
+          const oldCenter = (minY + maxY) / 2, factor = (yMax - yMin) / (maxY - minY);
+          for (const member of members) {
+            if (member.containerCoordinates === 'local' && active.has(containerParent(member, beat.layers)?.id ?? '')) continue;
+            const center = (authoredBox(next, member).top + authoredBox(next, member).bottom) / 2;
+            move(member, beat.layers, 0, 50 + (center - oldCenter) * factor - center);
+            if (member.containerCoordinates !== 'local' && member.heightScale * factor >= 0.1) { member.heightScale = round(member.heightScale * factor); adjusted.add(member.id); }
+          }
+        } else { if (minY < yMin) dy = yMin - minY; else if (maxY > yMax) dy = yMax - maxY; }
+      }
       if (portrait && members.length > 1 && members.every((member) => /folio|beat[-_ ]?number|page[-_ ]?number/i.test(`${member.name ?? ''} ${member.id}`))) { const cy = members.reduce((sum, member) => sum + member.y, 0) / members.length; const desired = clamp(cy, 5, 7); if (Math.abs(desired - cy) > 0.05) dy += desired - cy; }
       if (portrait && members.length === 1) {
         const member = members[0]; const box = boxes[0]; const label = `${member.name ?? ''} ${member.id}`;
@@ -626,12 +700,17 @@ export function guardAgentBeatGeometry(doc: MotionDoc, beatId?: string): { doc: 
         const hero = member.kind === 'model3d' || member.kind === 'widget' || /hero|specimen/i.test(label) && member.kind !== 'text';
         const band = folio ? [5, 7] : caption ? [78, 89] : title ? [15, 32] : hero ? [48, 66] : undefined;
         if (band && member.layerRole !== 'component') { const desired = clamp(member.y, band[0], band[1]); if (Math.abs(desired - member.y) > 0.05) dy += desired - member.y; }
-        if (folio) { dy = clamp(member.y + dy, 5, 7) - member.y; }
+        if (folio) dy = clamp(member.y + dy, 5, 7) - member.y;
         if (caption && box.heightPct <= 11) dy = clamp(member.y + dy, 78 + box.heightPct / 2, 89 - box.heightPct / 2) - member.y;
       }
       if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue;
-      for (const member of members) { if (member.containerCoordinates === 'local') continue; member.x = Number((member.x + dx).toFixed(3)); member.y = Number((member.y + dy).toFixed(3)); adjusted.add(member.id); }
+      for (const member of members) {
+        if (member.containerCoordinates === 'local' && active.has(containerParent(member, beat.layers)?.id ?? '')) continue;
+        move(member, beat.layers, dx, dy);
+      }
     }
+    // Reading/metrics may overflow independently of a safe parent or a locked group member.
+    for (const layer of beat.layers) if (!lockedGroups.has(groupKey(layer, beat.layers))) fitReading(layer, beat.layers);
   }
   return { doc: adjusted.size ? next : doc, adjustedLayerIds: [...adjusted] };
 }

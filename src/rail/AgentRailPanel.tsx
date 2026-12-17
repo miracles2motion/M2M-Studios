@@ -599,7 +599,6 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     const activeSkill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
     const artworkChanged = g.phase === 'build' || doc.beats.length !== g.project.doc.beats.length || doc.beats.some((beat, index) => JSON.stringify(beat.layers) !== JSON.stringify(g.project.doc.beats[index]?.layers));
     if (brief) doc = enforceBriefTokens(doc, brief).doc;
-    if (artworkChanged && (brief || activeSkill)) doc = applyMotionFloor(doc, brief).doc;
     if (artworkChanged && brief) doc = applyLaunchFloor(doc, brief).doc;
     if (brief) {
       if (!doc.tasteSkillId) {
@@ -613,6 +612,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     if (activeSkill && artworkChanged) {
       doc = enforceSkillRulesOnDoc(doc, activeSkill).doc;
     }
+    if (artworkChanged && (brief || activeSkill || doc.motionSignature)) doc = applyMotionFloor(doc, brief).doc;
     doc = pruneDuplicateSkillChrome(doc);
     if (scopeBeatId || g.phase === 'build') doc = guardAgentBeatGeometry(doc, scopeBeatId).doc;
     doc = autoFixLowContrastText(doc).doc;

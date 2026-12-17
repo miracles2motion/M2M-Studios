@@ -34,10 +34,10 @@ export interface MotionFloorResult {
 }
 
 const hasMotion = (layer: StageLayer): boolean =>
-  Boolean(layer.motionKeyframes?.length || layer.motionModifiers?.length || layer.pathMotion || layer.pathMorph || Boolean(layer.spinSpeed) || layer.vectorTrimAnimated || layer.vectorDashOffsetTo !== undefined && layer.vectorDashOffsetTo !== layer.vectorDashOffset || layer.motionTarget && (layer.motionTarget.dxPct || layer.motionTarget.dyPct || layer.motionTarget.dScale || layer.motionTarget.dRotDeg) || layer.states?.length || layer.textRangeAnimator || Boolean(layer.loopMotion && layer.loopMotion !== 'none') || layer.audioReactive || layer.particleBurst);
+  Boolean(layer.motionKeyframes?.length || layer.motionModifiers?.length || layer.vectorModifiers?.some((modifier) => modifier.enabled !== false) || layer.pathMotion || layer.pathMorph || Boolean(layer.spinSpeed) || layer.vectorTrimAnimated || layer.vectorDashOffsetTo !== undefined && layer.vectorDashOffsetTo !== layer.vectorDashOffset || layer.motionTarget && (layer.motionTarget.dxPct || layer.motionTarget.dyPct || layer.motionTarget.dScale || layer.motionTarget.dRotDeg) || layer.states?.length || layer.textRangeAnimator || Boolean(layer.loopMotion && layer.loopMotion !== 'none') || layer.audioReactive || layer.particleBurst);
 
 function mainArtLayer(beat: MotionDoc['beats'][number]): StageLayer | null {
-  const candidates = beat.layers.filter((layer) => ['vector', 'shape', 'model3d', 'widget', 'metric'].includes(layer.kind) && layer.layerRole !== 'background' && (layer.widthPct ?? 0) < 88);
+  const candidates = beat.layers.filter((layer) => ['vector', 'shape', 'model3d', 'widget', 'metric'].includes(layer.kind) && !layer.locked && layer.layerRole !== 'background' && (layer.widthPct ?? 0) < 88);
   const model = candidates.find((layer) => layer.kind === 'model3d' && !hasMotion(layer));
   if (model) return model;
   if (!candidates.length) return null;
@@ -84,13 +84,14 @@ const STILL_CAMERA_TASTE_SKILLS = new Set([
 ]);
 
 function hasDeliberateStaggers(beat: MotionDoc['beats'][number]): boolean {
-  const explicitStarts = beat.layers.filter((layer) => layer.inSec !== undefined || layer.delaySec > 0).map(layerStartSec);
-  return explicitStarts.length >= 2 && new Set(explicitStarts).size >= 2;
+  const explicit = beat.layers.filter((layer) => !layer.locked && layer.layerRole !== 'background' && layer.kind !== 'adjustment' && !(layer.kind === 'text' && layer.text !== undefined && !layer.text.trim()) && (layer.inSec !== undefined || layer.delaySec > 0));
+  const starts = explicit.map(layerStartSec);
+  return starts.length >= 2 && new Set(starts).size >= 2;
 }
 
-function easingFor(skill: TasteSkillSpec | undefined, fallback: StageLayer['easing'] = 'easeOut'): StageLayer['easing'] {
-  const value = skill?.motionSignature.easing;
-  return value && value !== 'auto' && layerEasingSchema.options.includes(value as StageLayer['easing']) ? value as StageLayer['easing'] : fallback;
+function easingFor(doc: Pick<MotionDoc, 'motionSignature'>, skill: TasteSkillSpec | undefined, fallback: StageLayer['easing'] = 'easeOut'): StageLayer['easing'] {
+  const value = [doc.motionSignature?.easing, skill?.motionSignature.easing].find((entry) => entry && entry !== 'auto' && layerEasingSchema.options.includes(entry as StageLayer['easing']));
+  return value ? value as StageLayer['easing'] : fallback;
 }
 
 function addKeys(layer: StageLayer, channel: NonNullable<StageLayer['motionKeyframes']>[number]['channel'], values: number[], duration: number, easing: StageLayer['easing']): void {
@@ -104,7 +105,7 @@ function addKeys(layer: StageLayer, channel: NonNullable<StageLayer['motionKeyfr
 /** Enrich only still heroes; never replace authored motion/easing or a Skill's deliberate silence. */
 function enrichHero(layer: StageLayer, beat: MotionDoc['beats'][number], doc: MotionDoc, skill: TasteSkillSpec | undefined): string | undefined {
   if (layer.locked || layer.layerRole === 'background') return undefined;
-  const easing = easingFor(skill, layer.kind === 'model3d' ? 'expoInOut' : 'easeOut');
+  const easing = layer.easing !== 'auto' ? layer.easing : easingFor(doc, skill, layer.kind === 'model3d' ? 'expoInOut' : 'easeOut');
   if (skill?.rules?.loopMotion !== 'none' && (layer.loopMotion === 'none' || !layer.loopMotion) && /card|icon|hero|badge/i.test(`${layer.name ?? ''} ${layer.id}`) && (layer.kind === 'vector' || layer.kind === 'shape' || layer.kind === 'widget')) { layer.loopMotion = 'floatIdle'; layer.loopSpeed = 0.45; }
   if (layer.loopMotion && layer.loopMotion !== 'none' && (layer.loopSpeed === undefined || layer.loopSpeed === 1 && /card|icon|hero|badge/i.test(`${layer.name ?? ''} ${layer.id}`))) layer.loopSpeed = 0.45;
   const duration = beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2 ? beat.voiceoverDurationSec : beat.durationSec;
@@ -139,26 +140,34 @@ function enrichHero(layer: StageLayer, beat: MotionDoc['beats'][number], doc: Mo
   return undefined;
 }
 
-function staggerEntrances(beat: MotionDoc['beats'][number], skill: TasteSkillSpec | undefined): void {
+function staggerEntrances(beat: MotionDoc['beats'][number], doc: MotionDoc, skill: TasteSkillSpec | undefined): void {
   if (hasDeliberateStaggers(beat) || beat.staggerMode === 'manual' || beat.staggerMode === 'sequentialHold' || beat.staggerMode === 'simultaneous') return;
-  const foreground = beat.layers.filter((layer) => layer.layerRole !== 'background' && layer.kind !== 'adjustment' && !layer.locked && layer.inSec === undefined && layer.delayBeats === undefined && layer.delaySec === 0);
+  const foreground = beat.layers.filter((layer) => layer.layerRole !== 'background' && layer.kind !== 'adjustment' && !layer.locked && layer.entrance !== 'none' && layer.delayBeats === undefined && !(layer.kind === 'text' && layer.text !== undefined && !layer.text.trim()));
   const groups = new Map<string, StageLayer[]>();
   for (const layer of foreground) { const key = layer.groupId ?? layer.id; const group = groups.get(key) ?? []; group.push(layer); groups.set(key, group); }
   if (groups.size < 2) return;
   const vo = beat.voiceoverDurationSec && beat.voiceoverDurationSec > 0.2 ? beat.voiceoverDurationSec : beat.durationSec * 0.82;
   const window = Math.max(0.4, Math.min(beat.durationSec * 0.65, vo * 0.55));
-  const authoredStep = beat.staggerStepSec ?? skill?.beatDefaults?.staggerStepSec ?? skill?.motionSignature.staggerSec;
-  const step = authoredStep !== undefined ? Math.min(authoredStep, window / (groups.size - 1)) : window / (groups.size - 1);
-  [...groups.values()].sort((a, b) => { const sa = a[0], sb = b[0]; const dy = sa.y - sb.y; return Math.abs(dy) > 6 ? dy : sa.x - sb.x || beat.layers.indexOf(sa) - beat.layers.indexOf(sb); }).forEach((group, index) => {
+  const cadence = doc.motionSignature?.staggerSec ?? skill?.motionSignature.staggerSec;
+  const beatCadence = beat.staggerStepSec;
+  const explicitBeatCadence = beatCadence !== undefined && (!skill || beatCadence !== skill.beatDefaults?.staggerStepSec);
+  const explicitDocumentCadence = doc.motionSignature?.staggerSec !== undefined && (!skill || doc.motionSignature.staggerSec !== skill.motionSignature.staggerSec);
+  const skillBeatCadence = skill?.beatDefaults?.staggerStepSec !== skill?.motionSignature.staggerSec ? skill?.beatDefaults?.staggerStepSec : undefined;
+  if (cadence === 0 && !explicitBeatCadence) return;
+  const spread = window / (groups.size - 1);
+  const preferred = explicitBeatCadence ? beatCadence : explicitDocumentCadence ? doc.motionSignature?.staggerSec : skillBeatCadence;
+  const step = preferred !== undefined ? Math.min(preferred, spread) : spread;
+  const anchor = (group: StageLayer[]) => { const y = Math.min(...group.map((layer) => layer.y)); return { y, x: Math.min(...group.filter((layer) => layer.y === y).map((layer) => layer.x)), index: Math.min(...group.map((layer) => beat.layers.indexOf(layer))) }; };
+  [...groups.values()].sort((a, b) => { const sa = anchor(a), sb = anchor(b); const dy = sa.y - sb.y; return Math.abs(dy) > 6 ? dy : sa.x - sb.x || sa.index - sb.index; }).forEach((group, index) => {
     const start = Number((index * step).toFixed(3));
-    for (const layer of group) { if (layer.entrance === 'none' && skill?.motionSignature.entrance) continue; layer.delaySec = start; }
+    for (const layer of group) { if (layer.entrance === 'none' || layer.inSec !== undefined || layer.delaySec !== 0) continue; layer.inSec = start; }
   });
 }
 
 export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefined): MotionFloorResult {
   const result: MotionFloorResult = { doc, momentsApplied: [], entrancesVaried: 0, transitionsVaried: 0, cameraMovesDealt: 0 };
   const skill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
-  if (!brief && !skill) return result;
+  if (!brief && !skill && !doc.motionSignature) return result;
   const next = structuredClone(doc);
   const preserveSignature = Boolean(next.tasteSkillId || next.motionSignature);
   const seed = brief?.seed ?? hashSeed(doc.title);
@@ -178,24 +187,27 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
   next.beats.forEach((beat, index) => {
     const art = mainArtLayer(beat);
     const preserveAuthoredStagger = preserveSignature && hasDeliberateStaggers(beat);
-    if (art && !preserveAuthoredStagger && (!hasMotion(art) || art.loopMotion === 'floatIdle' && !art.motionKeyframes.length)) {
+    const authoredMotion = beat.layers.some(hasMotion);
+    const canEnrich = !preserveAuthoredStagger || !authoredMotion;
+    if (art && canEnrich && (!hasMotion(art) || art.loopMotion === 'floatIdle' && !art.motionKeyframes.length)) {
       const enriched = enrichHero(art, beat, next, skill);
       if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`);
       else if (brief && !preserveSignature && !beat.layers.some(hasMotion)) result.momentsApplied.push(`${beat.displayName || beat.role}: ${applyMoment(art, brief, beat.role, index, beat.durationSec)}`);
     }
-    if (!preserveAuthoredStagger && !beat.layers.some(hasMotion) && beat.layers.some((layer) => layer.kind === 'text' && !layer.locked && layer.layerRole !== 'background')) {
-      const type = beat.layers.filter((layer) => layer.kind === 'text' && !layer.locked && layer.layerRole !== 'background').sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
+    if (canEnrich && !art && !authoredMotion && beat.layers.some((layer) => layer.kind === 'text' && layer.text?.trim() && !layer.locked && layer.layerRole !== 'background')) {
+      const type = beat.layers.filter((layer) => layer.kind === 'text' && layer.text?.trim() && !layer.locked && layer.layerRole !== 'background').sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
       const enriched = enrichHero(type, beat, next, skill);
       if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`);
     }
     for (const layer of beat.layers) {
-      if (layer.layerRole === 'background' || layer.locked) continue;
-      if (layer.easing === 'auto') layer.easing = easingFor(skill, layer.kind === 'model3d' ? 'expoInOut' : layer.kind === 'text' ? 'easeOut' : 'springGentle');
-      if (layer.motionKeyframes?.length) layer.motionKeyframes = layer.motionKeyframes.map((key) => String(key.easing) === 'auto' ? { ...key, easing: easingFor(skill, layer.easing) as typeof key.easing } : key);
-      if (!preserveAuthoredStagger && layer.kind === 'model3d' && layer !== art && !hasMotion(layer)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
-      if (!preserveAuthoredStagger && layer !== art && (layer.kind === 'vector' || layer.kind === 'widget' || layer.kind === 'shape') && /hero|card|icon|badge/i.test(`${layer.name ?? ''} ${layer.id}`) && !hasMotion(layer) && !(layer.parentLayerId || layer.layoutParentId)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
+      if (layer.locked) continue;
+      if (layer.easing === 'auto') layer.easing = easingFor(next, skill, layer.kind === 'model3d' ? 'expoInOut' : layer.kind === 'text' ? 'easeOut' : 'springGentle');
+      if (layer.layerRole === 'background') continue;
+      if (layer.motionKeyframes?.length) layer.motionKeyframes = layer.motionKeyframes.map((key) => String(key.easing) === 'auto' ? { ...key, easing: (layer.easing !== 'auto' ? layer.easing : easingFor(next, skill, layer.easing)) as typeof key.easing } : key);
+      if (canEnrich && layer.kind === 'model3d' && layer !== art && !hasMotion(layer)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
+      if (canEnrich && layer !== art && (layer.kind === 'vector' || layer.kind === 'widget' || layer.kind === 'shape') && /hero|card|icon|badge/i.test(`${layer.name ?? ''} ${layer.id}`) && !hasMotion(layer) && !(layer.parentLayerId || layer.layoutParentId)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
     }
-    if (preserveSignature) staggerEntrances(beat, skill);
+    if (preserveSignature) staggerEntrances(beat, next, skill);
     if (beat.transitionOut === 'magicMoveMorph' && index < next.beats.length - 1 && next.beats[index + 1].layers.length && !sharedMorphAnchors(beat.layers, next.beats[index + 1].layers).length) beat.transitionOut = fallbackTransition(skill);
     if (beat.transitionDurationSec === undefined) beat.transitionDurationSec = 0.45;
     if (beat.transitionOverlapSec === undefined) beat.transitionOverlapSec = skill?.beatDefaults?.transitionOverlapSec as number ?? 0.12;
@@ -214,15 +226,15 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
         const titlePick = pick(TITLE_ENTRANCES);
         const artPick = pick(ART_ENTRANCES);
         const textPick = pick(TEXT_ENTRANCES);
-        const titleLayer = beat.layers.filter((layer) => layer.kind === 'text').sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
+        const titleLayer = beat.layers.filter((layer) => layer.kind === 'text' && layer.text?.trim()).sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
         const anyDelay = beat.layers.some((layer) => layerStartSec(layer) > 0);
-        [...beat.layers].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)).forEach((layer, order) => {
+        const eligible = beat.layers.filter((layer) => !layer.locked && layer.layerRole !== 'background' && layer.kind !== 'adjustment' && !(layer.kind === 'text' && layer.text !== undefined && !layer.text.trim()));
+        [...eligible].sort((a, b) => Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x || (a.z ?? 0) - (b.z ?? 0)).forEach((layer, order) => {
           layer.entrance = (layer === titleLayer ? titlePick : layer.kind === 'text' ? textPick : artPick) as StageLayer['entrance'];
           if (!anyDelay) {
             const window = Math.max(0.4, Math.min(beat.durationSec * 0.65, (beat.voiceoverDurationSec ?? beat.durationSec * 0.82) * 0.55));
-            const startSec = Number((order * window / Math.max(1, beat.layers.length - 1)).toFixed(3));
-            if (layer.inSec !== undefined) layer.inSec = startSec;
-            else layer.delaySec = startSec;
+            const startSec = Number((order * window / Math.max(1, eligible.length - 1)).toFixed(3));
+            if (layer.inSec === undefined && layer.delayBeats === undefined && layer.delaySec === 0) layer.inSec = startSec;
           }
           if (layer.kind !== 'text' && layer.easing === 'auto') layer.easing = 'springGentle' as StageLayer['easing'];
         });

@@ -3,7 +3,7 @@ import { resolvePixelDimensions } from '../types/motionDoc';
 import { measureTextBox, resolveTextLineHeight, type MeasuredTextBox } from '../stage/textMeasure';
 import { resolveStageFontStack } from '../fonts/fontRegistry';
 import { fontAxisCss, resolveFontAxes } from '../fonts/fontAxes';
-import { splitStyledTextLines, stripStyledTextMarkup } from '../text/styledTextMarkup';
+import { repairBrokenWordSlash, splitStyledTextLines, stripStyledTextMarkup } from '../text/styledTextMarkup';
 import { containerParent, containerStagePosition, localContainerPosition } from '../stage/containerGeometry';
 
 export interface TypographyDiagnostic { code: 'mid_word_break' | 'short_pill_wrap'; beatId: string; layerId: string; message: string; word?: string; widthPx?: number; innerWidthPx?: number }
@@ -39,19 +39,20 @@ export function metricLabelMeasurement(layer: StageLayer, doc: MotionDoc): Measu
 
 export function shortPill(layer: StageLayer): boolean {
   if (layer.kind !== 'text' || !layer.boxStyle || !layer.text?.trim()) return false;
-  const plain = splitStyledTextLines(layer.text).map(stripStyledTextMarkup).join(' ').trim();
-  if (plain.length > 28 || /[\r\n/]/.test(layer.text)) return false;
+  const lines = splitStyledTextLines(layer.text);
+  const plain = lines.map(stripStyledTextMarkup).join(' ').trim();
+  if (plain.length > 28 || /[\r\n]/.test(layer.text) || lines.length > 1 && repairBrokenWordSlash(layer.text) === layer.text) return false;
   return (layer.boxStyle.radiusPx ?? 0) >= 18 || /pill|tag|badge|chip|folio|status|kicker/i.test(`${layer.name ?? ''} ${layer.id} ${layer.textRole ?? ''}`) || plain.length <= 18;
 }
 
 export function typographyDiagnostics(doc: MotionDoc): TypographyDiagnostic[] {
   const out: TypographyDiagnostic[] = [];
   for (const beat of doc.beats) for (const layer of beat.layers) {
-    if (layer.opacity <= 0.005 || layer.layerRole === 'background' || layer.kind !== 'text' && layer.kind !== 'metric') continue;
+    if (layer.opacity <= 0.005 || layer.layerRole === 'background' || layer.kind !== 'text' && layer.kind !== 'metric' || layer.kind === 'text' && !layer.text?.trim()) continue;
     const measure = textBoxMeasurement(layer, doc);
     const label = layer.kind === 'metric' && layer.metricLabel ? metricLabelMeasurement(layer, doc) : undefined;
     for (const entry of [measure, label].filter((item): item is MeasuredTextBox => Boolean(item))) if (entry.midWordBreak) out.push({ code: 'mid_word_break', beatId: beat.id, layerId: layer.id, word: entry.widestWord, widthPx: Number(entry.widestWordPx.toFixed(2)), innerWidthPx: Number(entry.innerWidthPx.toFixed(2)), message: `Beat ${beat.id}: "${layer.name || layer.id}" widest unbroken word "${entry.widestWord}" is ${entry.widestWordPx.toFixed(1)}px; inner width is ${entry.innerWidthPx.toFixed(1)}px (mid_word_break). Widen within 8–92% or shrink the font 10% repeatedly.` });
-    if (shortPill(layer) && measure.lineCount > 1) out.push({ code: 'short_pill_wrap', beatId: beat.id, layerId: layer.id, message: `Beat ${beat.id}: short pill/tag/badge "${layer.name || layer.id}" accidentally wraps to ${measure.lineCount} lines; hug and center, or widen to at least 44% within safe margins.` });
+    if (shortPill(layer) && (measure.lineCount > 1 || repairBrokenWordSlash(layer.text ?? '') !== layer.text)) out.push({ code: 'short_pill_wrap', beatId: beat.id, layerId: layer.id, message: `Beat ${beat.id}: short pill/tag/badge "${layer.name || layer.id}" accidentally splits its word or wraps to ${measure.lineCount} lines; hug and center, or widen to at least 44% within safe margins.` });
   }
   return out;
 }
@@ -63,8 +64,9 @@ export function healTypography(doc: MotionDoc, beatId?: string): { doc: MotionDo
     if (beatId && beat.id !== beatId) return beat;
     const layers = beat.layers.map((original) => {
       let changed = false;
-      if (original.locked || original.opacity <= 0.005 || original.layerRole === 'background' || original.kind !== 'text' && original.kind !== 'metric') return original;
+      if (original.locked || original.opacity <= 0.005 || original.layerRole === 'background' || original.kind !== 'text' && original.kind !== 'metric' || original.kind === 'text' && !original.text?.trim()) return original;
       let layer = { ...original };
+      if (layer.kind === 'text' && layer.text && layer.boxStyle) { const repaired = repairBrokenWordSlash(layer.text); if (repaired !== layer.text) { layer.text = repaired; changed = true; } }
       const isShort = shortPill(layer);
       if (isShort) {
         const measured = textBoxMeasurement(layer, doc);

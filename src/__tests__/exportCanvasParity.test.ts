@@ -230,6 +230,24 @@ describe('export canvas layer parity', () => {
     expect(animated[9].y).toBeGreaterThan(animated[5].y);
   });
 
+  it('keeps unfilled slots invisible and repairs a split pill word identically in Stage and Canvas', () => {
+    const doc = docWith([
+      { id: 'empty', kind: 'text', text: '', x: 50, y: 30, widthPct: 40, z: 1, entrance: 'none', boxStyle: { fill: '#FF4D24' } },
+      { id: 'pill', kind: 'text', text: 'EVERYWHE / RE', x: 50, y: 60, widthPct: 50, z: 2, entrance: 'none', boxStyle: { fill: '#FF4D24', radiusPx: 999, paddingXMu: 2.2, paddingYMu: 1.1 } },
+    ]);
+    const empty = doc.beats[0].layers[0], pill = doc.beats[0].layers[1];
+    const renderStage = (layer: typeof empty) => renderToStaticMarkup(createElement(PassiveStageLayerView, { layer, beat: doc.beats[0], doc, siblings: doc.beats[0].layers, palette: resolveAccessibleStagePalette(doc, doc.beats[0]), mu: 3.6, localTimeSec: 2, localProgress: 0.5, isPlaying: false, audioLevel: 0 }));
+    expect(renderStage(empty)).toBe('');
+    expect(renderStage(pill)).toContain('EVERYWHERE');
+    expect(renderStage(pill)).not.toContain('<br');
+    const padding = renderStage(pill).match(/padding:([\d.]+)px ([\d.]+)px/)!.slice(1).map(Number);
+    expect(padding[0]).toBeCloseTo(3.96, 3); expect(padding[1]).toBeCloseTo(7.92, 3);
+    const rec = render(doc);
+    expect(rec.texts.some((call) => call.text === 'Tap Edit to change text' || call.text === 'Title')).toBe(false);
+    expect(rec.texts.some((call) => call.text === 'EVERYWHERE')).toBe(true);
+    expect(rec.roundRects.some((rect) => rect.color === '#FF4D24')).toBe(true);
+  });
+
   it('matches the Stage cursor glyph anchor inside the authored width', () => {
     const rec = render(docWith([
       { id: 'cursor', kind: 'cursor', x: 50, y: 50, widthPct: 10, z: 10, entrance: 'none', cursorChoreography: { style: 'dot', waypoints: [{ tSec: 0, xPct: 50, yPct: 50 }] } },

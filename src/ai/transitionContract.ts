@@ -18,7 +18,7 @@ export function sharedMorphAnchors(a: readonly { morphId?: string }[], b: readon
 export function fallbackTransition(skill?: TasteSkillSpec): TransitionPreset {
   const allowed = skill?.rules?.allowedTransitions?.length ? new Set(skill.rules.allowedTransitions) : undefined;
   const forbidden = new Set(skill?.rules?.forbiddenTransitions ?? []);
-  const candidates = [skill?.beatDefaults?.transitionOut, skill?.motionSignature.transitionOut, 'blurCrossfade', 'softScaleThrough', 'baselineMaskWipe', ...(allowed ?? [])];
+  const candidates = [skill?.beatDefaults?.transitionOut, skill?.motionSignature.transitionOut, 'baselineMaskWipe', 'softScaleThrough', 'blurCrossfade', ...(allowed ?? [])];
   return (candidates.find((value) => value && value !== 'magicMoveMorph' && transitionPresetSchema.options.includes(value as TransitionPreset) && !forbidden.has(value) && (!allowed || allowed.has(value))) ?? 'blurCrossfade') as TransitionPreset;
 }
 

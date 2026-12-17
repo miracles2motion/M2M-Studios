@@ -2184,7 +2184,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
             if (d === undefined) return l;
             return {
               ...l,
-              ...(l.inSec !== undefined ? { inSec: d } : { delaySec: d }),
+              inSec: d,
+              delaySec: d,
               // Ensure staggered layers have a visible entrance if previously set to 'none'
               entrance:
                 mode !== 'simultaneous' && l.entrance === 'none'

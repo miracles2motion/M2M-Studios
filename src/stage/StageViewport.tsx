@@ -87,7 +87,7 @@ import {
   resolveHighlightMarker,
   type AccessibleStagePalette,
 } from './stageContrast';
-import { splitStyledTextLines, parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, SELECTION_EDGE, SELECTION_FILL, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
+import { repairBrokenWordSlash, splitStyledTextLines, parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, SELECTION_EDGE, SELECTION_FILL, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
 import { addLetterSpacingEm, evaluateTextRange, groupRangeTokensByWord, resolveTextRangeParams, type TextRangeEvaluation } from '../text/textRangeAnimator';
 import { globalLayersForBeat, isGlobalOverlayLayerId } from './globalLayers';
 import {
@@ -672,6 +672,7 @@ export function PassiveStageLayerView({
   if (motionLayer.hideMatteSource && hiddenMatteSourceIdsFor(siblings).has(motionLayer.id)) {
     return null;
   }
+  if (motionLayer.kind === 'text' && !motionLayer.text?.trim() && !children.length) return null;
   const isAdjustment = motionLayer.kind === 'adjustment';
   const adjustmentCss = isAdjustment ? adjustmentCssFilter(motionLayer.adjustment) : undefined;
   const adjustmentGlow = isAdjustment ? clampAdjustmentParams(motionLayer.adjustment).glow : 0;
@@ -903,13 +904,15 @@ export function StageLayerVisual({
       );
     }
 
+    if (!layer.text?.trim()) return null;
+
     const isMarquee =
       layer.entrance === 'marqueeScroll' ||
       layer.loopMotion === 'marqueeLeft' ||
       layer.loopMotion === 'marqueeRight';
 
     if (isMarquee) {
-      const cleanStrip = (layer.text || 'Tap Edit to change text').replace(/\s*\/\s*/g, '  ·  ');
+      const cleanStrip = repairBrokenWordSlash(layer.text ?? '').replace(/\s*\/\s*/g, '  ·  ');
       const dirRight = layer.loopMotion === 'marqueeRight';
       const speed = layer.loopSpeed ?? 1.0;
       const cyclePct = ((localTimeSec * 14 * speed) % 50 + 50) % 50;
@@ -958,7 +961,7 @@ export function StageLayerVisual({
       );
     }
 
-    const rawText = layer.text || 'Tap Edit to change text';
+    const rawText = layer.text ?? '';
     const textWrapMode = (
       layer.lineHeight !== undefined ? 'wrap' : layer.textRole === 'subtitle' || layer.textRole === 'caption' ? 'pretty' : 'balance'
     ) as React.CSSProperties['textWrap'];

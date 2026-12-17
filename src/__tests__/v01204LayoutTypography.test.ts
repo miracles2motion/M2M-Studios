@@ -4,6 +4,8 @@ import { globalChromeRole, globalLayersForBeat } from '../stage/globalLayers';
 import { contrastRatio, resolveAccessibleStagePalette, resolveLayerBackingFill, resolveLayerTextInk, watermarkInk } from '../stage/stageContrast';
 import { guardAgentBeatGeometry } from '../ops/layoutGuard';
 import { healTypography, metricLabelMeasurement, textBoxMeasurement, typographyDiagnostics } from '../ops/typographyQa';
+import { lintMotionDoc } from '../ops/lintMotionDoc';
+import { measureLayerBox } from '../ops/layerBounds';
 import { autoFixLowContrastText, pruneDuplicateSkillChrome } from '../ops/hydrateSkillComponents';
 import { layoutItemsInBox, type LayoutOptions } from '../types/layoutContainers';
 import { motionDocSchema, normalizeMotionDoc, stageLayerSchema, type MotionDoc } from '../types/motionDoc';
@@ -151,6 +153,57 @@ describe('v0.12.04 typography, metric geometry and local contrast', () => {
     expect(pill.widthPct).toBeGreaterThanOrEqual(44);
     expect(pill.align).toBe('center');
     expect(textBoxMeasurement(pill, healed.doc).lineCount).toBe(1);
+  });
+
+  it('repairs a literal split word in a short pill and leaves intentional slash labels alone', () => {
+    const broken = layer({ id: 'pill', text: 'EVERYWHE / RE', boxStyle: { radiusPx: 999, fill: '#090A0D', paddingXMu: 1.8 } });
+    const intentional = layer({ id: 'intentional', text: 'API / REST', boxStyle: { radiusPx: 999, fill: '#090A0D' } });
+    const empty = layer({ id: 'empty', text: '', boxStyle: { radiusPx: 999, fill: '#090A0D' } });
+    const film = doc([broken, intentional, empty]);
+    expect(typographyDiagnostics(film).some((item) => item.layerId === 'pill' && item.code === 'short_pill_wrap')).toBe(true);
+    expect(lintMotionDoc(film).checks.some((check) => check.id === 'short_pill_wrap-beat-1-pill' && check.severity === 'error')).toBe(true);
+    const healed = healTypography(film);
+    expect(healed.doc.beats[0].layers[0].text).toBe('EVERYWHERE');
+    expect(healed.doc.beats[0].layers[1].text).toBe('API / REST');
+    expect(healed.doc.beats[0].layers[2].text).toBe('');
+    expect(healed.diagnostics.some((item) => item.layerId === 'empty')).toBe(false);
+  });
+
+  it('repairs eligible overflow without moving locked groups or decorative siblings', () => {
+    const vector = (id: string, x: number) => layer({ id, kind: 'vector', vectorPrimitive: 'rectangle', vectorFill: { kind: 'solid', color: '#FF4D24' }, vectorStroke: { kind: 'none' }, x, y: 50, widthPct: 40, groupId: 'overflow' });
+    const decoration = layer({ id: 'decoration', kind: 'vector', vectorPrimitive: 'circle', layerRole: 'decoration', x: 50, y: 50, widthPct: 10, groupId: 'overflow' });
+    const metric = layer({ id: 'metric', kind: 'metric', metricValue: '3', metricLabel: 'READ', x: 96, y: 50, widthPct: 30 });
+    const film = doc([vector('left', 5), vector('right', 95), decoration, metric], { format: { aspectRatio: '9:16', fps: 30 } });
+    const guarded = guardAgentBeatGeometry(film).doc.beats[0].layers;
+    const left = guarded.find((item) => item.id === 'left')!, right = guarded.find((item) => item.id === 'right')!;
+    expect(left.x).toBeGreaterThan(5); expect(right.x).toBeLessThan(95);
+    expect(left.widthPct).toBeLessThan(40); expect(right.widthPct).toBeCloseTo(left.widthPct, 3);
+    expect(measureLayerBox(left, '9:16').left).toBeGreaterThanOrEqual(5.99);
+    expect(measureLayerBox(right, '9:16').right).toBeLessThanOrEqual(94.01);
+    expect(guarded.find((item) => item.id === 'decoration')).toEqual(decoration);
+    expect(guarded.find((item) => item.id === 'metric')!.x + guarded.find((item) => item.id === 'metric')!.widthPct / 2).toBeLessThanOrEqual(95.01);
+  });
+
+  it('repairs independently overflowing unlocked siblings while keeping a locked group untouched', () => {
+    const locked = layer({ id: 'locked', kind: 'vector', vectorPrimitive: 'rectangle', x: 2, y: 50, widthPct: 40, groupId: 'fixed', locked: true });
+    const grouped = layer({ id: 'grouped', x: 10, y: 60, widthPct: 35, groupId: 'fixed', text: 'Grouped' });
+    const independent = layer({ id: 'independent', x: 95, y: 50, widthPct: 35, text: 'Independent' });
+    const film = doc([locked, grouped, independent], { format: { aspectRatio: '9:16', fps: 30 } });
+    const guarded = guardAgentBeatGeometry(film).doc.beats[0].layers;
+    expect(guarded[0]).toEqual(locked); expect(guarded[1]).toEqual(grouped);
+    expect(guarded[2].x).toBeLessThan(independent.x);
+    expect(measureLayerBox(guarded[2], '9:16').right).toBeLessThanOrEqual(94.01);
+  });
+
+  it('guards a local reading child inside a safe parent without moving the parent', () => {
+    const parent = layer({ id: 'frame', kind: 'vector', vectorPrimitive: 'rectangle', x: 50, y: 50, widthPct: 60, vectorViewBox: '0 0 100 100', autoLayout: { mode: 'row', padding: { left: 10, right: 10 } } });
+    const child = layer({ id: 'child', parentLayerId: 'frame', layoutParentId: 'frame', containerCoordinates: 'local', x: 120, y: 50, widthPct: 80, text: 'Readable' });
+    const film = doc([parent, child], { format: { aspectRatio: '9:16', fps: 30 } });
+    const guarded = guardAgentBeatGeometry(film).doc.beats[0].layers;
+    expect(guarded[0]).toEqual(parent);
+    expect(guarded[1].x).toBeLessThan(child.x);
+    const point = containerStagePosition(guarded[1], guarded, 1080, 1920);
+    expect(point.x / 1080 * 100 + point.width / 1080 * 50).toBeLessThanOrEqual(94.01);
   });
 
   it('keeps character range tokens and styled fragments in indivisible words', () => {

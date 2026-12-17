@@ -54,7 +54,7 @@ import {
   resolveHighlightMarker,
   type AccessibleStagePalette,
 } from '../stage/stageContrast';
-import { splitStyledTextLines, sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines, SELECTION_EDGE, SELECTION_FILL } from '../text/styledTextMarkup';
+import { repairBrokenWordSlash, splitStyledTextLines, sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines, SELECTION_EDGE, SELECTION_FILL } from '../text/styledTextMarkup';
 import { addLetterSpacingEm, evaluateTextRange, groupRangeTokensByWord, resolveTextRangeParams } from '../text/textRangeAnimator';
 import { globalLayersForBeat } from '../stage/globalLayers';
 import { clipMediaShapeCanvas, resolveMediaAspectRatio } from '../stage/mediaShapeUtils';
@@ -3353,6 +3353,10 @@ export function renderMotionDocSubframeToCtx(params: {
 
       const toneColor = effectiveLayer.kind === 'text' || effectiveLayer.kind === 'metric' ? resolveLayerTextInk(effectiveLayer, passPalette, siblings, passDoc, passBeat) : resolveTextLayerColor(effectiveLayer, passPalette);
 
+      if (effectiveLayer.kind === 'text' && !effectiveLayer.text?.trim()) {
+        dst.restore();
+        continue;
+      }
       if (effectiveLayer.kind === 'text') {
         const roleKind =
           effectiveLayer.textRole === 'monoLabel'
@@ -3433,7 +3437,7 @@ export function renderMotionDocSubframeToCtx(params: {
           effectiveLayer.loopMotion === 'marqueeRight';
 
         if (isMarquee) {
-          const cleanStrip = (effectiveLayer.text || 'Tap Edit to change text').replace(/\s*\/\s*/g, '  ·  ');
+          const cleanStrip = repairBrokenWordSlash(effectiveLayer.text ?? '').replace(/\s*\/\s*/g, '  ·  ');
           const dirRight = effectiveLayer.loopMotion === 'marqueeRight';
           const speed = effectiveLayer.loopSpeed ?? 1.0;
           const tokens = tokenizeStyledTextLine(cleanStrip);

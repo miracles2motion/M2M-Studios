@@ -108,7 +108,7 @@ describe('Agent Orchestrator regression contracts', () => {
   it('requires unique outgoing morph anchors and fills non-authored transition timing', () => {
     const doc = base();
     const result = native(doc, { id: 'second', transitionOut: 'magicMoveMorph', layers: [{ id: 'solo', kind: 'vector', vectorPrimitive: 'circle' }] })!;
-    expect(result.doc!.beats[1].transitionOut).toBe('blurCrossfade');
+    expect(result.doc!.beats[1].transitionOut).toBe('baselineMaskWipe');
     expect(sharedMorphAnchors([{ morphId: 'same' }, { morphId: 'same' }], [{ morphId: 'same' }])).toEqual([]);
     expect(sharedMorphAnchors([{ morphId: 'same' }], [{ morphId: 'same' }])).toEqual(['same']);
     expect(withTransitionDefaults({ transitionDurationSec: 0.8 })).toMatchObject({ transitionDurationSec: 0.8, transitionOverlapSec: 0.12, transitionEasing: 'expoInOut' });

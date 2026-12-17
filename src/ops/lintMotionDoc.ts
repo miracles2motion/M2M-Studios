@@ -34,6 +34,7 @@ export function computeBeatReadTimeFloorSec(beat: BeatNode): number {
 }
 
 const HEX_COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+const emptyText = (layer: StageLayer) => layer.kind === 'text' && layer.text !== undefined && !layer.text.trim();
 
 function normalizeHexColor(value: string | undefined): string | null {
   if (!value) return null;
@@ -213,7 +214,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
     const stackSignatures = new Map<string, number>();
     for (const beat of doc.beats) {
       const readings = beat.layers.filter(
-        (layer) => (layer.kind === 'text' || layer.kind === 'metric') && layer.opacity > 0.005 && layer.layerRole !== 'background'
+        (layer) => (layer.kind === 'text' || layer.kind === 'metric') && layer.opacity > 0.005 && layer.layerRole !== 'background' && !(layer.kind === 'text' && layer.text !== undefined && !layer.text.trim())
       );
       if (!readings.length) continue;
       primaryReadings.push(...readings);
@@ -252,7 +253,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
     const floor = computeBeatReadTimeFloorSec(beat);
     if (beat.durationSec + 0.05 < floor) { checks.push({ id: `read-${beat.id}`, severity: 'warn', category: 'readTime', beatId: beat.id, message: `Beat ${index + 1}: ${beat.durationSec.toFixed(1)}s is below the estimated ${floor.toFixed(1)}s reading floor. Timing was not changed.` }); penalty += 7; }
     // Phase D: safe-zone audit retired. Off-stage geometry is still surfaced via overlap/QA checks; full-bleed layers are intentional.
-    const layers = beat.layers.filter((layer) => layer.opacity > 0.005 && layer.kind !== 'shape' && layer.kind !== 'adjustment' && layer.layerRole !== 'background' && !(layer.hideMatteSource && beat.layers.some((s) => s.trackMatte?.sourceLayerId === layer.id)));
+    const layers = beat.layers.filter((layer) => layer.opacity > 0.005 && layer.kind !== 'shape' && layer.kind !== 'adjustment' && layer.layerRole !== 'background' && !emptyText(layer) && !(layer.hideMatteSource && beat.layers.some((s) => s.trackMatte?.sourceLayerId === layer.id)));
     for (let a = 0; a < layers.length; a++) for (let b = a + 1; b < layers.length; b++) {
       const first = layers[a]; const second = layers[b];
       if (first.groupId && first.groupId === second.groupId) continue;
@@ -267,7 +268,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
     // 1. Local-Surface WCAG Contrast for text/metric layers with explicit customColor.
     const beatPalette = resolveAccessibleStagePalette(doc, beat);
     beat.layers.forEach((layer, lIdx) => {
-      if (layer.opacity <= 0.005 || (layer.kind !== 'text' && layer.kind !== 'metric')) return;
+      if (layer.opacity <= 0.005 || (layer.kind !== 'text' && layer.kind !== 'metric') || emptyText(layer)) return;
       const fgHex = normalizeHexColor(layer.kind === 'metric' && layer.colorTone === 'primary' ? beatPalette.fgAccent : resolveTextLayerColor(layer, beatPalette));
       if (!fgHex) return;
       const backingHex = resolveLayerBackingFill(layer, beat.layers, beatPalette.bgBaseHex, doc, beat) || estimateLocalBackingHex(layer, lIdx, beat, doc.format.aspectRatio, beatPalette.bgBaseHex, beatPalette.fgAccent);
@@ -286,7 +287,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
 
     // 3. Motion-Salad Detector: flag beats mixing >= 4 distinct conflicting entrance families on simultaneous layers.
     const activeAnimLayers = beat.layers.filter(
-      (layer) => layer.opacity > 0.005 && layer.kind !== 'adjustment' && layer.layerRole !== 'background' && entranceFamily(layer.entrance) !== null
+      (layer) => layer.opacity > 0.005 && layer.kind !== 'adjustment' && layer.layerRole !== 'background' && !emptyText(layer) && entranceFamily(layer.entrance) !== null
     );
     if (activeAnimLayers.length >= 4) {
       let saladFamilies: Set<string> | null = null;
@@ -414,7 +415,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
   }
 
   // 6. Skill v2 Rules Linter: enforce active Taste Skill rules (transitions, entrances, glass, radii, banned copy).
-  for (const diagnostic of typographyDiagnostics(doc)) { checks.push({ id: `${diagnostic.code}-${diagnostic.beatId}-${diagnostic.layerId}`, severity: diagnostic.code === 'mid_word_break' ? 'error' : 'warn', category: 'spatial', beatId: diagnostic.beatId, message: diagnostic.message }); penalty += diagnostic.code === 'mid_word_break' ? 12 : 5; }
+  for (const diagnostic of typographyDiagnostics(doc)) { checks.push({ id: `${diagnostic.code}-${diagnostic.beatId}-${diagnostic.layerId}`, severity: 'error', category: 'spatial', beatId: diagnostic.beatId, message: diagnostic.message }); penalty += diagnostic.code === 'mid_word_break' ? 12 : 8; }
   const activeSkill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
   const skillRules = activeSkill?.rules;
   if (activeSkill && (skillRules || activeSkill.copyRules?.bannedPhrases?.length)) {

@@ -44,6 +44,13 @@ describe('public vector macros and native SVG transforms', () => {
       expect(outer).toBeLessThan(100);
       if (i % 4 !== 0) expect(outer - inner).toBeGreaterThan(1);
     }
+    const proportional = segments(ticks({ count: 4, majorEvery: 100, innerR: 90, outerR: 95, viewBoxSize: 100 }).vectorPathData);
+    for (const [index, [x1, y1, x2, y2]] of proportional.entries()) {
+      const inner = Math.hypot(x1 - 50, y1 - 50), outer = Math.hypot(x2 - 50, y2 - 50);
+      expect(outer).toBeCloseTo(47.5, 2);
+      expect(inner / outer).toBeCloseTo(index === 0 ? 0.8 : 90 / 95, 2);
+      expect(outer - inner).toBeGreaterThan(2);
+    }
     const same = ticks({ count: 8, majorEvery: 3, innerR: 1000, outerR: 1000, viewBoxSize: 200 });
     for (const [i, [x1, y1, x2, y2]] of segments(same.vectorPathData).entries()) {
       if (i % 3 !== 0) expect(Math.hypot(x2 - x1, y2 - y1)).toBeGreaterThan(1);
