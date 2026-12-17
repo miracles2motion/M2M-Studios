@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.12.06** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.12.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -240,7 +240,7 @@ only one with a width axis and Figtree the only one with a slant axis. Static
 faces (Instrument Serif, IBM Plex Sans) ignore the fields. The same three fields
 are accepted on `states` entries, so weight can punch on a stressed syllable
 through the same sub-beat state machine that drives scale, opacity and rotation.
-For explicit `custom` text, readable authored ink is preserved literally. If it falls below 4.5:1 against a local surface, Stage and Canvas use the stronger dark/light Studio ink. The metric label follows the same local-contrast rule.
+For explicit `custom` text, readable authored ink is preserved literally. If it falls below 4.5:1 against a local surface, Stage and Canvas use the stronger dark/light Studio ink. The metric label follows the same local-contrast rule. Authored parent/group backing and opaque native text-box fills outrank coarse bounds from a legacy explicit `above2d` model without a split; unrelated overlapping shapes do not replace an opaque grouped backing. Explicit document/beat `foregroundSplitZ` still takes precedence.
 **Inline markup inside `text`** (rendered, use it for emphasis): wrap a word in
 `*asterisks*` for brand-accent text, `~tildes~` for underline, or `==double equals==`
 for a rounded brand-accent background pill with contrast-safe text. Use `/` as an

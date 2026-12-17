@@ -754,7 +754,7 @@ export function PassiveStageLayerView({
         pointerEvents: 'none',
       }}
     >
-      {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} siblings={siblings} beatDurationSec={beat.durationSec} />}
+      {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} siblings={siblings} beat={beat} beatDurationSec={beat.durationSec} />}
       <StageLayerVisual
         layer={motionLayer}
         doc={doc}
@@ -767,6 +767,7 @@ export function PassiveStageLayerView({
         webGlActive={webGlActive}
         editorCanvas={editorCanvas}
         siblings={siblings}
+        beat={beat}
         beatDurationSec={beat.durationSec}
       />
       {children.map((child) => <PassiveStageLayerView key={child.id} layer={child} beat={beat} doc={doc} siblings={siblings} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={isPlaying} audioLevel={audioLevel} webGlActive={webGlActive} editorCanvas={editorCanvas} nested />)}
@@ -788,9 +789,9 @@ function stageMotionBlurPlan(layer: StageLayer, doc: MotionDoc, beat: BeatNode, 
   return layerMotionBlurPlan({ layer, beat, doc, timeSec: localTimeSec, width, height, entranceAt: (l, t) => computeLayerEntranceTransform(l, t, true, beat.durationSec), audioLevel });
 }
 
-function MotionBlurGhostVisuals({ plan, baseScale, layer, doc, palette, mu, localTimeSec, localProgress, siblings, beatDurationSec }: { plan: NonNullable<ReturnType<typeof stageMotionBlurPlan>>; baseScale: number; layer: StageLayer; doc: MotionDoc; palette: AccessibleStagePalette; mu: number; localTimeSec: number; localProgress: number; siblings: StageLayer[]; beatDurationSec: number }) {
+function MotionBlurGhostVisuals({ plan, baseScale, layer, doc, palette, mu, localTimeSec, localProgress, siblings, beat, beatDurationSec }: { plan: NonNullable<ReturnType<typeof stageMotionBlurPlan>>; baseScale: number; layer: StageLayer; doc: MotionDoc; palette: AccessibleStagePalette; mu: number; localTimeSec: number; localProgress: number; siblings: StageLayer[]; beat: BeatNode; beatDurationSec: number }) {
   if (layer.kind === 'model3d' || layer.kind === 'media' || layer.kind === 'rig_anchor' || !plan.ghosts.length) return null;
-  return <>{plan.ghosts.map((ghost, i) => <div key={`blur-${i}`} aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: Math.min(0.22, ghost.weight * 0.18), transform: `translate(${ghost.dxPx / Math.max(0.001, baseScale)}px, ${ghost.dyPx / Math.max(0.001, baseScale)}px) rotate(${ghost.rotDeg}deg) scale(${ghost.scale})`, transformOrigin: 'center' }}><StageLayerVisual layer={layer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={true} isEditing={false} siblings={siblings} beatDurationSec={beatDurationSec} /></div>)}</>;
+  return <>{plan.ghosts.map((ghost, i) => <div key={`blur-${i}`} aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: Math.min(0.22, ghost.weight * 0.18), transform: `translate(${ghost.dxPx / Math.max(0.001, baseScale)}px, ${ghost.dyPx / Math.max(0.001, baseScale)}px) rotate(${ghost.rotDeg}deg) scale(${ghost.scale})`, transformOrigin: 'center' }}><StageLayerVisual layer={layer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={true} isEditing={false} siblings={siblings} beat={beat} beatDurationSec={beatDurationSec} /></div>)}</>;
 }
 
 export function StageLayerVisual({
@@ -804,6 +805,7 @@ export function StageLayerVisual({
   isEditing,
   webGlActive = false,
   siblings = [],
+  beat,
   onPatchLayer,
   onEndInlineEdit,
   editorCanvas = false,
@@ -821,12 +823,13 @@ export function StageLayerVisual({
   editorCanvas?: boolean;
   beatDurationSec?: number;
   siblings?: StageLayer[];
+  beat?: BeatNode;
   onPatchLayer?: (summary: string, patch: Partial<StageLayer>) => void;
   onEndInlineEdit?: () => void;
 }) {
   // Phase 6 (C2a): adjustment layers paint no content; the wrapper grades the below-composite.
   if (layer.kind === 'adjustment') return null;
-  const toneColor = layer.kind === 'text' || layer.kind === 'metric' ? resolveLayerTextInk(layer, palette, siblings, doc) : resolveTextLayerColor(layer, palette);
+  const toneColor = layer.kind === 'text' || layer.kind === 'metric' ? resolveLayerTextInk(layer, palette, siblings, doc, beat) : resolveTextLayerColor(layer, palette);
 
   const inlinePanelStyle: React.CSSProperties = {
     width: '100%',
@@ -1378,7 +1381,7 @@ export function StageLayerVisual({
               marginTop: `${metricGeometry.gapPx}px`,
               fontSize: `${mu * 3.1}px`,
               fontFamily: bodyStack.fontFamily, lineHeight: 1.2, overflowWrap: 'normal', wordBreak: 'normal',
-              color: resolveLayerTextInk({ ...layer, colorTone: 'secondary', customColor: undefined }, palette, siblings, doc),
+              color: resolveLayerTextInk({ ...layer, colorTone: 'secondary', customColor: undefined }, palette, siblings, doc, beat),
               fontWeight: 500,
             }}
           >
@@ -3513,7 +3516,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       pointerEvents: isOrbitMode || isGlobalOverlayLayerId(layer.id) ? 'none' : 'auto',
                     }}
                   >
-                    {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={effectiveBeatDoc} palette={palette} mu={mu} localTimeSec={localSec} localProgress={localProgress} siblings={currentBeat.layers} beatDurationSec={currentBeat.durationSec} />}
+                    {blurPlan && <MotionBlurGhostVisuals plan={blurPlan} baseScale={finalScale} layer={motionLayer} doc={effectiveBeatDoc} palette={palette} mu={mu} localTimeSec={localSec} localProgress={localProgress} siblings={currentBeat.layers} beat={currentBeat} beatDurationSec={currentBeat.durationSec} />}
                     <StageLayerVisual
                       layer={motionLayer}
                       doc={effectiveBeatDoc}
@@ -3526,6 +3529,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       webGlActive={hasVolumetric3D}
                       editorCanvas
                       siblings={currentBeat.layers}
+                      beat={currentBeat}
                       beatDurationSec={currentBeat.durationSec}
                       onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}
                       onEndInlineEdit={() => setEditingLayerId(null)}

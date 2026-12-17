@@ -218,6 +218,8 @@ export const MiniStageThumbnail: React.FC<MiniStageThumbnailProps> = ({ doc: raw
                   localProgress={localProgress}
                   isPlaying={hoverPlaying}
                   isEditing={false}
+                  siblings={activeBeat.layers}
+                  beat={activeBeat}
                 />
               </div>
               );

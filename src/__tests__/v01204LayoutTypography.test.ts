@@ -227,6 +227,29 @@ describe('v0.12.04 typography, metric geometry and local contrast', () => {
     expect(wide.x + wide.widthPct / 2).toBeLessThanOrEqual(95.001);
   });
 
+  it('preserves explicit white ink on a dark parent card when a legacy above2d model bounds overlap the label', () => {
+    const card = layer({ id: 'card', kind: 'vector', vectorPrimitive: 'path', vectorPathData: 'M 0 0 H 100 V 150 H 0 Z', vectorViewBox: '0 0 100 150', vectorFill: { kind: 'solid', color: '#3B5BFF' }, x: 69, y: 53, widthPct: 23, z: 4 });
+    const label = layer({ id: 'label', parentLayerId: 'card', text: 'Presets', x: 69, y: 33, widthPct: 19, z: 6, colorTone: 'custom', customColor: '#FFFFFF' });
+    const model = layer({ id: 'model', kind: 'model3d', assembly3d: 'Primitive3D', primitiveShape: 'torusKnot', x: 69, y: 33, widthPct: 48, scale: 1.45, z: 30, renderPlane: 'above2d' });
+    const lime = layer({ id: 'lime', kind: 'vector', vectorPrimitive: 'rectangle', vectorFill: { kind: 'solid', color: '#B8FF57' }, x: 75, y: 53, widthPct: 35, z: 5 });
+    const film = doc([card, lime, label, model], { background: { family: 'solid', preset: 'solidColor', customBgColor: '#FAFAFA' } });
+    const palette = resolveAccessibleStagePalette(film, film.beats[0]);
+    expect(resolveLayerBackingFill(label, film.beats[0].layers, palette.bgBaseHex, film, film.beats[0])).toBe('#3B5BFF');
+    expect(resolveLayerTextInk(label, palette, film.beats[0].layers, film)).toBe('#FFFFFF');
+    expect(resolveLayerTextInk({ ...label, parentLayerId: undefined }, palette, film.beats[0].layers, film)).toBe('#FFFFFF');
+    const groupCard = { ...card, groupId: 'card-group' }, groupLabel = { ...label, parentLayerId: undefined, groupId: 'card-group' };
+    expect(resolveLayerBackingFill(groupLabel, [groupCard, lime, groupLabel, model], palette.bgBaseHex, film, film.beats[0])).toBe('#3B5BFF');
+    const native = { ...label, parentLayerId: undefined, boxStyle: { fill: '#3B5BFF' } };
+    expect(resolveLayerBackingFill(native, [native, model], palette.bgBaseHex, film, film.beats[0])).toBe('#3B5BFF');
+    const explicit = { ...film, foregroundSplitZ: 10 };
+    expect(resolveLayerBackingFill(label, film.beats[0].layers, palette.bgBaseHex, explicit)).toBe('#FAFAFA');
+    const beatOverride = { ...explicit, beats: [{ ...film.beats[0], foregroundSplitZ: 5 }] };
+    expect(resolveLayerBackingFill(label, film.beats[0].layers, palette.bgBaseHex, beatOverride)).toBe('#3B5BFF');
+    expect(autoFixLowContrastText(film).fixedCount).toBe(0);
+    const ungrouped = { ...label, parentLayerId: undefined };
+    expect(resolveLayerBackingFill(ungrouped, [card, ungrouped, model], palette.bgBaseHex, film, film.beats[0])).toBe('#FAFAFA');
+  });
+
   it('does not sample hidden matte sources as local text backing', () => {
     const source = layer({ id: 'source', kind: 'shape', shapeKind: 'highlightBlock', widthPct: 70, x: 50, y: 50, z: 1, colorTone: 'accent', hideMatteSource: true });
     const content = layer({ id: 'content', z: 2, trackMatte: { sourceLayerId: 'source', mode: 'alpha' } });

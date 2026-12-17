@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.12.06). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.12.06" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.12.07). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.12.07" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.12.06</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.12.07</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.12.06** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.12.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -254,7 +254,7 @@ only one with a width axis and Figtree the only one with a slant axis. Static
 faces (Instrument Serif, IBM Plex Sans) ignore the fields. The same three fields
 are accepted on `states` entries, so weight can punch on a stressed syllable
 through the same sub-beat state machine that drives scale, opacity and rotation.
-For explicit `custom` text, readable authored ink is preserved literally. If it falls below 4.5:1 against a local surface, Stage and Canvas use the stronger dark/light Studio ink. The metric label follows the same local-contrast rule.
+For explicit `custom` text, readable authored ink is preserved literally. If it falls below 4.5:1 against a local surface, Stage and Canvas use the stronger dark/light Studio ink. The metric label follows the same local-contrast rule. Authored parent/group backing and opaque native text-box fills outrank coarse bounds from a legacy explicit `above2d` model without a split; unrelated overlapping shapes do not replace an opaque grouped backing. Explicit document/beat `foregroundSplitZ` still takes precedence.
 **Inline markup inside `text`** (rendered, use it for emphasis): wrap a word in
 `*asterisks*` for brand-accent text, `~tildes~` for underline, or `==double equals==`
 for a rounded brand-accent background pill with contrast-safe text. Use `/` as an

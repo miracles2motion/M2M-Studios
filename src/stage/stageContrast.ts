@@ -243,6 +243,9 @@ export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly St
     return rgbToHex(fg[0] * alpha + bg[0] * (1 - alpha), fg[1] * alpha + bg[1] * (1 - alpha), fg[2] * alpha + bg[2] * (1 - alpha));
   };
   let backing = fallback;
+  let groupedBacking = false;
+  const boxFill = color(layer.boxStyle?.fill);
+  const nativeBacking = Boolean(boxFill && (channels(boxFill)?.[3] ?? 0) * layer.opacity >= 0.5);
   {
     const aspect = doc?.format.aspectRatio ?? '16:9';
     const typography = doc ? { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName } : undefined;
@@ -250,13 +253,14 @@ export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly St
     const target = box(layer);
     const cx = (target.left + target.right) / 2, cy = (target.top + target.bottom) / 2;
     const stagePalette = doc ? resolveAccessibleStagePalette(doc, beat) : undefined;
-    const splitZ = doc && beat ? foregroundSplitZ(doc, beat) : undefined;
+    const targetBeat = beat ?? doc?.beats.find((entry) => entry.layers.some((item) => item.id === layer.id));
+    const splitZ = doc ? foregroundSplitZ(doc, targetBeat ?? {}) : undefined;
     const modelOccludes = siblings.some((other) => {
       if (other.id === layer.id || other.kind !== 'model3d' || other.opacity <= 0 || !model3dHasRenderableSource(other) || model3dRenderPlane(other, splitZ) !== 'above2d' || splitZ !== undefined && layer.z > splitZ) return false;
       const bounds = box(other);
       return cx >= bounds.left && cx <= bounds.right && cy >= bounds.top && cy <= bounds.bottom;
     });
-    if (modelOccludes) return fallback;
+    if (modelOccludes && splitZ !== undefined) return fallback;
     const tone = (other: StageLayer): string | undefined => {
       if (other.colorTone === 'custom') return color(other.customColor);
       if (other.colorTone === 'accent') return stagePalette?.fgAccent ?? color('accent');
@@ -264,34 +268,39 @@ export function resolveLayerBackingFill(layer: StageLayer, siblings: readonly St
       return stagePalette?.fgPrimary ?? color('ink');
     };
     const layerIndex = siblings.findIndex((other) => other.id === layer.id);
-    const parent = containerParent(layer, siblings);
+    const authored = siblings.find((item) => item.id === layer.id);
+    const parent = containerParent(authored ?? layer, siblings);
+    const groupId = layer.groupId ?? authored?.groupId;
     const hidden = hiddenMatteSourceIdsFor(siblings);
     const candidates = siblings.map((other, index) => ({ other, index })).filter(({ other, index }) => other.id !== layer.id && !hidden.has(other.id) && (parent?.id === other.id || other.z < layer.z || other.z === layer.z && (layerIndex < 0 || index < layerIndex)) && other.opacity > 0 && (other.kind === 'vector' || other.kind === 'shape' || other.kind === 'widget'));
     candidates.sort((a, b) => a.other.z - b.other.z || a.index - b.index);
     for (const { other } of candidates) {
       const bounds = box(other);
       if (cx < bounds.left - 0.5 || cx > bounds.right + 0.5 || cy < bounds.top - 0.5 || cy > bounds.bottom + 0.5) continue;
-      const grouped = Boolean(parent?.id === other.id || layer.groupId && other.groupId === layer.groupId);
-      if (!grouped && (bounds.widthPct < target.widthPct * 0.8 || bounds.heightPct < target.heightPct * 0.8)) continue;
-      if (other.kind === 'widget') { const fill = color(other.widgetBgColor); if (fill) backing = composite(fill, backing, other.opacity); }
+      const grouped = Boolean(parent?.id === other.id || groupId && other.groupId === groupId);
+      if (!grouped && (groupedBacking || bounds.widthPct < target.widthPct * 0.8 || bounds.heightPct < target.heightPct * 0.8)) continue;
+      if (other.kind === 'widget') { const fill = color(other.widgetBgColor); if (fill) { backing = composite(fill, backing, other.opacity); if (grouped && (channels(fill)?.[3] ?? 0) * other.opacity >= 0.5) groupedBacking = true; } }
       else if (other.kind === 'vector') {
         if (other.vectorPrimitive === 'line' || !grouped && other.vectorPrimitive === 'path' && !/z\s*$/i.test(other.vectorPathData ?? '') && !other.vectorFills?.length) continue;
         if ((other.vectorFill?.kind === 'none' || !other.vectorFill?.opacity) && !other.vectorFills?.length) continue;
         const paints = other.vectorFills?.length ? other.vectorFills : [other.vectorFill];
-        for (const paint of paints) { if (!paint || paint.kind === 'none' || paint.color === 'none') continue; let resolved = color(paint.color); if (paint.kind !== 'solid') { const stops = paint.stops?.length ? [...paint.stops].sort((a, b) => a.offset - b.offset) : [{ offset: 0, color: paint.color }, { offset: 1, color: paint.secondaryColor }]; const left = [...stops].reverse().find((stop) => stop.offset <= 0.5) ?? stops[0], right = stops.find((stop) => stop.offset >= 0.5) ?? stops[stops.length - 1]; const a = channels(color(left.color)), b = channels(color(right.color)); if (a && b) { const t = right.offset === left.offset ? 0 : (0.5 - left.offset) / (right.offset - left.offset); resolved = rgbToHex(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t); } } if (resolved) backing = composite(resolved, backing, other.opacity * (paint.opacity ?? 1)); }
+        for (const paint of paints) { if (!paint || paint.kind === 'none' || paint.color === 'none') continue; let resolved = color(paint.color); if (paint.kind !== 'solid') { const stops = paint.stops?.length ? [...paint.stops].sort((a, b) => a.offset - b.offset) : [{ offset: 0, color: paint.color }, { offset: 1, color: paint.secondaryColor }]; const left = [...stops].reverse().find((stop) => stop.offset <= 0.5) ?? stops[0], right = stops.find((stop) => stop.offset >= 0.5) ?? stops[stops.length - 1]; const a = channels(color(left.color)), b = channels(color(right.color)); if (a && b) { const t = right.offset === left.offset ? 0 : (0.5 - left.offset) / (right.offset - left.offset); resolved = rgbToHex(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t); } } if (resolved) { backing = composite(resolved, backing, other.opacity * (paint.opacity ?? 1)); if (grouped && (channels(resolved)?.[3] ?? 0) * other.opacity * (paint.opacity ?? 1) >= 0.5) groupedBacking = true; } }
       } else {
         const shape = other.shapeKind ?? 'pillLine';
         if (!grouped && !['frameBox', 'highlightBlock', 'pillLine', 'circleOrb'].includes(shape) && !/card|panel|box|pill|highlight|bar|backdrop/i.test(other.name ?? '')) continue;
-        if (shape === 'pillLine') backing = composite(tone(other), backing, other.opacity);
+        if (shape === 'pillLine') { const fill = tone(other); backing = composite(fill, backing, other.opacity); if (grouped && fill && (channels(fill)?.[3] ?? 0) * other.opacity >= 0.5) groupedBacking = true; }
         else if (shape === 'frameBox' || shape === 'highlightBlock') {
           if (other.fillMode === 'outline') continue;
-          if (other.fillMode === 'glass') backing = composite(stagePalette?.cardBg ?? color('card'), backing, other.opacity);
-          else backing = composite(tone(other), backing, other.opacity * (other.fillMode === 'solid' ? 0x22 / 255 : 1));
+          if (other.fillMode === 'glass') { const fill = stagePalette?.cardBg ?? color('card'); backing = composite(fill, backing, other.opacity); if (grouped && fill && (channels(fill)?.[3] ?? 0) * other.opacity >= 0.5) groupedBacking = true; }
+          else { const fill = tone(other); const alpha = other.opacity * (other.fillMode === 'solid' ? 0x22 / 255 : 1); backing = composite(fill, backing, alpha); if (grouped && fill && (channels(fill)?.[3] ?? 0) * alpha >= 0.5) groupedBacking = true; }
         }
       }
     }
+    // Legacy explicit above2d models have no z split: their coarse box can overlap a
+    // card label even when the actual mesh is lower. An authored parent/group or native
+    // pill backing is stronger evidence than that box; ungrouped labels still use the stage.
+    if (modelOccludes && !groupedBacking && !nativeBacking) return fallback;
   }
-  const boxFill = color(layer.boxStyle?.fill);
   return boxFill ? composite(boxFill, backing, layer.opacity) : backing;
 }
 
