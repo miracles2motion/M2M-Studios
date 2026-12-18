@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { aspectRatioValue, beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, cardWidgetKindSchema, globalLayerMetadataSchema, layerEntranceSchema, motionDocSchema, normalizeSolidGroundInput, stageLayerSchema, vectorPrimitiveSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { aspectRatioValue, beatNodeObjectSchema, beatNodeSchema, beatRoleSchema, cardWidgetKindSchema, componentDefinitionSchema, globalLayerMetadataSchema, layerEntranceSchema, motionDocSchema, normalizeSolidGroundInput, stageLayerSchema, thingDefinitionSchema, vectorPrimitiveSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import { inferMediaKindFromUrl } from '../media/mediaUrlLoader';
 import { parseAssetLibrary, resolveProjectAsset } from '../assets/projectAssetLibrary';
 import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
@@ -698,6 +698,20 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       doc = applyVectorCommand(doc, { operation: operation.slice(7) as VectorCommand['operation'], layerIds: targetIds, options });
     } else if (operation === 'patchProject') {
       doc = mergeProperties(doc, (reportSiblingKeys(options, notes, 'project'), parsePatch(projectPatchSchema, normalizeProjectPatchDialect(resolvePatchArgument(options), notes), notes, 'project')));
+    } else if (operation === 'patchDocument') {
+      // v0.12.12 Part 3.3: canonical document-root patch (renderMode,
+      // dimensionProfile, foregroundSplitZ, motionSignature, motionBlur,
+      // background/postFx/floorMode/splatBackground/envPreset/lightingRig,
+      // camera3dPath, typography, globalLayers, ...). Deep-partial like every
+      // other patch op; the merged doc re-enters the SAME Zod parse +
+      // normalizer, so validation/normalization/undo parity is automatic.
+      // Beat bodies are NEVER replaced here — patchBeat/createBeat own them.
+      const resolvedRoot = resolvePatchArgument(options);
+      if (!isPlainObject(resolvedRoot)) throw new Error('Supply a document property patch object.');
+      reportSiblingKeys(resolvedRoot, notes, 'document');
+      if (Object.hasOwn(resolvedRoot, 'beats')) notes?.push('patchDocument: \"beats\" is not a root patch field and was ignored. Use patchBeat/createBeat for beat bodies.');
+      const { beats: _patchDocBeats, ...rootPatch } = resolvedRoot;
+      doc = parseOrDescribe('Invalid document patch', () => motionDocSchema.parse(mergeProperties(doc, rootPatch)));
     } else if (operation === 'setBrief') {
       // The creative brief lives on the project, not the film. The rail applies the statement (modelBrief.ts); the film is unchanged here.
       notes?.push('setBrief updates the creative brief, not the film. The brief is applied separately.');
@@ -992,6 +1006,33 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       const def = validateRigDefinition(isPlainObject(options.rig) ? options.rig : options);
       if (resolveRigDefinition(base, def.id) && !base.rigDefinitions?.some((rig) => rig.id === def.id)) throw new Error(`Rig id ${def.id} is built in; choose a new id for a custom rig.`);
       doc.rigDefinitions = [...(doc.rigDefinitions ?? []).filter((rig) => rig.id !== def.id), def];
+    } else if (operation === 'upsertDefinition') {
+      // v0.12.12 Part 3.3: replace-or-insert for doc-level definitions
+      // (component / thing / rig) validated through their canonical Zod schemas.
+      const definitionType = String(options.definitionType ?? options.type ?? '').toLowerCase();
+      const resolvedDefArg = resolvePatchArgument(options);
+      const rawDefinition =
+        isPlainObject(resolvedDefArg) && isPlainObject((resolvedDefArg as Record<string, unknown>).definition)
+          ? ((resolvedDefArg as Record<string, unknown>).definition as Record<string, unknown>)
+          : isPlainObject(resolvedDefArg) && typeof (resolvedDefArg as Record<string, unknown>).id === 'string'
+            ? (resolvedDefArg as Record<string, unknown>)
+            : isPlainObject(options.definition)
+              ? options.definition
+              : undefined;
+      if (!rawDefinition) throw new Error('upsertDefinition needs { definitionType: \"component\"|\"thing\"|\"rig\", definition: { id, ... } }.');
+      if (definitionType === 'component') {
+        const def = parseOrDescribe('Invalid component definition', () => componentDefinitionSchema.parse(rawDefinition));
+        doc.componentDefinitions = [...(doc.componentDefinitions ?? []).filter((c) => c.id !== def.id), def];
+      } else if (definitionType === 'thing') {
+        const def = parseOrDescribe('Invalid thing definition', () => thingDefinitionSchema.parse(rawDefinition));
+        doc.thingDefinitions = [...(doc.thingDefinitions ?? []).filter((d) => d.id !== def.id), def];
+      } else if (definitionType === 'rig') {
+        const def = validateRigDefinition(rawDefinition);
+        if (resolveRigDefinition(base, def.id) && !base.rigDefinitions?.some((rig) => rig.id === def.id)) throw new Error(`Rig id ${def.id} is built in; choose a new id for a custom rig.`);
+        doc.rigDefinitions = [...(doc.rigDefinitions ?? []).filter((rig) => rig.id !== def.id), def];
+      } else {
+        throw new Error('upsertDefinition definitionType must be \"component\", \"thing\" or \"rig\".');
+      }
     } else if (operation === 'setRig') {
       // Phase 8: stamp (or re-stamp) a rig instance on a beat. Re-stamping the
       // same rig replaces its group — never duplicates. Characters AND objects.

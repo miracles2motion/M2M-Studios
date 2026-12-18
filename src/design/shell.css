@@ -1161,3 +1161,50 @@ html, body { overflow-x: hidden; }
 .m2m-build-activity-time { flex: none; color: var(--m2m-text-secondary); font-size: 10px; }
 @keyframes m2mBuildPulse { 50% { opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .m2m-build-activity-icon { animation: none !important; } }
+
+/* v0.12.12 Part 3: Advanced Engine accordions — mobile-safe (<=520px zero overflow). */
+.m2m-adv-engine,
+.m2m-adv-accordion,
+.m2m-adv-rawjson,
+.m2m-adv-camerapath {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.m2m-adv-row,
+.m2m-adv-stop {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.m2m-adv-rawjson textarea {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+@media (max-width: 520px) {
+  .m2m-adv-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .m2m-adv-row label {
+    min-width: 0;
+  }
+  .m2m-adv-row select,
+  .m2m-adv-row input[type='number'],
+  .m2m-adv-row input[type='text'] {
+    max-width: 100%;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .m2m-adv-stop {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .m2m-adv-stop input,
+  .m2m-adv-stop select {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .m2m-adv-pills {
+    gap: 3px;
+  }
+}

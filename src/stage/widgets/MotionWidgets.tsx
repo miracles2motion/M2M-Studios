@@ -353,8 +353,12 @@ export const MotionWidgetCard: React.FC<MotionWidgetProps> = ({
   const monoFontFamily = resolveStageFontStack(typographyArchetype, 'mono', customFontName).fontFamily;
 
   const defaults = getDefaultWidgetData(kind);
-  const primaryText = widgetData?.primaryText ?? defaults.primaryText;
-  const secondaryText = widgetData?.secondaryText ?? defaults.secondaryText;
+  const hasAuthoredValues = Boolean(widgetData?.values && widgetData.values.length > 0);
+  // v0.12.12 Part 2.4: sample-data placeholders only appear when the widget has
+  // NO authored values — authored OHLC never renders the 'Sample series' caption.
+  const samplePlaceholdersSuppressed = kind === 'CandlestickChart' && hasAuthoredValues;
+  const primaryText = widgetData?.primaryText ?? (samplePlaceholdersSuppressed ? '' : defaults.primaryText);
+  const secondaryText = widgetData?.secondaryText ?? (samplePlaceholdersSuppressed ? '' : defaults.secondaryText);
   const items =
     widgetData?.items && widgetData.items.length > 0
       ? widgetData.items

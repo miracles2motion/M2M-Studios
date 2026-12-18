@@ -24,10 +24,11 @@
  * - No doc-schema changes; progress/cancellation mirror `VideoExportOptions`.
  */
 import { computeEffectivePlaybackDurationSec } from '../audio/eventsBus';
-import { ensureCustomFontLoaded } from '../fonts/fontRegistry';
+import { ensureDocTypeFontsLoaded } from '../fonts/fontRegistry';
 import { sanitizeNarrationDoc } from '../ops/narrationIntegrity';
 import { releasePooledCanvases } from '../stage/matteAdjustment';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
+import { takeWasmFallbackWarnings } from '../stage/three/wasmFallback';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
 import {
   normalizeMotionDoc,
@@ -320,7 +321,7 @@ export async function exportTransparentWebm(
     const includeAudio = options.includeAudio ?? false;
     const masterMix = includeAudio ? await prepareExportMasterAudio(doc, options.preserveBeatIds ? new Set(options.preserveBeatIds) : undefined) : null;
 
-    await ensureCustomFontLoaded(doc.brandKit.customFontName, doc.brandKit.customFontDataUrl);
+    await ensureDocTypeFontsLoaded(doc);
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       try {
         await Promise.race([
@@ -344,9 +345,11 @@ export async function exportTransparentWebm(
       doc.renderMode === '3dTactileClay' ||
       doc.renderMode === 'hybridCinema' ||
       doc.background.family === 'threeWorld' ||
+      Boolean(doc.background.splatBackground) ||
       doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d')));
     const threeRig = any3D ? new OffscreenThreeExportRig(width, height) : null;
     if (threeRig) await threeRig.attachSplatBackground(doc);
+    warnings.push(...takeWasmFallbackWarnings());
 
     try {
       const canvas = document.createElement('canvas');

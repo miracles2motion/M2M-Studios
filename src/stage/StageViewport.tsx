@@ -5,7 +5,7 @@ import { editorLayerTransform } from './layerProjection';
 import { containerBoxPx, containerChildren, containerParent, containerRadius, containerChildRenderLayer, containerStagePosition, localContainerPosition } from './containerGeometry';
 import { fitStageFrame } from './stageFrameFit';
 import { resolveEditorBeatTime } from './stageTime';
-import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, hasVolumetric3dBeat, model3dHasRenderableSource } from './three/renderPlanes3d';
+import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, hasVolumetric3dBeat, model3dHasRenderableSource, wantsThreePassCanvas } from './three/renderPlanes3d';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { computeParticles2D, particle2dGlyphGeometry, particle2dUsesCustomGeometry } from './particle2dEngine';
 import { clampTextBoxRadius, measureTextBox, metricTextGeometry, resolveTextLineHeight } from './textMeasure';
@@ -123,6 +123,8 @@ import {
   WIDGET_FIELD_CONFIG,
 } from './widgets/MotionWidgets';
 import { FrameDecorationOverlay, RevealEffectOverlay } from './RevealOverlay';
+import { revealEnvelopeProgress, revealEffectActive } from './revealOverlayPaint';
+import { rigPartWithContrastStroke } from './rigPartContrast';
 import { computeSmartSnap, type GuideDistance, type GuideLine } from './smartGuides';
 import { estimateLayoutHeightPct } from '../types/layoutContainers';
 import { resolveAudioLevelForLayer } from '../audio/audioReactiveLevels';
@@ -669,7 +671,8 @@ export function PassiveStageLayerView({
   const finalRot = motionLayer.rotationDeg + driftRot + ent.rotAddDeg;
 
   // Phase 6 (C2a): hidden matte sources never render (export skips them too).
-  if (motionLayer.hideMatteSource && hiddenMatteSourceIdsFor(siblings).has(motionLayer.id)) {
+  // v0.12.12 Part 2.7: the shared set encodes consumer-or-source hideMatteSource.
+  if (hiddenMatteSourceIdsFor(siblings).has(motionLayer.id)) {
     return null;
   }
   if (motionLayer.kind === 'text' && !motionLayer.text?.trim() && !children.length) return null;
@@ -776,8 +779,8 @@ export function PassiveStageLayerView({
           <FrameDecorationOverlay layer={motionLayer} />
         </div>
       )}
-      {(motionLayer.revealEffect ?? 'none') !== 'none' && (
-        <RevealEffectOverlay layer={motionLayer} progress={localProgress} />
+      {revealEffectActive(motionLayer, localTimeSec) && (
+        <RevealEffectOverlay layer={motionLayer} progress={revealEnvelopeProgress(motionLayer, localTimeSec)} />
       )}
     </div>
   );
@@ -1531,7 +1534,7 @@ export function StageLayerVisual({
     );
   }
 
-  if (layer.kind === 'vector' || layer.kind === 'rig_part') return <VectorGraphic layer={resolveVectorSymbol(doc, layer)} progress={localProgress} timeSec={localTimeSec} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
+  if (layer.kind === 'vector' || layer.kind === 'rig_part') return <VectorGraphic layer={rigPartWithContrastStroke(resolveVectorSymbol(doc, layer))} progress={localProgress} timeSec={localTimeSec} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
   // Rig anchors/joints are skeleton scaffolding: never painted (posed via children).
   if (layer.kind === 'rig_anchor' || layer.kind === 'rig_joint') return null;
 
@@ -2380,6 +2383,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     (selectedLayer.kind === 'text' || selectedLayer.kind === 'metric' || selectedLayer.kind === 'widget');
 
   const hasVolumetric3D = hasVolumetric3dBeat(doc, effectiveBeatDoc, currentBeat);
+  // v0.12.12 Part 1.2: the WebGL canvas also serves document-level splat clouds
+  // on pure-2D beats — kept separate from the camera-plane gate above.
+  const wantsThreeCanvas = wantsThreePassCanvas(doc, effectiveBeatDoc, currentBeat);
 
   const [freeOrbit3d, setFreeOrbit3d] = useState(false);
   const above3dCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -2741,7 +2747,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
               <Layers size={11} /> {doc.renderMode}
             </span>
           )}
-          {hasVolumetric3D && gpuMs !== null && !compact && (
+          {wantsThreeCanvas && gpuMs !== null && !compact && (
             <span className="m2m-badge m2m-mono" style={{ color: 'var(--m2m-ok)' }}>
               WebGL2 · {gpuMs}ms
             </span>
@@ -2749,7 +2755,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
         </div>
 
         <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
-          {!readOnly && hasVolumetric3D && !compact && (
+          {!readOnly && wantsThreeCanvas && !compact && (
             <button
               type="button"
               className="m2m-btn m2m-btn-ghost"
@@ -3117,7 +3123,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
           {vectorMode && !isPlaying && (vectorTool === 'pen' || vectorTool === 'pencil') && <VectorDrawingOverlay key={`${currentBeat.id}-${vectorTool}-${vectorContinueLayerId}`} doc={doc} beatId={currentBeat.id} />}
 
           {/* Uploaded GLB models, procedural 3D rigs & instanced background worlds */}
-          {hasVolumetric3D && (
+          {wantsThreeCanvas && (
             <Suspense fallback={null}>
               <ThreeVolumetricStage
                 doc={effectiveBeatDoc}
@@ -3147,6 +3153,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                     drawCalls,
                     triangles,
                     warnings: frameTimeMs > 16 ? ['3D frame exceeded 16ms budget'] : [],
+                  });
+                }}
+                onWasmFallback={(message) => {
+                  recordRenderDiagnostic({
+                    at: Date.now(),
+                    kind: 'wasm_fallback',
+                    fps: doc.format.fps,
+                    resolution: `${dims.width}x${dims.height}`,
+                    durationMs: 0,
+                    warnings: [message],
                   });
                 }}
               />
@@ -3541,8 +3557,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
           <FrameDecorationOverlay layer={motionLayer} />
         </div>
       )}
-                    {(motionLayer.revealEffect ?? 'none') !== 'none' && (
-                      <RevealEffectOverlay layer={motionLayer} progress={localProgress} />
+                    {revealEffectActive(motionLayer, localSec) && (
+                      <RevealEffectOverlay layer={motionLayer} progress={revealEnvelopeProgress(motionLayer, localSec)} />
                     )}
 
                     {vectorMode && !isPlaying && isSelected && layer.kind === 'vector' && !layer.locked && (vectorTool === 'node' || vectorTool === 'gradient') && <VectorNodeOverlay key={layer.id} layer={resolveVectorSymbol(doc, layer)} beatId={currentBeat.id} />}

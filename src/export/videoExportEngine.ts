@@ -3,7 +3,7 @@ import { layerProjectionActive, resolveEditorLayerProjection, warpProjectedCanva
 import { layerCornerRadius, layerMaskMode, maskLuminance } from '../stage/layerClip';
 import { containerBoxPx, containerChildren, containerParent, containerRadius, containerChildRenderLayer, containerStagePosition } from '../stage/containerGeometry';
 import { parseVectorViewBox, transformVectorPath } from '../vector/pathEditing';
-import { foregroundSplitZ, hasAbove3dLayers, hasVolumetric3dBeat, layerIn3dPass, type RenderPlanePass } from '../stage/three/renderPlanes3d';
+import { foregroundSplitZ, hasAbove3dLayers, hasVolumetric3dBeat, layerIn3dPass, wantsThreePassCanvas, type RenderPlanePass } from '../stage/three/renderPlanes3d';
 import { above3dShadowPlan, composeAbove3dPass } from '../stage/three/above3dShadow';
 import JSZip from 'jszip';
 import { computeParticles2D, particle2dGlyphGeometry } from '../stage/particle2dEngine';
@@ -30,7 +30,7 @@ import {
 } from '../audio/openverseAudioClient';
 import { isBeatTimingFixed, mergeAutoVoiceoverClips, remainingVoiceoverBeatIds } from '../audio/voiceoverState';
 import type { ByokConfig } from '../store/studioStore';
-import { ensureCustomFontLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
+import { ensureDocTypeFontsLoaded, resolveStageFontStack } from '../fonts/fontRegistry';
 import { canvasFontShorthand, canvasFontStretch, resolveFontAxes } from '../fonts/fontAxes';
 import { layoutTextOnPath } from '../text/textOnPath';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
@@ -74,7 +74,7 @@ import {
   tabIndicatorState,
 } from '../stage/widgets/chartModel';
 import { connectorPulsePhase, cursorClickProgress, cursorChoreographyPoseAt, duplicatorItemAt, duplicatorPoses, resolveIconSlug } from '../stage/primitives';
-import { paintFrameDecorationCanvas, paintRevealEffectCanvas } from '../stage/revealOverlayPaint';
+import { paintFrameDecorationCanvas, paintRevealEffectCanvas, revealEffectActive, revealEnvelopeProgress } from '../stage/revealOverlayPaint';
 import { resolveFrameAsset } from '../stage/frameAssets';
 import { canvasCompositeForBlend, hexToRgba, resolveLayerShadow } from '../stage/layerEffects';
 import {
@@ -101,6 +101,8 @@ import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState } from '../stage/three/materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
+import { takeWasmFallbackWarnings } from '../stage/three/wasmFallback';
+import { rigPartWithContrastStroke } from '../stage/rigPartContrast';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
 import { getDefaultWidgetData, widgetBorderColorWithOpacity } from '../stage/widgets/MotionWidgets';
@@ -375,6 +377,13 @@ export class OffscreenThreeExportRig {
   private splatMod: SplatModule | null = null;
   private layerCache = new Map<string, { sig: string; group: THREE.Group }>();
 
+  /** v0.12.12 Part 2.8: restart the frame-accumulated WebGL render stats. */
+  resetInfoStats(): void {
+    try {
+      this.renderer?.info.reset();
+    } catch { /* renderer disposed */ }
+  }
+
   /** Blueprint R7 / Pillar 5: build the seeded splat background (same specs as Stage) and wait for Spark. */
   async attachSplatBackground(doc: MotionDoc): Promise<void> {
     const cfg = doc.background.splatBackground;
@@ -382,10 +391,10 @@ export class OffscreenThreeExportRig {
     if (!cfg || !this.renderer || !this.bgScene || !this.splatBgGroup) return;
     const mod = await import('../stage/three/splatBackground3d');
     this.splatMod = mod;
-    mod.attachSparkRenderer(this.renderer, this.bgScene);
-    const mesh = mod.createSplatBackground(cfg);
-    this.splatBgGroup.add(mesh);
-    await mesh.initialized;
+    // v0.12.12 Part 1.1: initSplatBackgroundPass is the shared WASM boundary —
+    // a blocked WebAssembly build resolves null (warning recorded) instead of
+    // rejecting, so Storyboard PNG / MP4 export never hard-crash here.
+    await mod.initSplatBackgroundPass(this.renderer, this.bgScene, this.splatBgGroup, cfg);
   }
 
   constructor(width: number, height: number) {
@@ -412,6 +421,8 @@ export class OffscreenThreeExportRig {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.06; // per-doc exposure applied at render (see below)
       renderer.autoClear = false;
+      renderer.info.autoReset = false; // v0.12.12 Part 2.8: frame-accumulated stats parity with Stage.
+      renderer.info.reset();
 
       const aspect = Math.max(0.2, width / Math.max(1, height));
       const bgScene = new THREE.Scene();
@@ -768,7 +779,7 @@ export class OffscreenThreeExportRig {
       const worldX = ((layer.x - 50) / 50) * frustumHalfW;
       const worldY = ((50 - layer.y) / 50) * frustumHalfH;
       entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
-      const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect);
+      const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect, { portraitFit: true });
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
       applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), doc.background.envIntensity, resolveEnvBounce(doc.background));
@@ -1049,8 +1060,12 @@ function paintWidgetLayerCanvas(
   const kind = layer.widgetKind && layer.widgetKind !== 'none' ? layer.widgetKind : 'SparklineTrend';
   const defaults = getDefaultWidgetData(kind);
   const wd = layer.widgetData;
-  const primaryText = wd?.primaryText ?? defaults.primaryText ?? '';
-  const secondaryText = wd?.secondaryText ?? defaults.secondaryText ?? '';
+  const hasAuthoredValues = Boolean(wd?.values && wd.values.length > 0);
+  // v0.12.12 Part 2.4: sample-data placeholders only appear when the widget has
+  // NO authored values — authored OHLC never renders the 'Sample series' caption.
+  const samplePlaceholdersSuppressed = kind === 'CandlestickChart' && hasAuthoredValues;
+  const primaryText = wd?.primaryText ?? (samplePlaceholdersSuppressed ? '' : defaults.primaryText ?? '');
+  const secondaryText = wd?.secondaryText ?? (samplePlaceholdersSuppressed ? '' : defaults.secondaryText ?? '');
   const items =
     wd?.items && wd.items.length > 0
       ? wd.items
@@ -2883,6 +2898,7 @@ export function renderMotionDocSubframeToCtx(params: {
 }): void {
   const { ctx, doc, width, height, threeRig = null, loadedImages = new Map(), loadedVideos = new Map(), skipBackground = false } = params;
   const evalTimeSec = posterizeTime(params.timeSec, doc.format.posterizeFps);
+  threeRig?.resetInfoStats(); // v0.12.12 Part 2.8: per-frame telemetry accumulator.
 
   const beatMidTimes: number[] = [];
   const pitches: number[] = [];
@@ -2954,6 +2970,8 @@ export function renderMotionDocSubframeToCtx(params: {
   // 2. Volumetric Three.js 3D Pass (rendered to offscreen canvas, composited after belowGlobalLayers)
   // Shared with StageViewport.cameraPlaneActive — one definition keeps DOM and bitmap gates in lockstep.
   const hasVolumetric3D = hasVolumetric3dBeat(doc, effectiveBeatDoc, currentBeat);
+  // v0.12.12 Part 1.2: WebGL pass also serves document-level splat clouds on pure-2D beats.
+  const wantsThreeCanvas = wantsThreePassCanvas(doc, effectiveBeatDoc, currentBeat);
 
   const splitZ = foregroundSplitZ(effectiveBeatDoc, currentBeat);
   const above3d = hasAbove3dLayers(effectiveBeatDoc, currentBeat);
@@ -2969,7 +2987,7 @@ export function renderMotionDocSubframeToCtx(params: {
           camRollDeg: camRoll,
           camZoom: camZoom * (38 / focalVerticalFovDeg(currentBeat.camera.focalLengthMm)) * camMoveFrame.scaleMul,
         };
-  const renderedThreeCanvas = hasVolumetric3D && threeRig ? threeRig.renderPass({ ...threeParams, plane: above3d ? 'behind2d' : 'all' }) : null;
+  const renderedThreeCanvas = wantsThreeCanvas && threeRig ? threeRig.renderPass({ ...threeParams, plane: above3d ? 'behind2d' : 'all' }) : null;
 
   // 3. Foreground 2D Layer Pass Renderer (reused across globals, outgoing/incoming transition beats, and morphId)
   // Phase 6 (C2a): adjustment-grade + track-matte composites. Both isolate to
@@ -3092,7 +3110,8 @@ export function renderMotionDocSubframeToCtx(params: {
     const hiddenMatteSourceIds = new Set<string>();
     for (const candidate of siblings) {
       const src = candidate.trackMatte ? resolveTrackMatteSource(siblings, candidate) : undefined;
-      if (src && src.hideMatteSource && src.kind !== 'model3d') hiddenMatteSourceIds.add(src.id);
+      // v0.12.12 Part 2.7: hideMatteSource honored from consumer OR source side.
+      if (src && (src.hideMatteSource || candidate.hideMatteSource) && src.kind !== 'model3d') hiddenMatteSourceIds.add(src.id);
     }
     for (const rawLayer of passLayers) {
       if (hiddenMatteSourceIds.has(rawLayer.id) && !(matteSkipIds?.has(rawLayer.id) && (passLayers.length === 1 || rawLayer.id === groupInnerParentId))) continue;
@@ -3882,7 +3901,7 @@ export function renderMotionDocSubframeToCtx(params: {
           { siblings: siblings, loadedImages, loadedVideos }
         );
       } else if (effectiveLayer.kind === 'vector' || effectiveLayer.kind === 'rig_part') {
-        const vectorLayer = resolveVectorSymbol(doc, effectiveLayer);
+        const vectorLayer = rigPartWithContrastStroke(resolveVectorSymbol(doc, effectiveLayer));
         const vectorViewBox = (vectorLayer.vectorViewBox ?? '0 0 100 100')
           .trim().split(/[ ,]+/).map(Number);
         const vectorAspect = vectorViewBox.length === 4 && vectorViewBox.every(Number.isFinite) && vectorViewBox[2] > 0 && vectorViewBox[3] > 0
@@ -4282,7 +4301,7 @@ export function renderMotionDocSubframeToCtx(params: {
         // sized to the intrinsic box so dots/handles/ticks track rotation exactly.
         paintFrameDecorationCanvas(dst, effectiveLayer.frameDecoration ?? 'none', decoBw, decoBh);
       }
-      if ((effectiveLayer.revealEffect ?? 'none') !== 'none') {
+      if (revealEffectActive(effectiveLayer, passLocalSec)) {
         paintRevealEffectCanvas(
           dst,
           effectiveLayer.revealEffect ?? 'none',
@@ -4290,7 +4309,7 @@ export function renderMotionDocSubframeToCtx(params: {
           effectiveLayer.revealSeed ?? 1,
           bw,
           bh,
-          passLocalProgress
+          revealEnvelopeProgress(effectiveLayer, passLocalSec)
         );
       }
 
@@ -4636,13 +4655,14 @@ export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string
   const relevant = { ...doc, beats: doc.beats.slice(Math.max(0, index - 1), index + 2) };
   await Promise.all(relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => preloadUserGlb(layer.glbDataUrl!)));
   await Promise.all(relevant.beats.flatMap((item) => item.layers).filter(isSettleSwarmLayer).map((layer) => prepareSettleBake(layer.particleCount, layer.vectorSeed || 1)));
-  await ensureCustomFontLoaded(doc.brandKit.customFontName, doc.brandKit.customFontDataUrl);
+  takeWasmFallbackWarnings(); // drain: snapshot has no diagnostics channel; console.warn already fired.
+  await ensureDocTypeFontsLoaded(doc);
   if (document.fonts?.ready) await document.fonts.ready;
   const images = await preloadDocImages(relevant);
   const requiredImages = relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.kind === 'logo' && layer.logoDataUrl).map((layer) => layer.logoDataUrl!);
   if (doc.background.family === 'photo' && doc.brandKit.customBgPhotoDataUrl) requiredImages.push(doc.brandKit.customBgPhotoDataUrl);
   if (requiredImages.some((url) => !images.has(url))) throw new Error('An uploaded image is unavailable; an incomplete snapshot was not sent.');
-  const needs3D = doc.background.family === 'threeWorld' || relevant.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.family === 'threeWorld') || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d' || (layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d')));
+  const needs3D = doc.background.family === 'threeWorld' || Boolean(doc.background.splatBackground) || relevant.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.family === 'threeWorld') || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d' || (layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d')));
   const rig = needs3D ? new OffscreenThreeExportRig(width, height) : null;
   if (rig && !rig.available) { rig.dispose(); throw new Error('This browser cannot render the requested 3D snapshot. Structured facts are still available.'); }
   try {
@@ -4915,7 +4935,7 @@ export async function exportStudioDeliverable(
       };
     }
 
-    await ensureCustomFontLoaded(doc.brandKit.customFontName, doc.brandKit.customFontDataUrl);
+    await ensureDocTypeFontsLoaded(doc);
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       try {
         await Promise.race([
@@ -4929,18 +4949,23 @@ export async function exportStudioDeliverable(
 
     await Promise.all([...new Set(doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl!))].map(preloadUserGlb));
     await Promise.all(doc.beats.flatMap((beat) => beat.layers).filter(isSettleSwarmLayer).map((layer) => prepareSettleBake(layer.particleCount, layer.vectorSeed || 1)));
+    warnings.push(...takeWasmFallbackWarnings());
     const loadedImages = await preloadDocImages(doc);
     const loadedVideos = await preloadDocVideos(doc);
     const any3D =
       doc.renderMode === '3dTactileClay' ||
       doc.renderMode === 'hybridCinema' ||
       doc.background.family === 'threeWorld' ||
+      Boolean(doc.background.splatBackground) ||
       doc.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.family === 'threeWorld') ||
       doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d')));
 
     const threeRig =
       any3D && typeof document !== 'undefined' ? new OffscreenThreeExportRig(width, height) : null;
     if (threeRig) await threeRig.attachSplatBackground(doc);
+    // v0.12.12 Part 1.1: fold any non-fatal WASM fallback (splat/physics) into the
+    // outcome diagnostics so `renderDiagnostics` carries the flight-recorder record.
+    warnings.push(...takeWasmFallbackWarnings());
 
     try {
       // ─── DELIVERABLE B: LOSSLESS PNG SEQUENCE + WAV .ZIP ARCHIVE ─────────

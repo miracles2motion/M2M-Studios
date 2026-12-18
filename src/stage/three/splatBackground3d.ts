@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PackedSplats, SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import type { SplatBackground } from '../../types/motionDoc';
+import { reportWasmFallback } from './wasmFallback';
 
 /**
  * Blueprint R7 / Pillar 5: procedural Gaussian splat background, built on Spark (approved dependency).
@@ -103,4 +104,37 @@ export function disposeSplatRenderer(renderer: THREE.WebGLRenderer): void {
     try { disposable.dispose(); } catch { /* ignore */ }
   }
   sparkByRenderer.delete(renderer);
+}
+
+/**
+ * Safe initialization boundary (v0.12.12 Part 1.1) shared by Live Stage and
+ * Canvas/Storyboard/MP4 export: attaches the Spark renderer, builds the seeded
+ * mesh and awaits first initialization. Any WebAssembly/CSP failure (production
+ * CSP without `'wasm-unsafe-eval'`, sandboxed webviews) is reported through the
+ * shared fallback sink and resolved to `null` — callers skip the splat pass
+ * instead of hard-crashing the whole frame or export.
+ */
+export async function initSplatBackgroundPass(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  group: THREE.Object3D,
+  cfg: SplatBackground
+): Promise<SplatMesh | null> {
+  let mesh: SplatMesh | null = null;
+  try {
+    attachSparkRenderer(renderer, scene);
+    mesh = createSplatBackground(cfg);
+    group.add(mesh);
+    await mesh.initialized;
+    return mesh;
+  } catch (err) {
+    if (mesh) {
+      try {
+        group.remove(mesh);
+        disposeSplatMesh(mesh);
+      } catch { /* best-effort cleanup of the half-built mesh */ }
+    }
+    reportWasmFallback('splatBackground', err);
+    return null;
+  }
 }

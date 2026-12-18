@@ -86,7 +86,9 @@ describe('Alien-3D test templates', () => {
     const first = await prepareSettleBake(l.particleCount, l.vectorSeed || 1);
     const second = await prepareSettleBake(l.particleCount, l.vectorSeed || 1);
     // Same key returns the cached bake object, so playback never re-simulates.
+    expect(first).not.toBeNull();
     expect(second).toBe(first);
+    if (!first) throw new Error('expected the Rapier bake to succeed in node');
     expect(first.particleCount).toBe(l.particleCount);
   }, 60000);
 

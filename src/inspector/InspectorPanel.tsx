@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { auditionLayerSoundCue } from '../audio/liveStudioAudioPlayer';
 import { MotionSystemsSection } from './MotionSystemsSection';
+import { AdvancedEngineSection } from './AdvancedEngineSection';
 import { MediaSlotControls } from './MediaSlotControls';
 import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES, resolveStageFontStack } from '../fonts/fontRegistry';
 import { FONT_AXIS_BOUNDS, fontAxisSupport, resolveFontAxes } from '../fonts/fontAxes';
@@ -369,6 +370,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
            =================================================================== */}
         {activeTab === 'properties' && (
           <>
+            <AdvancedEngineSection tab="properties" doc={doc} beat={selectedBeat ?? null} layer={selectedLayer} mutateDoc={mutateDoc} />
             {!selectedLayer ? (
               selectedBeat ? (
                 <>
@@ -2949,6 +2951,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
            =================================================================== */}
         {activeTab === 'look' && (
           <>
+            <AdvancedEngineSection tab="look" doc={doc} beat={selectedBeat ?? null} layer={selectedLayer} mutateDoc={mutateDoc} />
             <span className="m2m-label">TYPOGRAPHY (ALL 6 FAMILIES LIVE)</span>
             <div>
               <select
@@ -3426,6 +3429,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
            =================================================================== */}
         {activeTab === 'camera' && selectedBeat && (
           <>
+            <AdvancedEngineSection tab="camera" doc={doc} beat={selectedBeat} layer={selectedLayer} mutateDoc={mutateDoc} />
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span className="m2m-label" style={{ marginBottom: 0 }}>
                 BEAT 0{beatIdx + 1} TIMING & TRANSITION

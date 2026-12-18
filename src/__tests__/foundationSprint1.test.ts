@@ -79,8 +79,10 @@ describe('Foundation Sprint 1 — speed discipline (audit §4)', () => {
     const brief = draftCreativeBrief(blank.doc, 'in 6 beats explain what an API is to a complete beginner', fixedId);
     const project = { ...blank, id: fixedId, creativeBrief: brief };
     const system = buildCoDirectorSystemPrompt({ project, selectedBeatId: 'beat-1', selectedLayerId: null, userPrompt: 'in 6 beats explain what an API is to a complete beginner' });
-    // Measured 28,447 chars at audit time; 33k leaves room for intentional
-    // prompt guidance while still flagging future growth in per-round cost.
-    expect(system.length).toBeLessThanOrEqual(33_000);
+    // Measured 28,447 chars at audit time. Re-baselined 33k → 34k for
+    // v0.12.12: the MotionStage prompt now documents the document-root
+    // operations (patchDocument / upsertDefinition / global-layer IDs) that
+    // the agent must be able to use. Still flags runaway per-round growth.
+    expect(system.length).toBeLessThanOrEqual(34_000);
   });
 });

@@ -27,6 +27,9 @@ export interface RigBuildOptions {
   clipId?: string;
   material3d?: 'pixarSoftClay' | 'glossyVinylToy' | 'brushedMetal' | 'frostedGlass' | 'mattePaperCraft';
   jointAngles?: Record<string, number>;
+  /** v0.12.12 Part 2.5: per-anchor analytic 2-bone IK targets (spec §5d). */
+  ikTargets?: NonNullable<StageLayer['rig']>['ikTargets'];
+  jointAngles3d?: NonNullable<StageLayer['rig']>['jointAngles3d'];
   body?: string;
   belly?: string;
   accent?: string;
@@ -643,7 +646,15 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
   };
   const groupId = `rig:${def.id}`;
   const prefix = `${beatId}-rig-${def.id}`;
-  const instance = { rigId: def.id, dimension: o.dimension, ...(o.poseId ? { poseId: o.poseId } : {}), ...(o.clipId ? { clipId: o.clipId } : {}), jointAngles: o.jointAngles };
+  const instance = {
+    rigId: def.id,
+    dimension: o.dimension,
+    ...(o.poseId ? { poseId: o.poseId } : {}),
+    ...(o.clipId ? { clipId: o.clipId } : {}),
+    jointAngles: o.jointAngles,
+    ...(raw.ikTargets?.length ? { ikTargets: raw.ikTargets } : {}),
+    ...(raw.jointAngles3d ? { jointAngles3d: raw.jointAngles3d } : {}),
+  };
   const anchor: LayerInput = {
     id: `${prefix}-root`, kind: 'rig_anchor', name: o.name, groupId,
     x: o.x, y: o.y, z: o.z, widthPct: o.widthPct, heightScale: 1,
@@ -665,6 +676,24 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
       const l1 = Math.hypot(midJoint.restX, midJoint.restY);
       const l2 = effJoint ? Math.hypot(effJoint.restX, effJoint.restY) : l1 * 0.9;
       const solved = solveTwoBoneIkDeg(rootPos, l1, l2, chain.targetX, chain.targetY, chain.bendSign);
+      if (o.jointAngles[rootJoint.id] === undefined) baseAngles[rootJoint.id] = solved.rootDeg;
+      if (o.jointAngles[midJoint.id] === undefined) baseAngles[midJoint.id] = solved.midDeg;
+    }
+  }
+  // v0.12.12 Part 2.5: per-anchor analytic 2-bone IK (spec §5d). `rig.ikTargets`
+  // on the rig_anchor drives the same deterministic solver for the stamped 2D
+  // rig — Stage and export share this one evaluation.
+  if (raw.ikTargets?.length) {
+    const ikFk = rigForwardKinematics(def, baseAngles);
+    for (const ik of raw.ikTargets) {
+      const rootJoint = def.joints.find((j) => j.id === ik.rootJointId);
+      const midJoint = def.joints.find((j) => j.id === ik.midJointId);
+      const effJoint = def.joints.find((j) => j.id === ik.endJointId);
+      if (!rootJoint || !midJoint || !effJoint) continue;
+      const rootPos = ikFk[rootJoint.id] ?? { x: rootJoint.restX, y: rootJoint.restY };
+      const l1 = Math.max(0.01, Math.hypot(midJoint.restX - rootJoint.restX, midJoint.restY - rootJoint.restY));
+      const l2 = Math.max(0.01, Math.hypot(effJoint.restX - midJoint.restX, effJoint.restY - midJoint.restY));
+      const solved = solveTwoBoneIkDeg(rootPos, l1, l2, ik.targetX, ik.targetY, ik.poleDir ?? 1);
       if (o.jointAngles[rootJoint.id] === undefined) baseAngles[rootJoint.id] = solved.rootDeg;
       if (o.jointAngles[midJoint.id] === undefined) baseAngles[midJoint.id] = solved.midDeg;
     }

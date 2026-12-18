@@ -261,10 +261,15 @@ export function vectorDash(
 ): { array: number[]; offset: number } {
   const length = vectorPathLength(vectorPath(layer));
   const start = layer.vectorTrimStart;
-  const end =
-    start +
-    (Math.max(start, layer.vectorTrimEnd) - start) *
-      (layer.vectorTrimAnimated ? Math.max(0, Math.min(1, progress)) : 1);
+  // v0.12.12 Part 2.6: when trim channels are keyframed, the evaluated
+  // start/end ARE the trim animation — do not also gate them by beat progress
+  // (the double-gate hid the stroke at Intro/Settled stops). The classic
+  // draw-on (progress fraction of [start,end]) remains for un-keyframed trims.
+  const trimKeyframed = (layer.motionKeyframes ?? []).some(
+    (kf) => kf.channel === 'vectorTrimStart' || kf.channel === 'vectorTrimEnd'
+  );
+  const drive = layer.vectorTrimAnimated && !trimKeyframed ? Math.max(0, Math.min(1, progress)) : 1;
+  const end = start + (Math.max(start, layer.vectorTrimEnd) - start) * drive;
   const explicit = layer.vectorDashArray.trim() ? layer.vectorDashArray.split(/[ ,]+/).map(Number).filter((n) => Number.isFinite(n) && n >= 0) : [];
   const trim = start > 0 || end < 1 || layer.vectorTrimAnimated;
   const visible = Math.max(0, (end - start) * length);

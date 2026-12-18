@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
-import { ensureCustomFontLoaded } from '../fonts/fontRegistry';
+import { ensureDocTypeFontsLoaded } from '../fonts/fontRegistry';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
+import { takeWasmFallbackWarnings } from '../stage/three/wasmFallback';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
 import {
   normalizeMotionDoc,
@@ -61,6 +62,8 @@ export interface BeatSlidesExportResult {
   mimeType: 'image/png' | 'application/zip';
   slides: BeatSlideItem[];
   elapsedMs: number;
+  /** v0.12.12 Part 1.1: non-fatal WASM fallback notices (splat/physics) from this render. */
+  warnings?: string[];
 }
 
 export interface StoryboardSheetExportResult {
@@ -73,6 +76,8 @@ export interface StoryboardSheetExportResult {
   beatCount: number;
   framesPerBeat: number;
   elapsedMs: number;
+  /** v0.12.12 Part 1.1: non-fatal WASM fallback notices (splat/physics) from this render. */
+  warnings?: string[];
 }
 
 function slugifyTitle(title: string): string {
@@ -147,13 +152,14 @@ async function prepareRenderResources(doc: MotionDoc, width: number, height: num
       .filter(isSettleSwarmLayer)
       .map((l) => prepareSettleBake(l.particleCount, l.vectorSeed || 1))
   );
-  await ensureCustomFontLoaded(doc.brandKit.customFontName, doc.brandKit.customFontDataUrl);
+  await ensureDocTypeFontsLoaded(doc);
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     await document.fonts.ready;
   }
   const images = await preloadDocImages(doc);
   const needs3D =
     doc.background.family === 'threeWorld' ||
+    Boolean(doc.background.splatBackground) ||
     doc.beats.some((b) =>
       b.layers.some(
         (l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d')
@@ -164,6 +170,9 @@ async function prepareRenderResources(doc: MotionDoc, width: number, height: num
     rig.dispose();
     return { images, rig: null };
   }
+  // v0.12.12 Part 1.1: Storyboard PNG attaches the splat pass through the same
+  // safe WASM boundary as Stage/MP4 (blocked WebAssembly degrades, never crashes).
+  if (rig) await rig.attachSplatBackground(doc);
   return { images, rig };
 }
 
@@ -250,6 +259,7 @@ export async function exportBeatSlidesDeliverable(
         mimeType: 'image/png',
         slides,
         elapsedMs: Math.round(performance.now() - startedAt),
+        warnings: takeWasmFallbackWarnings(),
       };
     }
 
@@ -269,6 +279,7 @@ export async function exportBeatSlidesDeliverable(
       mimeType: 'application/zip',
       slides,
       elapsedMs: Math.round(performance.now() - startedAt),
+      warnings: takeWasmFallbackWarnings(),
     };
   } finally {
     rig?.dispose();
@@ -576,5 +587,6 @@ export async function exportStoryboardSheetPng(
     beatCount: columns.length,
     framesPerBeat,
     elapsedMs: Math.round(performance.now() - startedAt),
+    warnings: takeWasmFallbackWarnings(),
   };
 }

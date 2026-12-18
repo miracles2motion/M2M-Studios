@@ -7,13 +7,39 @@
  * box-local: x in -bw/2..bw/2, y in -bh/2..bh/2.
  */
 
-import {
+import type { StageLayer } from '../types/motionDoc';import {
   convergeFieldTokens,
   frameDecorationGeometry,
   thermalHeatColor,
   thermalStippleDots,
   type FrameDecoration,
 } from './primitives';
+
+/**
+ * v0.12.12 Part 2.3 — the reveal envelope bounds every `revealEffect`
+ * (thermalDiffusion / convergeField) to the authored entrance window:
+ * `delaySec + inSec` .. `+ entranceDurationSec`, then holds at 1 so the
+ * effect resolves and the layer's text/boxStyle paint normally.
+ * Shared by Stage (SVG overlay) and export (Canvas overlay) — single evaluator.
+ */
+export function revealEnvelopeProgress(
+  layer: Pick<StageLayer, 'delaySec' | 'inSec' | 'entranceDurationSec'>,
+  localSec: number
+): number {
+  const dur = Math.max(0.12, layer.entranceDurationSec ?? 0.55);
+  const start = Math.max(0, layer.delaySec ?? 0) + Math.max(0, layer.inSec ?? 0);
+  const raw = (localSec - start) / dur;
+  return raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
+}
+
+/** True while the reveal overlay should paint (effect authored AND envelope incomplete). */
+export function revealEffectActive(
+  layer: Pick<StageLayer, 'delaySec' | 'inSec' | 'entranceDurationSec' | 'revealEffect'>,
+  localSec: number
+): boolean {
+  if ((layer.revealEffect ?? 'none') === 'none') return false;
+  return revealEnvelopeProgress(layer, localSec) < 1;
+}
 
 export function paintFrameDecorationCanvas(
   ctx: CanvasRenderingContext2D,
