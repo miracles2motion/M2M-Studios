@@ -4,7 +4,7 @@ import {
   type StageLayer,
   type VectorPaint,
 } from '../types/motionDoc';
-import { parseVectorViewBox, pointsToCubicSvgPath, roughenVectorPath, transformVectorPath, vectorPrimitiveToPath } from './pathEditing';
+import { createVectorGeometry, parseVectorViewBox, pointsToCubicSvgPath, roughenVectorPath, transformVectorPath, vectorPrimitiveToPath } from './pathEditing';
 import type { VectorPoint } from './pathEditing';
 import { applyVectorModifiers } from './vectorModifiers';
 import { resolveGradientStops as resolveOklabStops } from './oklab';
@@ -37,12 +37,57 @@ export function squirclePath(smoothing: number): string {
 
 const SQUIRCLE_PRIMITIVES = new Set(['rectangle', 'roundedRectangle', 'superellipse']);
 
+const primitiveFitCache = new Map<string, string>();
+
+/**
+ * Built-in primitives generate legacy `0..100` geometry, but Stage SVG and
+ * Canvas/MP4 export map `vectorViewBox` units onto the layer's `widthPct` box.
+ * When a layer authors a non-default box (e.g. `0 0 320 220`), fit the
+ * primitive's bounds onto the full viewBox — centered, stretch-to-fill — so
+ * cards fill their frame and circles orbit their own center instead of
+ * drifting through the top-left quadrant. The default `0 0 100 100` box is
+ * byte-identical to the legacy geometry. Shared by Stage and export through
+ * `vectorPath()`, so both renderers always agree.
+ */
+export function fitPrimitiveToViewBox(path: string, viewBox?: string): string {
+  if (!path) return path;
+  const box = parseVectorViewBox(viewBox);
+  if (box.minX === 0 && box.minY === 0 && box.width === 100 && box.height === 100) return path;
+  const key = `${path}|${box.minX}|${box.minY}|${box.width}|${box.height}`;
+  const cached = primitiveFitCache.get(key);
+  if (cached !== undefined) return cached;
+  let fitted = path;
+  try {
+    const bounds = createVectorGeometry(path).bounds;
+    const bw = bounds.width;
+    const bh = bounds.height;
+    const sx = bw > 1e-6 ? box.width / bw : bh > 1e-6 ? box.height / bh : 1;
+    const sy = bh > 1e-6 ? box.height / bh : sx;
+    const tx =
+      bw > 1e-6
+        ? box.minX - bounds.x * sx
+        : box.minX + box.width / 2 - (bounds.x + bw / 2) * sx;
+    const ty =
+      bh > 1e-6
+        ? box.minY - bounds.y * sy
+        : box.minY + box.height / 2 - (bounds.y + bh / 2) * sy;
+    if (Math.abs(sx - 1) > 1e-9 || Math.abs(sy - 1) > 1e-9 || Math.abs(tx) > 1e-9 || Math.abs(ty) > 1e-9) {
+      fitted = transformVectorPath(path, [sx, 0, 0, sy, tx, ty]);
+    }
+  } catch {
+    fitted = path;
+  }
+  if (primitiveFitCache.size >= 512) primitiveFitCache.delete(primitiveFitCache.keys().next().value!);
+  primitiveFitCache.set(key, fitted);
+  return fitted;
+}
+
 export function vectorPath(layer: StageLayer): string {
   const fromPrimitive =
     layer.vectorPrimitive !== 'path' && !layer.vectorPathData?.trim();
   const smoothing = layer.vectorCornerSmoothing ?? 0;
   if (fromPrimitive && smoothing > 0 && SQUIRCLE_PRIMITIVES.has(layer.vectorPrimitive ?? '')) {
-    const base = squirclePath(smoothing);
+    const base = fitPrimitiveToViewBox(squirclePath(smoothing), layer.vectorViewBox);
     const roughness = layer.vectorRoughness ?? 0;
     if (!base || roughness <= 0.001) return base;
     return roughenVectorPath(base, roughness, layer.vectorSeed ?? 1, parseVectorViewBox(layer.vectorViewBox).width);
@@ -52,19 +97,22 @@ export function vectorPath(layer: StageLayer): string {
       ? (layer.vectorPathData ?? '')
       : layer.vectorPathData?.trim()
       ? layer.vectorPathData
-      : vectorPrimitiveToPath(
-          layer.vectorPrimitive ?? 'path',
-          layer.vectorPoints,
-          layer.vectorInnerRadius,
-          layer.vectorCornerRadius,
-          {
-            outerRadius: layer.vectorOuterRadius,
-            arcStart: layer.vectorArcStart,
-            arcEnd: layer.vectorArcEnd,
-            turns: layer.vectorTurns,
-            waves: layer.vectorWaves,
-            amplitude: layer.vectorAmplitude,
-          }
+      : fitPrimitiveToViewBox(
+          vectorPrimitiveToPath(
+            layer.vectorPrimitive ?? 'path',
+            layer.vectorPoints,
+            layer.vectorInnerRadius,
+            layer.vectorCornerRadius,
+            {
+              outerRadius: layer.vectorOuterRadius,
+              arcStart: layer.vectorArcStart,
+              arcEnd: layer.vectorArcEnd,
+              turns: layer.vectorTurns,
+              waves: layer.vectorWaves,
+              amplitude: layer.vectorAmplitude,
+            }
+          ),
+          layer.vectorViewBox
         );
 
   const roughness = layer.vectorRoughness ?? 0;

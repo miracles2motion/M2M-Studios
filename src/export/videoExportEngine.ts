@@ -3186,7 +3186,12 @@ export function renderMotionDocSubframeToCtx(params: {
       const hasGhosts = Boolean(blurPlan?.ghosts.length && effectiveLayer.kind !== 'model3d' && effectiveLayer.kind !== 'media' && effectiveLayer.kind !== 'rig_anchor');
       const projectionPose = resolveEditorLayerProjection(effectiveLayer, renderRaw, siblings);
       const children = containerChildren(rawLayer, siblings);
-      if (children.length && !alreadyEvaluated && effectiveLayer.kind !== 'model3d' && groupInnerParentId !== rawLayer.id) {
+      // Single-plane compositing (DOM `preserve-3d` parity): the container and
+      // ALL of its descendants share one offscreen 2.5D plane that is warped
+      // once by the container's pose — including keyframed rot3d and the
+      // already-evaluated morph pass, whose baked descendants must ride the
+      // same plane instead of painting flat on their own.
+      if (children.length && effectiveLayer.kind !== 'model3d' && groupInnerParentId !== rawLayer.id) {
         const scratch = getPooledCanvas(`container-${rawLayer.id}`, width, height);
         const groupCtx = scratch?.getContext('2d');
         const rawPoint = containerStagePosition(rawLayer, siblings, width, height, { archetype: passDoc.typography.archetype, customFontName: passDoc.brandKit.customFontName }); const rawCx = rawPoint.x, rawCy = rawPoint.y;
@@ -3199,7 +3204,7 @@ export function renderMotionDocSubframeToCtx(params: {
         if (scratch && groupCtx) {
           resetScratchTarget(groupCtx);
           if (clip) { groupCtx.save(); drawRoundedRect(groupCtx, rawCx - plane.width / 2, rawCy - plane.height / 2, plane.width, plane.height, containerRadius(rawLayer, plane.height)); groupCtx.clip(); }
-          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, flat, false, groupCtx, false, true, rawLayer.id, siblings, matteSkipIds);
+          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, flat, alreadyEvaluated, groupCtx, false, true, rawLayer.id, siblings, matteSkipIds);
           if (clip) groupCtx.restore();
           const pad = Math.max(8, mu * 2);
           const descendants = (parent: StageLayer, visited = new Set<string>()): StageLayer[] => { if (visited.has(parent.id)) return []; visited.add(parent.id); return containerChildren(parent, siblings).flatMap((child) => [child, ...descendants(child, visited)]); };
@@ -3216,7 +3221,7 @@ export function renderMotionDocSubframeToCtx(params: {
         if (effectiveLayer.blurPx + ent.blurPx > 0.35 && typeof dst.filter === 'string') dst.filter = `blur(${((effectiveLayer.blurPx + ent.blurPx) * (mu / 3.8)).toFixed(1)}px)`;
         dst.translate(cx, cy); if (Math.abs(finalRotDeg) > 0.05) dst.rotate(finalRotDeg * Math.PI / 180); dst.scale(finalScale, finalScale); dst.translate(-rawCx, -rawCy);
         if (clip) { dst.save(); drawRoundedRect(dst, rawCx - plane.width / 2, rawCy - plane.height / 2, plane.width, plane.height, containerRadius(rawLayer, plane.height)); dst.clip(); }
-        drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, flat, false, target, false, true, rawLayer.id, siblings, matteSkipIds);
+        drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, flat, alreadyEvaluated, target, false, true, rawLayer.id, siblings, matteSkipIds);
         if (clip) dst.restore(); dst.restore(); continue;
       }
       const projection = !skipProjection && effectiveLayer.kind !== 'model3d' && layerProjectionActive(projectionPose);
@@ -4377,7 +4382,23 @@ export function renderMotionDocSubframeToCtx(params: {
       const bakedIn = bakeExportLayerForMorph(pair.incomingLayer, currentBeat, effectiveBeatDoc, localSec, resolveAudioLevelForLayer(doc, evalTimeSec, pair.incomingLayer));
       return interpolateMorphedLayer(bakedOut, bakedIn, dualComp.transitionProgress);
     });
-    drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, morphedLayers, true);
+    // Re-point descendant links at their morphed container (`morph:<incoming id>`)
+    // and include the morphed set in the sibling scope, so a morphed container
+    // resolves its own morphed children and composites them onto ONE shared
+    // 2.5D plane instead of the children painting flat on their own (their
+    // authored parent ids belong to the OTHER beat and no longer resolve here).
+    const morphIdBySource = new Map<string, string>();
+    for (const pair of dualComp.morphPairs) {
+      const morphedId = `morph:${pair.incomingLayer.id}`;
+      morphIdBySource.set(pair.outgoingLayer.id, morphedId);
+      morphIdBySource.set(pair.incomingLayer.id, morphedId);
+    }
+    const linkedMorphLayers = morphedLayers.map((layer) => ({
+      ...layer,
+      parentLayerId: layer.parentLayerId ? morphIdBySource.get(layer.parentLayerId) ?? layer.parentLayerId : layer.parentLayerId,
+      layoutParentId: layer.layoutParentId ? morphIdBySource.get(layer.layoutParentId) ?? layer.layoutParentId : layer.layoutParentId,
+    }));
+    drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, linkedMorphLayers, true, null, false, false, undefined, [...currentBeat.layers, ...linkedMorphLayers]);
   }
 
   // Particle bursts (Phase 7): same deterministic evaluator as the Stage.

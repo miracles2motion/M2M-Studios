@@ -1,6 +1,6 @@
 import { z } from 'zod/v3';
 import { isSafeVectorColor, vectorPathError, geometryPathError } from '../vector/pathValidation';
-import { VECTOR_MACROS } from '../vector/proceduralMacros';
+import { VECTOR_MACROS, expandVectorMacro } from '../vector/proceduralMacros';
 import { estimateLayoutHeightPct, layoutItemsInBox, resolveLayoutPadding, type LayoutOptions } from './layoutContainers';
 import type { TextBoxTypography } from './layerBoxModel';
 import { expandComponentInstances } from './componentInstances';
@@ -2656,16 +2656,29 @@ export function strippedLocksDoc(doc: MotionDoc): MotionDoc {
   };
 }
 
+/**
+ * Deterministic `vectorMacro` expansion lives in the shared normalize
+ * pipeline so every entry point (Import JSON, project load, share links,
+ * agent patches) emits real `vectorPathData`. A macro layer with geometry
+ * already present passes through untouched, keeping normalization idempotent.
+ */
+function expandVectorMacroLayer<T extends StageLayer>(layer: T): T {
+  const macro = layer.vectorMacro;
+  if (!macro || (layer.vectorPathData ?? '').trim()) return layer;
+  if (!(VECTOR_MACROS as readonly string[]).includes(macro)) return layer;
+  return expandVectorMacro(layer as unknown as Record<string, unknown>) as unknown as T;
+}
+
 export function normalizeMotionDoc(rawDoc: MotionDoc, opts?: { preserveLocks?: boolean }): MotionDoc {
  const rawUnlocked = opts?.preserveLocks ? rawDoc : strippedLocksDoc(rawDoc);
   const healedDoc: MotionDoc = {
     ...rawUnlocked,
-    globalLayers: rawUnlocked.globalLayers.map(promoteMisclassifiedShapeVectors),
+    globalLayers: rawUnlocked.globalLayers.map((layer) => promoteMisclassifiedShapeVectors(expandVectorMacroLayer(layer))),
     beats: rawUnlocked.beats.map((b) => {
       const upgraded = upgradeLegacyBeatIfNeeded(b, rawUnlocked.format.aspectRatio);
       return {
         ...upgraded,
-        layers: upgraded.layers.map(promoteMisclassifiedShapeVectors),
+        layers: upgraded.layers.map((layer) => promoteMisclassifiedShapeVectors(expandVectorMacroLayer(layer))),
       };
     }),
   };
@@ -2733,7 +2746,7 @@ export function resolveAutoLayoutLayers(
   typography?: TextBoxTypography
 ): StageLayer[] {
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
-  const parentOf = (layer: StageLayer): StageLayer | undefined => { const ids = [layer.layoutParentId, layer.parentLayerId].filter((id): id is string => Boolean(id)); for (const id of ids) { const parent = byId.get(id); if (parent?.autoLayout && parent.id !== layer.id) return parent; } return undefined; };
+  const parentOf = (layer: StageLayer): StageLayer | undefined => { const ids = [layer.layoutParentId, layer.parentLayerId].filter((id): id is string => Boolean(id)); for (const id of ids) { const parent = byId.get(id); if (parent?.autoLayout && parent.id !== layer.id) return parent; } if (layer.groupId && layer.componentId && (layer.kind === 'text' || layer.kind === 'metric')) { const parent = layers.find((item) => item.id !== layer.id && item.autoLayout && item.groupId === layer.groupId && item.componentId === layer.componentId); if (parent) return parent; } return undefined; };
   const depthOf = (layer: StageLayer): number => {
     let depth = 0;
     let cursor: StageLayer = layer;
@@ -2786,6 +2799,18 @@ export function resolveAutoLayoutLayers(
       const localX = (placed.x - (box.x - box.widthPct / 2 + p.left / 100 * box.widthPct)) / innerW * 100;
       const localY = (placed.y - (box.y - box.heightPct / 2 + p.top / 100 * box.heightPct)) / innerH * 100;
       const widthChanged = Boolean(live.layoutWeight || live.alignSelf === 'stretch' || current.autoLayout.align === 'stretch' || Math.abs(placed.widthPct - effectiveWidth(live)) > 0.1);
+      // `align: "stretch"` on a column/stack expands the child across the
+      // container's inner padded width — unless the child explicitly hugs its
+      // content (`hugContent: true`), which wins over stretch. A stretched
+      // boxStyle child must also stop hugging so Stage (`fit-content`) and
+      // Canvas/Storyboard export (`min(bw, content)`) paint the expanded width
+      // instead of the authored content width; `hugContent` unset counts as
+      // "not true", so stretch applies there too.
+      const selfCross = live.alignSelf && live.alignSelf !== 'auto' ? live.alignSelf : undefined;
+      const stretchesWide = (current.autoLayout.mode === 'column' || current.autoLayout.mode === 'stack') && (selfCross ?? current.autoLayout.align) === 'stretch';
+      const hugExplicit = live.boxStyle?.hugContent === true;
+      const blockHugStretch = stretchesWide && hugExplicit;
+      const pinHugOff = stretchesWide && !hugExplicit && Boolean(live.boxStyle);
       const nextHeightScale =
         placed.heightPct > 0 && Math.abs(placed.heightPct - prevH) > 0.25
           ? Math.max(0.1, Math.min(3.0, (live.heightScale ?? 1) * (placed.heightPct / prevH)))
@@ -2794,8 +2819,11 @@ export function resolveAutoLayoutLayers(
         ...live,
         x: live.containerCoordinates === 'local' ? localPlacement ? roundLayout(localX) : live.x : roundLayout(placed.x),
         y: live.containerCoordinates === 'local' ? localPlacement ? roundLayout(localY) : live.y : roundLayout(placed.y),
-        widthPct: live.containerCoordinates === 'local' ? (widthChanged ? Math.max(0.5, Math.min(96, roundLayout(placed.widthPct / innerW * 100))) : live.widthPct) : Math.max(0.5, roundLayout(placed.widthPct)),
+        widthPct: blockHugStretch
+          ? live.widthPct
+          : live.containerCoordinates === 'local' ? (widthChanged ? Math.max(0.5, Math.min(96, roundLayout(placed.widthPct / innerW * 100))) : live.widthPct) : Math.max(0.5, roundLayout(placed.widthPct)),
         heightScale: nextHeightScale,
+        ...(pinHugOff && live.boxStyle ? { boxStyle: { ...live.boxStyle, hugContent: false } } : {}),
       });
     }
   }
