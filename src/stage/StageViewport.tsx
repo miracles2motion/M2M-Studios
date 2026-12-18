@@ -5,7 +5,7 @@ import { editorLayerTransform } from './layerProjection';
 import { containerBoxPx, containerChildren, containerParent, containerRadius, containerChildRenderLayer, containerStagePosition, localContainerPosition } from './containerGeometry';
 import { fitStageFrame } from './stageFrameFit';
 import { resolveEditorBeatTime } from './stageTime';
-import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, model3dHasRenderableSource } from './three/renderPlanes3d';
+import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, hasVolumetric3dBeat, model3dHasRenderableSource } from './three/renderPlanes3d';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { computeParticles2D, particle2dGlyphGeometry, particle2dUsesCustomGeometry } from './particle2dEngine';
 import { clampTextBoxRadius, measureTextBox, metricTextGeometry, resolveTextLineHeight } from './textMeasure';
@@ -74,7 +74,7 @@ import {
 import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
-import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from './cameraEvaluator';
+import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from './cameraEvaluator';
 import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
@@ -2356,7 +2356,15 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   );
   const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
   const camFocalPx = focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, Math.max(320, stageSize.w));
-  const cameraWantsPlane = doc.renderMode === '2.5dSpatial' || currentBeat.camera.move !== 'static' || Math.abs(currentBeat.camera.focalLengthMm - 35) > 0.5 || Math.abs(camPitch) > 0.5 || Math.abs(camYaw) > 0.5 || Math.abs(camZoom - 1) > 0.005;
+  const cameraWantsPlane = cameraWantsPlane2d({
+    renderMode: doc.renderMode,
+    camera: currentBeat.camera,
+    camPitch,
+    camYaw,
+    camRoll,
+    camZoom,
+    camMoveFrame,
+  });
 
   const transitionFrame: TransitionFrameStyle = dualComp
     ? transitionParamsToCss(dualComp.incomingParams, camFocalPx)
@@ -2371,14 +2379,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     selectedLayer &&
     (selectedLayer.kind === 'text' || selectedLayer.kind === 'metric' || selectedLayer.kind === 'widget');
 
-  const hasVolumetric3D =
-    doc.renderMode === '3dTactileClay' ||
-    doc.renderMode === 'hybridCinema' ||
-    doc.background.family === 'threeWorld' ||
-    effectiveBeatDoc.background.family === 'threeWorld' ||
-    doc.background.flatSilhouetteMode ||
-    (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
-    currentBeat.layers.some((l) => (l.kind === 'model3d' && model3dHasRenderableSource(l)) || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
+  const hasVolumetric3D = hasVolumetric3dBeat(doc, effectiveBeatDoc, currentBeat);
 
   const [freeOrbit3d, setFreeOrbit3d] = useState(false);
   const above3dCanvasRef = useRef<HTMLCanvasElement | null>(null);

@@ -3,7 +3,7 @@ import { layerProjectionActive, resolveEditorLayerProjection, warpProjectedCanva
 import { layerCornerRadius, layerMaskMode, maskLuminance } from '../stage/layerClip';
 import { containerBoxPx, containerChildren, containerParent, containerRadius, containerChildRenderLayer, containerStagePosition } from '../stage/containerGeometry';
 import { parseVectorViewBox, transformVectorPath } from '../vector/pathEditing';
-import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass, type RenderPlanePass } from '../stage/three/renderPlanes3d';
+import { foregroundSplitZ, hasAbove3dLayers, hasVolumetric3dBeat, layerIn3dPass, type RenderPlanePass } from '../stage/three/renderPlanes3d';
 import { above3dShadowPlan, composeAbove3dPass } from '../stage/three/above3dShadow';
 import JSZip from 'jszip';
 import { computeParticles2D, particle2dGlyphGeometry } from '../stage/particle2dEngine';
@@ -88,7 +88,7 @@ import {
 } from '../stage/matteAdjustment';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { loadExportSafeImage, loadExportSafeVideo } from '../media/mediaUrlLoader';
-import { cameraFocusBlur, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from '../stage/cameraEvaluator';
+import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from '../stage/cameraEvaluator';
 import { evaluateParticles } from '../stage/particleEvaluator';
 import { resolveTextLayerColor } from '../stage/stageContrast';
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
@@ -2952,11 +2952,8 @@ export function renderMotionDocSubframeToCtx(params: {
   }
 
   // 2. Volumetric Three.js 3D Pass (rendered to offscreen canvas, composited after belowGlobalLayers)
-  const hasVolumetric3D =
-    effectiveBeatDoc.renderMode === '3dTactileClay' ||
-    effectiveBeatDoc.renderMode === 'hybridCinema' ||
-    effectiveBeatDoc.background.family === 'threeWorld' ||
-    currentBeat.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'));
+  // Shared with StageViewport.cameraPlaneActive — one definition keeps DOM and bitmap gates in lockstep.
+  const hasVolumetric3D = hasVolumetric3dBeat(doc, effectiveBeatDoc, currentBeat);
 
   const splitZ = foregroundSplitZ(effectiveBeatDoc, currentBeat);
   const above3d = hasAbove3dLayers(effectiveBeatDoc, currentBeat);
@@ -4332,22 +4329,19 @@ export function renderMotionDocSubframeToCtx(params: {
   }
   const hasCameraPlane =
     !hasVolumetric3D &&
-    (doc.renderMode === '2.5dSpatial' ||
-      currentBeat.camera.move !== 'static' ||
-      Math.abs(currentBeat.camera.focalLengthMm - 35) > 0.5 ||
-      Math.abs(camPitch) > 0.5 ||
-      Math.abs(camYaw) > 0.5 ||
-      Math.abs(camRoll) > 0.2 ||
-      Math.abs(camZoom - 1) > 0.005 ||
+    cameraWantsPlane2d({
+      renderMode: doc.renderMode,
+      camera: currentBeat.camera,
+      camPitch,
+      camYaw,
+      camRoll,
+      camZoom,
       // camera2dPath (multi-stop pan/zoom/rot) takes precedence over
-      // move:"static"/moveAmount:0, so the gate must also open on its
-      // interpolated frame — otherwise Canvas/Storyboard/MP4 export silently
+      // move:"static"/moveAmount:0 — the shared gate opens on its
+      // interpolated frame, otherwise Canvas/Storyboard/MP4 export silently
       // dropped the authored camera path that the Stage evaluates.
-      camMoveFrame.scaleMul !== 1 ||
-      Math.abs(camMoveFrame.txPct) > 1e-4 ||
-      Math.abs(camMoveFrame.tyPct) > 1e-4 ||
-      Math.abs(camMoveFrame.rotYAddDeg) > 1e-4 ||
-      camMoveFrame.focalMul !== 1);
+      camMoveFrame,
+    });
 
   if (hasCameraPlane) {
     const pitchRad = (clamp(camPitch * (doc.renderMode === '2.5dSpatial' ? 0.6 : 0.3), -20, 20) * Math.PI) / 180;
