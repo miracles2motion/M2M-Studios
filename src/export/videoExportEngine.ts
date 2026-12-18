@@ -3891,7 +3891,7 @@ export function renderMotionDocSubframeToCtx(params: {
         const vectorAspect = vectorViewBox.length === 4 && vectorViewBox.every(Number.isFinite) && vectorViewBox[2] > 0 && vectorViewBox[3] > 0
           ? vectorViewBox[3] / vectorViewBox[2]
           : 1;
-        paintVectorCanvas(dst, vectorLayer, bw, bw * vectorAspect * vectorLayer.heightScale, passLocalProgress, passPalette.fgAccent, passLocalSec);
+        paintVectorCanvas(dst, vectorLayer, bw, bw * vectorAspect * vectorLayer.heightScale, passLocalProgress, passPalette.fgAccent, passLocalSec, finalScale);
       } else if (effectiveLayer.kind === 'logo') {
         const url = effectiveLayer.logoDataUrl || passDoc.brandKit.customLogoDataUrl;
         const img = url ? loadedImages.get(url) : undefined;
@@ -4338,7 +4338,16 @@ export function renderMotionDocSubframeToCtx(params: {
       Math.abs(camPitch) > 0.5 ||
       Math.abs(camYaw) > 0.5 ||
       Math.abs(camRoll) > 0.2 ||
-      Math.abs(camZoom - 1) > 0.005);
+      Math.abs(camZoom - 1) > 0.005 ||
+      // camera2dPath (multi-stop pan/zoom/rot) takes precedence over
+      // move:"static"/moveAmount:0, so the gate must also open on its
+      // interpolated frame — otherwise Canvas/Storyboard/MP4 export silently
+      // dropped the authored camera path that the Stage evaluates.
+      camMoveFrame.scaleMul !== 1 ||
+      Math.abs(camMoveFrame.txPct) > 1e-4 ||
+      Math.abs(camMoveFrame.tyPct) > 1e-4 ||
+      Math.abs(camMoveFrame.rotYAddDeg) > 1e-4 ||
+      camMoveFrame.focalMul !== 1);
 
   if (hasCameraPlane) {
     const pitchRad = (clamp(camPitch * (doc.renderMode === '2.5dSpatial' ? 0.6 : 0.3), -20, 20) * Math.PI) / 180;

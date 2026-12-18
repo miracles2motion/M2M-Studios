@@ -7,6 +7,7 @@ import {
   applySharedFrame,
   buildProceduralGeometry,
   isProceduralGeometryAssembly,
+  mirrorGeometryAcrossAxis,
   torusKnotGeometry,
   sharedFrameFor,
   type ProceduralGeometrySpec,
@@ -710,6 +711,8 @@ interface ResolvedGroup3DPart {
   attachToDeformedParent?: boolean;
   kind: 'Primitive3D' | 'Extrude3D' | 'Sheet3D' | 'Lathe3D' | 'Tube3D' | 'CSG3D' | 'Text3D' | 'Pivot3D';
   pivot?: [number, number, number];
+  /** Symmetry-expanded copy: geometry is flipped across this axis at build. */
+  mirrorAxis?: 'x' | 'y' | 'z';
   position: [number, number, number];
   rotation: [number, number, number];
   scale: [number, number, number];
@@ -791,6 +794,7 @@ function resolveGroup3dPart(
     attachToDeformedParent: m.attachToDeformedParent,
     kind: inferGroup3dPartKind(m),
     pivot: m.pivot,
+    mirrorAxis: m.mirrorAxis,
     position: m.position ?? [0, 0, 0],
     rotation: m.rotation ?? [0, 0, 0],
     scale: m.scale ?? [1, 1, 1],
@@ -933,6 +937,13 @@ function buildGroup3dAssembly(
       } catch {
         continue;
       }
+      // Symmetry mirror copy: flip the built geometry across the authored axis
+      // (positions + winding + normals) so it mirrors instead of overlapping
+      // the original as a translated duplicate (coplanar Z-fighting, flipped
+      // normal reflections, half-width framing). Bake before surface shading.
+      if (geometry && part.mirrorAxis) {
+        mirrorGeometryAcrossAxis(geometry, part.mirrorAxis);
+      }
       if (geometry && part.surfaceGradient) {
         applySurfaceGradientToGeometry(geometry, part.surfaceGradient);
       }
@@ -1038,8 +1049,13 @@ function buildGroup3dAssembly(
       mesh.userData.groupPartId = part.id;
       mesh.userData.pointWeight = part.pointWeight ?? 0;
       mesh.renderOrder = part.renderOrder;
+      const zeroThicknessSheet =
+        part.kind === 'Sheet3D' || (part.kind === 'Extrude3D' && part.extrudeDepth <= 0.0001);
       mesh.castShadow = layer.castShadow3d && part.opacity > 0.001;
-      mesh.receiveShadow = layer.castShadow3d;
+      // Zero-thickness sheets receive no shadow maps: a plane with no depth
+      // self-shadows into acne bands under direct light. (castShadow stays on
+      // so the sheet still casts.)
+      mesh.receiveShadow = layer.castShadow3d && !zeroThicknessSheet;
       targetGroup.add(mesh);
     };
 
@@ -1199,8 +1215,13 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     }
     deformApplied = deform !== null;
     const mesh = new THREE.Mesh(geometry, material);
+    const zeroThicknessSheet =
+      layer.assembly3d === 'Sheet3D' ||
+      (layer.assembly3d === 'Extrude3D' && (layer.extrudeDepth ?? 0.25) <= 0.0001);
     mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
-    mesh.receiveShadow = layer.castShadow3d;
+    // Zero-thickness sheets receive no shadow maps (acne on coplanar planes);
+    // casting stays enabled. See the Group3D part path for the same rule.
+    mesh.receiveShadow = layer.castShadow3d && !zeroThicknessSheet;
     pivot.add(mesh);
     root.userData.proceduralKind = layer.assembly3d;
   } else if (layer.assembly3d === 'Group3D') {

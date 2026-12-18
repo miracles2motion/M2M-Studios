@@ -1032,6 +1032,10 @@ export const group3dPartSchema = z.object({
   attachToDeformedParent: z.boolean().optional(),
   kind: z.enum(['Primitive3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Pivot3D']).optional(),
   pivot: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
+  /** Set by expandThingDefinitionParts on mirror-symmetry copies: the builder
+   *  flips the built geometry across this axis (with winding restored) so the
+   *  copy is a true mirror instead of an overlapping translated duplicate. */
+  mirrorAxis: z.enum(['x', 'y', 'z']).optional(),
   position: z.tuple([z.number().min(-10).max(10), z.number().min(-10).max(10), z.number().min(-10).max(10)]).optional(),
   rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
   scale: z.tuple([z.number().min(0.01).max(10), z.number().min(0.01).max(10), z.number().min(0.01).max(10)]).optional(),
@@ -2549,6 +2553,10 @@ export function expandThingDefinitionParts(def: ThingDefinition, slots?: Record<
         position: pos,
         ...(piv ? { pivot: piv } : {}),
         rotation: rot,
+        // Renderer flips the built geometry across this axis (positions,
+        // winding, normals) so the mirrored copy sits on the opposite side of
+        // the hinge instead of overlapping the original (coplanar Z-fighting).
+        mirrorAxis: ax,
         ...(osc ? { oscillate: osc } : {}),
       });
     } else if (symmetry.kind === 'radial') {

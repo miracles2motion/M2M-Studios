@@ -107,7 +107,15 @@ export function computeParticles2D(
       continue;
     }
 
-    const lifeSec = preset === 'dustPuff' ? 0.95 : preset === 'sparkRing' ? 0.75 : 1.35;
+    const baseLife = preset === 'dustPuff' ? 0.95 : preset === 'sparkRing' ? 0.75 : 1.35;
+    // confettiPop celebrates through the rest of the beat: a fixed 1.35s life
+    // died long before storyboard Mid (48%) / Settled (80%) samples of a
+    // multi-second beat, so Canvas/Storyboard/MP4 exports showed zero strips
+    // while live playback had shown the burst. Tying the life to
+    // triggerAtPct..beat-end keeps every sample after the trigger populated
+    // (and both surfaces share this evaluator, so Stage and export agree).
+    const lifeSec =
+      preset === 'confettiPop' ? Math.max(baseLife, duration - triggerSec) : baseLife;
     const u = Math.max(0, Math.min(1, elapsed / lifeSec));
     if (u >= 1) continue;
 
