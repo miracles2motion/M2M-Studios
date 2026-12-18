@@ -21,7 +21,12 @@ export function proceduralVectorPath(macro: string, raw: Record<string, unknown>
     const requestedOuter = number(params.outerR, 88, 0, 1000), requestedInner = number(params.innerR, 72, 0, 1000);
     const requestedSize = typeof params.viewBoxSize === 'number' && Number.isFinite(params.viewBoxSize) && params.viewBoxSize > 0 ? params.viewBoxSize : undefined;
     const box = typeof params.vectorViewBox === 'string' ? params.vectorViewBox.trim().split(/[\s,]+/).map(Number) : [];
-    const explicitBox = box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0 && box.slice(2).every((value) => value <= 2000) ? box : undefined;
+    // The stage schema defaults `vectorViewBox` to `0 0 100 100`, so a parsed
+    // macro layer always carries that string even when the author never set a
+    // box. Treat the default as absent so macro sizing params (viewBoxSize)
+    // govern the expansion; an authored non-default box still wins.
+    const isSchemaDefaultBox = box.length === 4 && box[0] === 0 && box[1] === 0 && box[2] === 100 && box[3] === 100;
+    const explicitBox = !isSchemaDefaultBox && box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0 && box.slice(2).every((value) => value <= 2000) ? box : undefined;
     const size = Math.max(1, Math.min(2000, requestedSize ?? Math.max(200, Math.max(requestedInner, requestedOuter) * 2.1)));
     const width = explicitBox?.[2] ?? size, height = explicitBox?.[3] ?? size;
     const cx = (explicitBox?.[0] ?? 0) + width / 2, cy = (explicitBox?.[1] ?? 0) + height / 2;
