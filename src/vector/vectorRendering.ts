@@ -356,6 +356,14 @@ export function vectorSvgMarkup(
       : `${revealClip}<mask id="${id}-mask" maskUnits="userSpaceOnUse" ${region} style="mask-type:${layer.vectorMaskMode === 'alpha' ? 'alpha' : 'luminance'}">${layer.vectorMaskMode === 'inverted' ? `<rect ${region} fill="white"/>` : ''}<g${revealAttr}><path d="${escapeSvg(layer.vectorClipPathData)}" fill="${paintValue(layer.vectorMaskPaint, 'mask-paint', maskColor)}" fill-rule="${layer.vectorFillRule}" opacity="${layer.vectorMaskOpacity * layer.vectorMaskPaint.opacity}"/></g></mask>`;
   const dash = vectorDash(layer, progress);
   const nonScalingStroke = (layer.vectorNonScalingStroke ?? (Math.abs((layer.heightScale ?? 1) - 1) > 1e-4)) ? ' vector-effect="non-scaling-stroke"' : '';
+  /* Bug 3 (vectorNonScalingStroke): the vector-effect cancels the SVG viewBox
+     CTM, but the CSS layer transform re-applies the authored layer scale on
+     Stage — pre-dividing the emitted stroke-width keeps the final rendered
+     width at the authored vectorStrokeWidth (constant, never the scaled
+     stroke), mirroring paintVectorCanvas's layerScale division. */
+  const strokeW = nonScalingStroke
+    ? Math.round((layer.vectorStrokeWidth / Math.max(0.01, layer.scale ?? 1)) * 10000) / 10000
+    : layer.vectorStrokeWidth;
   /* Phase 6 (C1b): tapered strokes render the stroke as a filled outline
      (shared `taperedStrokeOutline` geometry). Empty outline = fall back to
      the legacy constant-width stroke, so degenerate input never breaks. */
@@ -415,7 +423,7 @@ export function vectorSvgMarkup(
     const ghostFor = (ghost: string, ghostFill?: string) => {
       const strokeAttrs = taperDrawn
         ? ' stroke="none"'
-        : ` stroke="${paintValue(layer.vectorStroke, 'stroke')}" stroke-opacity="${layer.vectorStroke.opacity * opacity}" stroke-width="${layer.vectorStrokeWidth}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}"`;
+        : ` stroke="${paintValue(layer.vectorStroke, 'stroke')}" stroke-opacity="${layer.vectorStroke.opacity * opacity}" stroke-width="${strokeW}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}"`;
       return `<path d="${escapeSvg(ghost)}"${effect}${nonScalingStroke}${fxAttr} fill="${fillConicSegs ? 'none' : paintValue(layer.vectorFill, 'fill', ghostFill)}" fill-opacity="${layer.vectorFill.opacity * opacity}" fill-rule="${layer.vectorFillRule}"${strokeAttrs} transform="${tr}"/>`;
     };
     /* Conic wedges share the copy transform; opacity stacks per wedge. */
@@ -458,7 +466,7 @@ export function vectorSvgMarkup(
             return;
           }
         }
-        out += `<path d="${escapeSvg(path)}"${effect}${nonScalingStroke}${fxAttr} fill="none" stroke="${paintValue(entry, strokeDefName(si))}" stroke-opacity="${entry.opacity * opacity}" stroke-width="${layer.vectorStrokeWidth}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}" transform="${tr}"/>`;
+        out += `<path d="${escapeSvg(path)}"${effect}${nonScalingStroke}${fxAttr} fill="none" stroke="${paintValue(entry, strokeDefName(si))}" stroke-opacity="${entry.opacity * opacity}" stroke-width="${strokeW}" stroke-linecap="${layer.vectorStrokeLinecap}" stroke-linejoin="${layer.vectorStrokeLinejoin}" stroke-miterlimit="${layer.vectorMiterLimit}"${dash.array.length ? ` stroke-dasharray="${dash.array.join(' ')}"` : ''} stroke-dashoffset="${dash.offset}" transform="${tr}"/>`;
       });
       return out;
     }
@@ -531,7 +539,11 @@ export function paintVectorCanvas(
   height: number,
   progress: number,
   fallbackColor = '#FFFFFF',
-  timeSec = 0
+  timeSec = 0,
+  /** Authored layer scale of the current frame's outer CTM (finalScale). When
+   *  provided, non-scaling strokes divide it out so the rendered width stays at
+   *  the authored vectorStrokeWidth — parity with Stage's pre-divided markup. */
+  layerScale?: number
 ): void {
   if (typeof Path2D === 'undefined') return;
   const overlay = vectorBlendOverlay(layer, fallbackColor, timeSec);
@@ -592,6 +604,13 @@ export function paintVectorCanvas(
       const repeater = Math.pow(layer.vectorRepeaterScale, copy);
       target.scale(1 / repeater, 1 / repeater);
       target.rotate(-layer.vectorRepeaterRotation * copy * Math.PI / 180);
+      // Bug 3: also divide the authored layer scale (outer CTM) out of the
+      // width so `vectorNonScalingStroke: true` renders at constant authored
+      // thickness instead of the scaled stroke — Stage pre-divides its
+      // stroke-width the same way, keeping both surfaces pixel-equal.
+      if (layerScale !== undefined && Math.abs(layerScale - 1) > 1e-6 && target.lineWidth > 0) {
+        target.lineWidth = target.lineWidth / layerScale;
+      }
     }
     target.stroke(strokePath(source, fallback, copy));
   };

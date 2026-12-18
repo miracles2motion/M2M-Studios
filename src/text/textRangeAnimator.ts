@@ -306,17 +306,26 @@ export function evaluateUnitPoses(
     const u = params.startPct + rank * usable + params.offsetPct;
     const progress = clamp01((g - u) / span);
     const weight = shapeWeight(params.shape, progress);
+    // `triangle` is a transient accent curve: it peaks mid-window and returns
+    // to 0 at BOTH ends, so driving settle-able channels with it left units
+    // invisible (opacity 0) and offset (dy/blur/scale/rot) after the entrance
+    // window — combined with letterWave keyframes/states the text never
+    // settled. Opacity and the settle channels therefore ride the monotonic
+    // progress for triangle (neutral exactly when progress hits 1); rampUp and
+    // smooth weights are already monotonic and keep their shaped curve, which
+    // still settles every unit at weight 1 before g = 1 (span reservation).
+    const settle = params.shape === 'triangle' ? progress : weight;
     poses.push({
       index: i,
       total,
       rank,
       progress,
       weight,
-      opacity: clamp01(weight),
-      dyEm: (1 - weight) * 0.35,
-      blurPx: (1 - weight) * 5,
-      scale: 0.9 + 0.1 * weight,
-      rotationDeg: (1 - weight) * 2,
+      opacity: clamp01(settle),
+      dyEm: (1 - settle) * 0.35,
+      blurPx: (1 - settle) * 5,
+      scale: 0.9 + 0.1 * settle,
+      rotationDeg: (1 - settle) * 2,
     });
   }
   return poses;

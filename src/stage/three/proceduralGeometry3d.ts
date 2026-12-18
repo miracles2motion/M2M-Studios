@@ -93,6 +93,48 @@ export function fitGeometryToUnitBox(geometry: THREE.BufferGeometry): THREE.Buff
   return geometry;
 }
 
+/**
+ * Sheet fit that respects the authored root edge: scale to the shared fit size
+ * WITHOUT midpoint re-centering, so positive-side SVG coordinates stay on the
+ * positive side of an authored hinge (pivot at x=0 keeps its wing at x>=0) and
+ * mirror pairs do not collapse onto each other after symmetry expansion.
+ */
+export function fitSheetToAuthoredRoot(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox ?? new THREE.Box3();
+  const size = box.getSize(new THREE.Vector3());
+  const longest = Math.max(size.x, size.y, size.z);
+  if (longest > 1e-9) {
+    const k = PROCEDURAL_GEOMETRY_BUDGET.fitSize / longest;
+    geometry.scale(k, k, k);
+  }
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** Default sheet finish: the root-preserving fit unless the caller opts into
+ *  an explicit finish (shared frames, group-part bbox-only finishing). */
+function sheetDefaultFinish(finish: GeometryFinish): GeometryFinish {
+  return finish === fitGeometryToUnitBox ? fitSheetToAuthoredRoot : finish;
+}
+
+/**
+ * Mirror a built geometry across an axis for symmetry-expanded parts: a
+ * negative scale flips triangle winding (which would render flipped normals,
+ * dark reflections and shadow acne), so swap the second/third corner of every
+ * triangle back and recompute outward normals. Bounding volumes follow.
+ */
+export function mirrorGeometryAcrossAxis(geometry: THREE.BufferGeometry, axis: 'x' | 'y' | 'z'): void {
+  if (axis === 'x') geometry.scale(-1, 1, 1);
+  else if (axis === 'y') geometry.scale(1, -1, 1);
+  else geometry.scale(1, 1, -1);
+  reverseTriangleWinding(geometry);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+}
+
 /** Places a built geometry. Default: centre on its own box and fit. A shared frame replaces it (World engine H). */
 export type GeometryFinish = (geometry: THREE.BufferGeometry) => THREE.BufferGeometry;
 
@@ -176,20 +218,31 @@ export function svgContainmentShapes(pathData: string): THREE.Shape[] {
   if (span > PROCEDURAL_GEOMETRY_BUDGET.fitSize * 2) {
     const center = box.getCenter(new THREE.Vector2());
     const scale = PROCEDURAL_GEOMETRY_BUDGET.fitSize / span;
+    // Respect the authored root edge: when the SVG origin lies inside/on the
+    // artwork bbox it IS the hinge/anchor (a wing authored on positive-side
+    // coords must stay positive of x=0). Blind midpoint re-centering here put
+    // the hinge at the bbox centre, so symmetry mirrors overlapped (coplanar
+    // Z-fighting) and pairs collapsed to ~half the intended framing. Anchor
+    // artwork that touches the origin at (0,0) — scale about it, never
+    // translate; artwork clear of the origin keeps the legacy centreing so
+    // off-origin world paths stay framed.
+    const anchored =
+      box.min.x <= 1e-6 && box.max.x >= -1e-6 && box.min.y <= 1e-6 && box.max.y >= -1e-6;
+    const anchor = anchored ? new THREE.Vector2(0, 0) : center;
     const transform = (path: THREE.Path) => {
       for (const curve of path.curves) {
         const c = curve as unknown as Record<string, unknown>;
         for (const key of ['v0', 'v1', 'v2', 'v3']) {
           const v = c[key];
-          if (v instanceof THREE.Vector2) v.sub(center).multiplyScalar(scale);
+          if (v instanceof THREE.Vector2) v.sub(anchor).multiplyScalar(scale);
         }
         if (typeof c.aX === 'number' && typeof c.aY === 'number') {
-          c.aX = (c.aX - center.x) * scale; c.aY = (c.aY - center.y) * scale;
+          c.aX = (c.aX - anchor.x) * scale; c.aY = (c.aY - anchor.y) * scale;
           if (typeof c.xRadius === 'number') c.xRadius *= scale;
           if (typeof c.yRadius === 'number') c.yRadius *= scale;
         }
       }
-      path.currentPoint.sub(center).multiplyScalar(scale);
+      path.currentPoint.sub(anchor).multiplyScalar(scale);
     };
     for (const shape of shapes) { transform(shape); for (const hole of shape.holes) transform(hole); }
   }
@@ -212,12 +265,15 @@ export function buildSheetGeometry(
   pathData: string,
   subdivisions = 2,
   segments = 32,
-  finish: GeometryFinish = fitGeometryToUnitBox,
+  finish: GeometryFinish = fitSheetToAuthoredRoot,
 ): THREE.BufferGeometry {
   const shapes = svgContainmentShapes(pathData);
   if (shapes.length === 0) throw new Error('Sheet3D needs a closed, filled SVG path.');
   if (shapes.length > PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments) throw new Error('Sheet3D accepts at most 24 filled sub-shapes.');
-  const curveSegments = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments, Math.max(3, Math.round(segments / 3)));
+  // Zero-thickness sheets show every tessellation artifact (faceted curve
+  // edges, shading bands): keep curveSegments at the budget floor of 24
+  // instead of segments/3 (10 for the default 32).
+  const curveSegments = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxExtrudeSegments, Math.max(24, Math.round(segments / 3)));
   const raw = new THREE.ShapeGeometry(shapes, curveSegments);
   const geometry = raw.index ? raw.toNonIndexed() : raw;
   if (geometry !== raw) raw.dispose();
@@ -288,7 +344,7 @@ export function buildExtrudeGeometry(
   bevelOpts?: { bevelSize?: number; bevelThickness?: number; bevelSegments?: number; subdivisions?: number },
 ): THREE.BufferGeometry {
   if (depth <= 0.0001) {
-    return buildSheetGeometry(pathData, bevelOpts?.subdivisions ?? 2, segments, finish);
+    return buildSheetGeometry(pathData, bevelOpts?.subdivisions ?? 2, segments, sheetDefaultFinish(finish));
   }
   const shapes = svgContainmentShapes(pathData);
   if (shapes.length === 0) throw new Error('Extrude3D needs a closed, filled SVG path.');
@@ -477,7 +533,7 @@ export function buildProceduralGeometry(spec: ProceduralGeometrySpec, options: {
     }
     case 'Sheet3D':
       if (!spec.geometryPathData) throw new Error('Sheet3D needs geometryPathData.');
-      return buildSheetGeometry(spec.geometryPathData, spec.subdivisions ?? 2, segments, finish);
+      return buildSheetGeometry(spec.geometryPathData, spec.subdivisions ?? 2, segments, sheetDefaultFinish(finish));
     case 'Extrude3D':
       if (!spec.geometryPathData) throw new Error('Extrude3D needs geometryPathData.');
       return buildExtrudeGeometry(
