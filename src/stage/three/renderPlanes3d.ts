@@ -15,23 +15,38 @@ export function model3dHasRenderableSource(layer: Pick<StageLayer, 'assembly3d' 
 
 /**
  * Volumetric 3D gate shared by the Stage camera plane (`cameraPlaneActive`) and
- * the Canvas export pass so the DOM and bitmap surfaces always agree. A
- * model3d layer without a renderable source (e.g. a missing CustomGlb) must
- * not volumetric-ize the beat on either surface — otherwise Stage keeps its
- * 2D camera plane while export silently drops the authored camera transform.
+ * the Canvas export pass so the DOM and bitmap surfaces always agree.
+ *
+ * v0.12.12 Part 1.2 — STRICT per-beat classification: returns `true` only when
+ * the ACTIVE beat itself carries 3D content or an effective 3D/silhouette
+ * background. Document-level settings (`renderMode`, `dimensionProfile`,
+ * `background.floorMode`, `postFx`, `splatBackground`, `envPreset`,
+ * `lightingRig`, or a model3d layer on a different beat) must NEVER mark a
+ * pure-2D beat volumetric — otherwise the 2D camera plane stays frozen on
+ * pure-2D beats inside `hybridCinema` / mixed `2d+3d` documents.
  */
-export function hasVolumetric3dBeat(doc: MotionDoc, effectiveBeatDoc: MotionDoc, beat: BeatNode): boolean {
+export function hasVolumetric3dBeat(_doc: MotionDoc, effectiveBeatDoc: MotionDoc, beat: BeatNode): boolean {
+  // `effectiveBeatDoc` comes from resolveBeatEffectiveDoc — honors an enabled
+  // beat.backgroundOverride.family and falls back to the document background.
+  const bg = effectiveBeatDoc.background;
   return (
-    doc.renderMode === '3dTactileClay' ||
-    doc.renderMode === 'hybridCinema' ||
-    doc.background.family === 'threeWorld' ||
-    effectiveBeatDoc.background.family === 'threeWorld' ||
-    Boolean(doc.background.flatSilhouetteMode) ||
-    (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
+    bg.family === 'threeWorld' ||
+    Boolean(bg.flatSilhouetteMode) ||
+    (bg.silhouetteFlashAtPct ?? 0) > 0 ||
     beat.layers.some(
       (l) => (l.kind === 'model3d' && model3dHasRenderableSource(l)) || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'),
     )
   );
+}
+
+/**
+ * Whether the WebGL pass must run for this beat — separate from
+ * `hasVolumetric3dBeat` so a document-level splat cloud (a background effect,
+ * not beat 3D content) still renders on pure-2D beats without closing their
+ * 2D camera plane. Stage canvas mount and export `renderPass` share this.
+ */
+export function wantsThreePassCanvas(doc: MotionDoc, effectiveBeatDoc: MotionDoc, beat: BeatNode): boolean {
+  return hasVolumetric3dBeat(doc, effectiveBeatDoc, beat) || Boolean(doc.background.splatBackground);
 }
 
 /** Beat override wins; a document value is a default for all beats. */

@@ -77,6 +77,8 @@ describe('Rapier pre-bake (alien-3D roadmap, physics)', () => {
   it('interpolates between samples and clamps time to the baked range', async () => {
     clearSettleBakes();
     const bake = await prepareSettleBake(8, 5);
+    expect(bake).not.toBeNull();
+    if (!bake) throw new Error('expected the Rapier bake to succeed in node');
     expect(getSettleBake(8, 5)).toBe(bake);
     const p0 = sampleSettlePosition(bake, 0, 0);
     const p1 = sampleSettlePosition(bake, 0, 1 / SETTLE_LIMITS.sampleHz);

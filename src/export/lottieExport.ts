@@ -467,8 +467,11 @@ export function exportDocToLottie(rawDoc: MotionDoc, options?: LottieExportOptio
 
   doc.beats.forEach((beat, beatIndex) => {
     const ctx = ctxFor(beat, beatIndex);
-    const matteSources = new Set(
-      beat.layers.filter((l) => l.trackMatte).map((l) => l.trackMatte!.sourceLayerId)
+    // v0.12.12 Part 2.7: hideMatteSource honored from consumer OR source side.
+    const hiddenMatteSources = new Set(
+      beat.layers
+        .filter((l) => l.trackMatte && (l.hideMatteSource || beat.layers.find((s) => s.id === l.trackMatte!.sourceLayerId)?.hideMatteSource))
+        .map((l) => l.trackMatte!.sourceLayerId)
     );
     for (const layer of beat.layers) {
       const window = resolveLayerTimeWindow(layer, beat.durationSec);
@@ -489,7 +492,7 @@ export function exportDocToLottie(rawDoc: MotionDoc, options?: LottieExportOptio
         addDiag(ctx, layer, 'Adjustment layer grades the below-composite; Lottie has no equivalent, so it is omitted.');
         continue;
       }
-      if (matteSources.has(layer.id) && layer.hideMatteSource) {
+      if (hiddenMatteSources.has(layer.id)) {
         addDiag(ctx, layer, 'Hidden matte source (hideMatteSource) is omitted from the Lottie export.');
         continue;
       }

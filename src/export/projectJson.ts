@@ -139,6 +139,10 @@ export function expandRigAnchors(doc: MotionDoc): MotionDoc {
         poseId: anchor.rig!.poseId,
         clipId: anchor.rig!.clipId,
         jointAngles: anchor.rig!.jointAngles ?? {},
+        // v0.12.12 Part 2.5: authored IK/3D articulation must survive import
+        // expansion — the re-stamped anchor keeps the exact authored rig state.
+        ikTargets: anchor.rig!.ikTargets,
+        jointAngles3d: anchor.rig!.jointAngles3d,
       });
       const idx = layers.findIndex((l) => l.id === anchor.id);
       layers = [...layers.slice(0, idx), ...stamped, ...layers.slice(idx + 1)];

@@ -292,6 +292,13 @@ export function serializeDocForAi(
     audio: doc.audio,
     locks: doc.locks,
     globalLayers: (doc.globalLayers ?? []).map((layer) => ({ ...filterLayer(layer), placement: layer.placement, ...(layer.beatRange ? { beatRange: layer.beatRange } : {}) })),
+    // v0.12.12 Part 3.3: full document-root read scope — every setting
+    // patchDocument can touch is visible to the agent before it patches.
+    ...(doc.foregroundSplitZ !== undefined ? { foregroundSplitZ: doc.foregroundSplitZ } : {}),
+    ...(doc.motionBlur ? { motionBlur: doc.motionBlur } : {}),
+    componentDefinitions: (doc.componentDefinitions ?? []).map((def) => ({ id: def.id, name: def.name })),
+    rigDefinitions: (doc.rigDefinitions ?? []).map((def) => ({ id: def.id, name: def.name, kind: def.kind })),
+    ...(is2dOnly ? { thingDefinitionIds: (doc.thingDefinitions ?? []).map((def) => def.id) } : {}),
     beats: doc.beats.map((beat) => {
       const camera: Record<string, unknown> = { ...beat.camera };
       if (is2dOnly) {
@@ -419,6 +426,7 @@ export function buildCoDirectorCacheBlocks(opts: { project: ProjectRecord; selec
     validValuesLine(),
     'BEAT PROPS (patchBeat/createBeat): durationSec, transitionOut (see validValues), camera {preset, zoom, pitchX, yawY, focalLengthMm 16..200, move, moveAmount 0..1, focusDistance 0..1, aperture 1.2..16, dof 0..1}, childEntrance/childExit, staggerMode/staggerStepSec, backgroundOverride {enabled, stageMood, family, preset, customBgColor}, layout, isHero, calloutPill, metricValue/metricLabel, beatVoice, voiceoverDeliveryNote. COMPONENTS: defineComponent saves a group; stampComponent instances it across beats; replaceComponent updates all instances. LAYOUT MACROS: layoutRing, layoutFan, layoutBentoGrid, measureBeatTelemetry. RIGS: setRig {rig:{rigId, dimension: 2d|3d, poseId, clipId, jointAngles}}, setRigPose, defineRig (mascot/rig only when asked or character-led). COMPOUNDS: setDeviceScene {device:{scene, title, body, price, labels}}; particleBurst for asked-for confetti/celebration only. BACKGROUNDS: patchProject background from the StageConfig catalog, or a custom ground via solid customBgColor #RRGGBB (color alone selects solid); a full-bleed layer uses layerRole "background", x 50, y 50, widthPct 130 (wide roles/world up to 500).',
     'GLOBAL LAYERS: __global__ is a separate createLayer destination; other layer ops target the persistent global ID.',
+
     'MOTION: hero art gets a real moment — setMotionModifiers for pulse, setMotionKeyframes for spring/pose. Follow single Motion Signature; no random entrances/transition roulette. inSec/outSec = lifetime (delaySec aliases start); exitAnimation + transitionOut for joins.',
   ].filter(Boolean).join('\n\n');
 

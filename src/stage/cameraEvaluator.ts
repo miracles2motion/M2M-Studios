@@ -199,8 +199,15 @@ export function isIdentityCameraMoveFrame(frame: CameraMoveFrame): boolean {
 /**
  * Shared 2D camera-plane gate: the Stage DOM layer plane and the Canvas
  * (Storyboard/MP4) export transform must agree, so both surfaces call this.
- * camera2dPath (and roll) take precedence over move:"static"/moveAmount:0 —
- * a non-identity interpolated move frame opens the gate on its own.
+ *
+ * v0.12.12 Part 1.2 — opens whenever a non-identity camera pathway is authored,
+ * even on pure-2D beats inside `hybridCinema` documents:
+ *  - `camera.camera2dPath` with >= 2 stops where at least one stop moves
+ *    (path overrides `move`, matching camera3dPath precedence in 3D);
+ *  - `camera.move !== 'static'` presets (pushIn/pullOut/... moveAmount > 0);
+ *  - `camera.cursorFollowZoom.enabled` or an active cursor waypoint zoom
+ *    (the active zoom also lands in `camMoveFrame` via evaluateCursorFollowZoom);
+ *  - non-identity static lens framing (`zoom !== 1`, pitchX/yawY/rollZ).
  */
 export function cameraWantsPlane2d(input: {
   renderMode: MotionDoc['renderMode'];
@@ -211,6 +218,12 @@ export function cameraWantsPlane2d(input: {
   camZoom: number;
   camMoveFrame: CameraMoveFrame;
 }): boolean {
+  const path = input.camera.camera2dPath;
+  const pathAuthored =
+    Array.isArray(path) &&
+    path.length >= 2 &&
+    path.some((stop) => stop.zoom !== 1 || (stop.panXPct ?? 0) !== 0 || (stop.panYPct ?? 0) !== 0 || (stop.rotYDeg ?? 0) !== 0);
+  const cursorFollowZoomArmed = Boolean(input.camera.cursorFollowZoom?.enabled);
   return (
     input.renderMode === '2.5dSpatial' ||
     input.camera.move !== 'static' ||
@@ -219,6 +232,8 @@ export function cameraWantsPlane2d(input: {
     Math.abs(input.camYaw) > 0.5 ||
     Math.abs(input.camRoll) > 0.2 ||
     Math.abs(input.camZoom - 1) > 0.005 ||
+    pathAuthored ||
+    cursorFollowZoomArmed ||
     !isIdentityCameraMoveFrame(input.camMoveFrame)
   );
 }

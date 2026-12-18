@@ -1,4 +1,5 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
+import { reportWasmFallback } from './wasmFallback';
 
 /**
  * Rapier pre-bake (alien-3D roadmap, Phase 7 physics). A seeded voxel pile is simulated once with
@@ -128,13 +129,22 @@ export async function bakeSettle(particleCount: number, seed: number): Promise<S
 }
 
 /** Warms the cache. Stage and export call this before the first frame; repeat calls reuse the bake. */
-export async function prepareSettleBake(particleCount: number, seed: number): Promise<SettleBake> {
+export async function prepareSettleBake(particleCount: number, seed: number): Promise<SettleBake | null> {
   const key = settleBakeKey(particleCount, seed);
   const cached = bakes.get(key);
   if (cached) return cached;
-  const bake = await bakeSettle(particleCount, seed);
-  bakes.set(key, bake);
-  return bake;
+  try {
+    const bake = await bakeSettle(particleCount, seed);
+    bakes.set(key, bake);
+    return bake;
+  } catch (err) {
+    // v0.12.12 Part 1.1: a blocked/unavailable WASM build (CSP without
+    // 'wasm-unsafe-eval', sandboxed webview) must never crash Stage or an
+    // export. No bake is cached, so `getSettleBake` stays undefined and
+    // `proceduralForeground3d` deterministically falls back to `wave`.
+    reportWasmFallback('physicsSettle', err);
+    return null;
+  }
 }
 
 export function getSettleBake(particleCount: number, seed: number): SettleBake | undefined {

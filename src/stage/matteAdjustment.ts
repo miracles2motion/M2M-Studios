@@ -176,13 +176,18 @@ export function releasePooledCanvases(): void {
   pooledCanvases.clear();
 }
 
-/** Ids of matte sources hidden from normal rendering (still feed their matte pair). */
+/**
+ * Ids of matte sources hidden from normal rendering (still feed their matte pair).
+ * v0.12.12 Part 2.7: `hideMatteSource` is honored from EITHER side — on the
+ * consumer layer (next to its `trackMatte`) or on the referenced source layer —
+ * matching the public spec wherever the flag is authored.
+ */
 export function hiddenMatteSourceIdsFor(layers: readonly StageLayer[]): Set<string> {
   const ids = new Set<string>();
   for (const candidate of layers) {
     if (!candidate.trackMatte) continue;
     const src = resolveTrackMatteSource(layers, candidate);
-    if (src && src.hideMatteSource && src.kind !== 'model3d') ids.add(src.id);
+    if (src && (src.hideMatteSource || candidate.hideMatteSource) && src.kind !== 'model3d') ids.add(src.id);
   }
   return ids;
 }
@@ -285,6 +290,6 @@ export function trackMatteCssMask(
   }).join('');
   if (!visuals) return undefined;
   const matrix = mode === 'alpha' ? ALPHA_MATRIX : mode === 'alphaInverted' ? INVERT_ALPHA_MATRIX : mode === 'luma' ? LUMA_MATRIX : INVERT_LUMA_MATRIX;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" preserveAspectRatio="none" width="200" height="200"><defs><filter id="m2m-matte" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${matrix}"/></filter></defs><g filter="url(#m2m-matte)"><rect width="200" height="200" fill="transparent"/>${visuals}</g></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" preserveAspectRatio="none" width="200" height="200" overflow="visible"><defs><filter id="m2m-matte" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${matrix}"/></filter></defs><g filter="url(#m2m-matte)"><rect width="200" height="200" fill="transparent"/>${visuals}</g></svg>`;
   return { maskImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`, maskSize: '100% 100%', maskPosition: '0% 0%' };
 }

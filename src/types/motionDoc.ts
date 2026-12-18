@@ -2497,14 +2497,37 @@ export function upgradeLegacyBeatIfNeeded(beat: BeatNode, aspect: AspectRatio): 
 
 export function expandThingDefinitionParts(def: ThingDefinition, slots?: Record<string, string>): Group3DPart[] {
   const mergedSlots = { ...def.defaultSlots, ...(slots ?? {}) };
+  const slotHexFor = (slot: string | undefined): string | undefined =>
+    slot && mergedSlots[slot] && /^#[0-9a-fA-F]{6}$/.test(mergedSlots[slot]) ? mergedSlots[slot] : undefined;
+  // v0.12.12 Part 2.2: `{{slotName}}` tokens in pattern colours resolve through
+  // the instance slots (definition defaults merged with thingInstance.slots).
+  const resolveSlotTokens = (value: string): string =>
+    value.replace(/\{\{\s*([A-Za-z0-9_-]+)\s*\}\}/g, (match, name: string) => slotHexFor(name) ?? match);
   const out: Group3DPart[] = [];
   const mirroredIds = new Set<string>();
   for (const rawPart of def.parts) {
     const { symmetry, colorSlot, ...base } = rawPart;
-    const slotHex = colorSlot && mergedSlots[colorSlot] && /^#[0-9a-fA-F]{6}$/.test(mergedSlots[colorSlot])
-      ? mergedSlots[colorSlot]
-      : undefined;
-    const part: Group3DPart = slotHex ? { ...base, primitiveColor: slotHex } : base;
+    const slotHex = slotHexFor(colorSlot);
+    // v0.12.12 Part 2.2: colorSlot drives surfaceMap.proceduralPattern.primaryColor
+    // when the part carries a procedural pattern — the slot colour must win over
+    // the definition's baked pattern colour (and {{slot}} tokens resolve too).
+    const surfaceMap = base.surfaceMap?.proceduralPattern
+      ? {
+          ...base.surfaceMap,
+          proceduralPattern: {
+            ...base.surfaceMap.proceduralPattern,
+            primaryColor: slotHex ?? resolveSlotTokens(base.surfaceMap.proceduralPattern.primaryColor),
+            ...(base.surfaceMap.proceduralPattern.secondaryColor
+              ? { secondaryColor: resolveSlotTokens(base.surfaceMap.proceduralPattern.secondaryColor) }
+              : {}),
+          },
+        }
+      : base.surfaceMap;
+    const part: Group3DPart = {
+      ...base,
+      ...(surfaceMap !== base.surfaceMap ? { surfaceMap } : {}),
+      ...(slotHex ? { primitiveColor: slotHex } : {}),
+    };
     if (!symmetry) {
       out.push(part);
       continue;
@@ -3124,7 +3147,7 @@ export type AIFlightEntry = z.infer<typeof aiFlightEntrySchema>;
 export const renderDiagnosticEntrySchema = z.object({
   projectId: z.string().optional(),
   at: z.number(),
-  kind: z.enum(['audio_sync_audit', 'mp4_export', 'transition_contact_sheet', 'webgl3d_telemetry']),
+  kind: z.enum(['audio_sync_audit', 'mp4_export', 'transition_contact_sheet', 'webgl3d_telemetry', 'wasm_fallback']),
   fps: z.number(),
   resolution: z.string(),
   durationMs: z.number(),

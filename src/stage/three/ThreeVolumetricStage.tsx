@@ -13,6 +13,8 @@ import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
+import { takeWasmFallbackWarnings } from './wasmFallback';
+import { showAppToast } from '../../shell/appToast';
 import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, type ReflectionEnvPreset } from './materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from './sceneRig3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
@@ -40,6 +42,8 @@ interface ThreeVolumetricStageProps {
   freeOrbit?: boolean;
   aboveCanvas?: React.RefObject<HTMLCanvasElement | null>;
   onFrameSample?: (frameTimeMs: number, drawCalls: number, triangles: number) => void;
+  /** v0.12.12 Part 1.1: non-fatal WASM fallback notices (splat/physics) forwarded to diagnostics. */
+  onWasmFallback?: (message: string) => void;
 }
 
 /**
@@ -65,6 +69,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   freeOrbit = false,
   aboveCanvas,
   onFrameSample,
+  onWasmFallback,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const orbitControlsRef = useRef<OrbitControls | null>(null);
@@ -76,6 +81,17 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   const [contextLost, setContextLost] = useState(false);
   const [perfTick, setPerfTick] = useState(0);
   useEffect(() => onChromePerfPreferenceChange(() => setPerfTick((v) => v + 1)), []);
+  /**
+   * v0.12.12 Part 1.1: surface a non-fatal WASM fallback (warning toast +
+   * diagnostics callback) and drain any shared fallback reports so exports
+   * still see them in `diagnostics.renderDiagnostics`.
+   */
+  const surfaceWasmFallback = (notice: string) => {
+    showAppToast(notice, 'info');
+    const drained = takeWasmFallbackWarnings();
+    if (drained.length > 0) for (const message of drained) onWasmFallback?.(message);
+    else onWasmFallback?.(notice);
+  };
   useEffect(() => { const ready = () => setAssetRevision((value) => value + 1); window.addEventListener('m2m:glb-ready', ready); return () => window.removeEventListener('m2m:glb-ready', ready); }, []);
   // Warm the Rapier pre-bake for physicsSettle swarms in this beat; a re-render picks up the settled positions.
   const settleKey = beat.layers.filter(isSettleSwarmLayer).map((l) => `${l.particleCount}:${l.vectorSeed || 1}`).join('|');
@@ -84,7 +100,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const layers = beat.layers.filter(isSettleSwarmLayer);
     if (layers.length === 0) return;
     void Promise.all(layers.map((l) => prepareSettleBake(l.particleCount, l.vectorSeed || 1)))
-      .then(() => { if (!cancelled) setAssetRevision((value) => value + 1); })
+      .then((bakes) => {
+        if (cancelled) return;
+        if (bakes.some((bake) => bake === null)) {
+          surfaceWasmFallback('Rapier physicsSettle bake skipped — falling back to the deterministic wave formation.');
+        }
+        setAssetRevision((value) => value + 1);
+      })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [settleKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -154,6 +176,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.autoClear = false;
+    // v0.12.12 Part 2.8: accumulate draw-call/triangle stats across every pass
+    // of a frame (bg world, foreground, above-3d composite). autoReset's
+    // per-render() clear always reported only the last composite (1 call / 2 tris).
+    renderer.info.autoReset = false;
+    renderer.info.reset();
 
     // Pass 1: Background 3D Worlds (rendered first, then depth buffer cleared so ZERO foreground clipping!)
     const bgScene = new THREE.Scene();
@@ -299,12 +326,20 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     }
     const cfg = doc.background.splatBackground;
     if (!cfg) return;
-    void import('./splatBackground3d').then((mod) => {
+    void import('./splatBackground3d').then(async (mod) => {
       if (cancelled || engineRef.current !== eng) return;
       splatModRef.current = mod;
-      mod.attachSparkRenderer(eng.renderer, eng.bgScene);
-      eng.splatBgGroup.add(mod.createSplatBackground(cfg));
+      // v0.12.12 Part 1.1: shared safe boundary — blocked WASM resolves null
+      // (warning recorded) instead of an unhandled rejection.
+      const mesh = await mod.initSplatBackgroundPass(eng.renderer, eng.bgScene, eng.splatBgGroup, cfg);
+      if (cancelled || engineRef.current !== eng) return;
+      if (!mesh) {
+        surfaceWasmFallback('Gaussian splat background skipped — WebAssembly blocked in this environment.');
+        return;
+      }
       setAssetRevision((v) => v + 1);
+    }).catch((err) => {
+      surfaceWasmFallback(`Gaussian splat background skipped — ${err instanceof Error ? err.message : String(err)}`);
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the serialised config
@@ -332,6 +367,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       fillLight,
       layerCache,
     } = eng;
+    renderer.info.reset(); // v0.12.12 Part 2.8: per-frame accumulator restart.
 
     const targetDpr = Math.min(tierProfile.maxDpr, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
     if (eng.lastDpr !== targetDpr) {
@@ -583,7 +619,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const worldX = ((layer.x - 50) / 50) * frustumHalfW;
       const worldY = ((50 - layer.y) / 50) * frustumHalfH;
       entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
-      const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect);
+      const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect, { portraitFit: true });
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
       applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), doc.background.envIntensity, resolveEnvBounce(doc.background));
