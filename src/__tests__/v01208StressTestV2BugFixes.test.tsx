@@ -27,6 +27,8 @@ import {
   type ThingDefinition,
 } from '../types/motionDoc';
 import { renderMotionDocSubframeToCtx } from '../export/videoExportEngine';
+import { cameraWantsPlane2d } from '../stage/cameraEvaluator';
+import { hasVolumetric3dBeat } from '../stage/three/renderPlanes3d';
 import { StageLayerVisual } from '../stage/StageViewport';
 import {
   PROCEDURAL_GEOMETRY_BUDGET,
@@ -329,6 +331,86 @@ describe('BUG4: camera2dPath applies in Canvas/Storyboard/MP4 export', () => {
     expect(log.scales.some(([sx, sy]) => Math.abs(sx - 1.42) < 0.06 && Math.abs(sy - 1.42) < 0.06)).toBe(true);
     // panYPct 10 → translate to height×(0.5 + 0.10).
     expect(log.translates.some(([, ty]) => Math.abs(ty - H * 0.6) < 1)).toBe(true);
+  });
+
+  // Pixel-diff repro (user report): Storyboard Intro/Mid/Settled frames were
+  // byte-identical ([0,0,0] diff) — the headline never zoomed toward 1.42×.
+  // Cause: a model3d layer without a renderable source (missing CustomGlb)
+  // volumetric-ized the export gate only (export checked bare `kind ===
+  // 'model3d'`, Stage checked model3dHasRenderableSource), so Stage's DOM
+  // plane zoomed while the Canvas/Storyboard/MP4 path stayed transform-free.
+  // Both surfaces now share hasVolumetric3dBeat + cameraWantsPlane2d.
+  const CAMERA_2DPATH = {
+    move: 'static', moveAmount: 0, moveEasing: 'easeInOut',
+    pitchX: 0, yawY: 0, rollZ: 0, zoom: 1, focalLengthMm: 35,
+    camera2dPath: [
+      { atPct: 0 },
+      { atPct: 0.45, zoom: 1.42, panXPct: 0, panYPct: 10, rotYDeg: -4, easing: 'easeInOut' },
+    ],
+  };
+
+  it('Storyboard stops Intro/Mid/Settled zoom despite a sourceless model3d layer', async () => {
+    const doc = beatDoc(4, [
+      {
+        id: 'b4-missing-model', kind: 'model3d', assembly3d: 'CustomGlb',
+        x: 50, y: 70, widthPct: 40, scale: 1, heightScale: 1,
+        rotationDeg: 0, opacity: 1, z: 20, entrance: 'none',
+      } as unknown as StageLayer,
+    ], { camera: CAMERA_2DPATH });
+    // Storyboard stop fractions: Intro 0.18, Mid 0.55, Settled 0.88.
+    for (const p of [0.18, 0.55, 0.88]) {
+      const log = newFillLog();
+      await renderMotionDocSubframeToCtx({ ctx: makeLogCtx(log), doc, timeSec: 4 * p, width: W, height: H, skipBackground: true });
+      const camScale = log.scales.find(([sx, sy]) => sx > 1.05 && Math.abs(sx - sy) < 0.01);
+      expect(camScale, `camera plane scale missing at storyboard stop p=${p}`).toBeTruthy();
+      if (p > 0.45) {
+        // Past the last path stop the plane holds zoom 1.42 (× cos(rotY·0.6)).
+        expect(camScale![0]).toBeGreaterThan(1.38);
+        expect(camScale![0]).toBeLessThan(1.45);
+      } else {
+        // Intro interpolates toward 1.42 — not yet at full zoom, not identity.
+        expect(camScale![0]).toBeLessThan(1.38);
+      }
+    }
+  });
+
+  it('shared gates: static + camera2dPath opens the plane; sourceless model3d is not volumetric', () => {
+    const plain = beatDoc(1, []);
+    const beat = plain.beats[0];
+    const identityFrame = { scaleMul: 1, txPct: 0, tyPct: 0, rotYAddDeg: 0, focalMul: 1 };
+    // Camera plane wants: non-2.5d static camera alone → no plane…
+    expect(cameraWantsPlane2d({
+      renderMode: '2dMinimal', camera: beat.camera, camPitch: 0, camYaw: 0, camRoll: 0, camZoom: 1, camMoveFrame: identityFrame,
+    })).toBe(false);
+    // …but camera2dPath's interpolated frame (static move) opens it, matching
+    // evaluateCameraMove taking precedence over move:"static".
+    expect(cameraWantsPlane2d({
+      renderMode: '2dMinimal', camera: beat.camera, camPitch: 0, camYaw: 0, camRoll: 0, camZoom: 1,
+      camMoveFrame: { scaleMul: 1.42, txPct: 0, tyPct: 10, rotYAddDeg: -4, focalMul: 1 },
+    })).toBe(true);
+    expect(cameraWantsPlane2d({
+      renderMode: '2.5dSpatial', camera: beat.camera, camPitch: 0, camYaw: 0, camRoll: 0, camZoom: 1, camMoveFrame: identityFrame,
+    })).toBe(true);
+
+    const sourcelessModel = {
+      id: 'missing-glb', kind: 'model3d', assembly3d: 'CustomGlb',
+      x: 50, y: 70, widthPct: 40, scale: 1, heightScale: 1,
+      rotationDeg: 0, opacity: 1, z: 20, entrance: 'none',
+    } as unknown as StageLayer;
+    const withMissing = beatDoc(1, [sourcelessModel]);
+    expect(hasVolumetric3dBeat(withMissing, withMissing, withMissing.beats[0])).toBe(false);
+    const withRenderable = beatDoc(1, [{ ...sourcelessModel, assembly3d: 'Primitive3D' } as unknown as StageLayer]);
+    expect(hasVolumetric3dBeat(withRenderable, withRenderable, withRenderable.beats[0])).toBe(true);
+    const silhouette = motionDocSchema.parse({
+      formatVersion: 2,
+      format: { kind: 'motionDoc', aspectRatio: '9:16', baseWidth: W, baseHeight: H, unit: 'px', fps: 30, audio: { enabled: false, source: 'none', volume: 0, fadeInSec: 0, fadeOutSec: 0 }, loop: { enabled: true, fadeInSec: 0.4, fadeOutSec: 0.6, mode: 'hold' } },
+      palette: { tokens: [{ id: 'ink', hex: '#E9E7DE' }] },
+      typographyPresets: [], textPresets: [], backgroundLayers: [],
+      background: { flatSilhouetteMode: true },
+      beats: [{ id: 'b1', role: 'hook', order: 1, durationSec: 1, layers: [] }],
+      globalLayers: [], componentInstances: [],
+    });
+    expect(hasVolumetric3dBeat(silhouette, silhouette, silhouette.beats[0])).toBe(true);
   });
 });
 

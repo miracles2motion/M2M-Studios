@@ -1,4 +1,4 @@
-import type { BeatNode } from '../types/motionDoc';
+import type { BeatNode, MotionDoc } from '../types/motionDoc';
 import { applyMotionEasing } from './motionEvaluator';
 import { evaluateLayerEasingCurve } from './physics';
 import { hashSeed } from '../ai/designDealers';
@@ -183,6 +183,44 @@ export function combineCameraFrames(base: CameraMoveFrame, overlay: CameraMoveFr
     rotYAddDeg: base.rotYAddDeg + overlay.rotYAddDeg,
     focalMul: base.focalMul * overlay.focalMul,
   };
+}
+
+/** True when a camera move frame contributes no pan/zoom/rot (exact authored identity). */
+export function isIdentityCameraMoveFrame(frame: CameraMoveFrame): boolean {
+  return (
+    frame.scaleMul === 1 &&
+    Math.abs(frame.txPct) <= 1e-4 &&
+    Math.abs(frame.tyPct) <= 1e-4 &&
+    Math.abs(frame.rotYAddDeg) <= 1e-4 &&
+    frame.focalMul === 1
+  );
+}
+
+/**
+ * Shared 2D camera-plane gate: the Stage DOM layer plane and the Canvas
+ * (Storyboard/MP4) export transform must agree, so both surfaces call this.
+ * camera2dPath (and roll) take precedence over move:"static"/moveAmount:0 —
+ * a non-identity interpolated move frame opens the gate on its own.
+ */
+export function cameraWantsPlane2d(input: {
+  renderMode: MotionDoc['renderMode'];
+  camera: BeatNode['camera'];
+  camPitch: number;
+  camYaw: number;
+  camRoll: number;
+  camZoom: number;
+  camMoveFrame: CameraMoveFrame;
+}): boolean {
+  return (
+    input.renderMode === '2.5dSpatial' ||
+    input.camera.move !== 'static' ||
+    Math.abs(input.camera.focalLengthMm - 35) > 0.5 ||
+    Math.abs(input.camPitch) > 0.5 ||
+    Math.abs(input.camYaw) > 0.5 ||
+    Math.abs(input.camRoll) > 0.2 ||
+    Math.abs(input.camZoom - 1) > 0.005 ||
+    !isIdentityCameraMoveFrame(input.camMoveFrame)
+  );
 }
 
 /* ==========================================================================

@@ -13,6 +13,27 @@ export function model3dHasRenderableSource(layer: Pick<StageLayer, 'assembly3d' 
   return isProceduralForegroundAssembly(layer.assembly3d) || Boolean(layer.glbDataUrl || layer.thingInstance?.thingId);
 }
 
+/**
+ * Volumetric 3D gate shared by the Stage camera plane (`cameraPlaneActive`) and
+ * the Canvas export pass so the DOM and bitmap surfaces always agree. A
+ * model3d layer without a renderable source (e.g. a missing CustomGlb) must
+ * not volumetric-ize the beat on either surface — otherwise Stage keeps its
+ * 2D camera plane while export silently drops the authored camera transform.
+ */
+export function hasVolumetric3dBeat(doc: MotionDoc, effectiveBeatDoc: MotionDoc, beat: BeatNode): boolean {
+  return (
+    doc.renderMode === '3dTactileClay' ||
+    doc.renderMode === 'hybridCinema' ||
+    doc.background.family === 'threeWorld' ||
+    effectiveBeatDoc.background.family === 'threeWorld' ||
+    Boolean(doc.background.flatSilhouetteMode) ||
+    (doc.background.silhouetteFlashAtPct ?? 0) > 0 ||
+    beat.layers.some(
+      (l) => (l.kind === 'model3d' && model3dHasRenderableSource(l)) || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'),
+    )
+  );
+}
+
 /** Beat override wins; a document value is a default for all beats. */
 export function foregroundSplitZ(doc: Pick<MotionDoc, 'foregroundSplitZ'>, beat: Pick<BeatNode, 'foregroundSplitZ'>): number | undefined {
   return beat.foregroundSplitZ ?? doc.foregroundSplitZ;
