@@ -26,6 +26,7 @@ import {
 import { auditionLayerSoundCue } from '../audio/liveStudioAudioPlayer';
 import { MotionSystemsSection } from './MotionSystemsSection';
 import { AdvancedEngineSection } from './AdvancedEngineSection';
+import { formatTraceV2Error } from './traceErrorFormat';
 import { MediaSlotControls } from './MediaSlotControls';
 import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES, resolveStageFontStack } from '../fonts/fontRegistry';
 import { FONT_AXIS_BOUNDS, fontAxisSupport, resolveFontAxes } from '../fonts/fontAxes';
@@ -351,7 +352,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
       setTraceV2Recolors({});
       setTraceV2Merges({});
     } catch (error) {
-      setTraceV2Error(error instanceof Error ? error.message : 'Trace failed.');
+      setTraceV2Error(formatTraceV2Error(error));
     } finally {
       setTraceV2Busy(false);
     }
@@ -438,7 +439,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
       setTraceV2Source(null);
       setTraceV2Error('');
     } catch (error) {
-      setTraceV2Error(error instanceof Error ? error.message : 'Could not apply the trace.');
+      setTraceV2Error(formatTraceV2Error(error));
     }
   };
 
@@ -2027,6 +2028,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                           </div>
                         )}
                         {traceV2Error && <div style={{ color: 'var(--m2m-danger)', fontSize: '11px' }}>{traceV2Error}</div>}
+                        {!traceV2Error && finalTraceV2?.diagnostics?.length ? (
+                          <div style={{ color: 'var(--m2m-text-muted, var(--m2m-text))', fontSize: '11px' }}>{finalTraceV2.diagnostics.join(' ')}</div>
+                        ) : null}
                       </div>
                     )}
                     <div>
