@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -89,6 +89,10 @@ import {
 import { AudioStudioSection } from './AudioStudioSection';
 import { VectorInspector, VectorPathField, VectorViewBoxField } from '../vector/VectorInspector';
 import { traceLogoDataUrl, type LogoTraceResult } from '../vector/logoDnaEngine';
+import { applyStudioEdit } from '../ai/studioEdits';
+import { getSharedTraceClient, rasterFromDataUrl } from '../vector/traceV2/traceClient';
+import { rasterizeTraceLayers } from '../vector/traceV2/rasterize';
+import type { RasterImage, TraceImageToVectorsOptions, TraceLayerPayload, VectorTraceResult } from '../vector/traceV2/types';
 import { addLineNodeAfter, closeVectorPath, convertVectorNodeType, countVectorAnchors, deleteVectorNode, listVectorNodes, moveVectorHandle, moveVectorNode, openVectorPath, reverseVectorPath, simplifyVectorPath } from '../vector/pathEditing';
 
 interface DraftNumberInputProps {
@@ -169,6 +173,27 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
   const [logoTraceColors, setLogoTraceColors] = useState(6);
   const [logoTraceFidelity, setLogoTraceFidelity] = useState(0.78);
   const [logoTraceIsolate, setLogoTraceIsolate] = useState(true);
+  // Vector Trace Engine v2 (proposal §3) — client-side, Web-Worker backed.
+  const [traceV2, setTraceV2] = useState<VectorTraceResult | null>(null);
+  const [traceV2Source, setTraceV2Source] = useState<RasterImage | null>(null);
+  const [traceV2Busy, setTraceV2Busy] = useState(false);
+  const [traceV2Error, setTraceV2Error] = useState('');
+  const [traceV2Mode, setTraceV2Mode] = useState<'celArt' | 'logo' | 'silhouette'>('celArt');
+  const [traceV2Colors, setTraceV2Colors] = useState(8);
+  const [traceV2Fidelity, setTraceV2Fidelity] = useState(70);
+  const [traceV2Split, setTraceV2Split] = useState(0.5);
+  const [traceV2Advanced, setTraceV2Advanced] = useState(false);
+  const [traceV2BgMode, setTraceV2BgMode] = useState<'autoGradient' | 'alpha' | 'keepAsLayer' | 'none'>('autoGradient');
+  const [traceV2FitGradients, setTraceV2FitGradients] = useState(true);
+  const [traceV2CurveStyle, setTraceV2CurveStyle] = useState<'adaptive' | 'polyline'>('adaptive');
+  const [traceV2Corner, setTraceV2Corner] = useState(130);
+  const [traceV2Stacking, setTraceV2Stacking] = useState<'paintersOverlap' | 'cutout'>('paintersOverlap');
+  const [traceV2Despeckle, setTraceV2Despeckle] = useState(50);
+  const [traceV2HideSource, setTraceV2HideSource] = useState(true);
+  const [traceV2Exclude, setTraceV2Exclude] = useState<string[]>([]);
+  const [traceV2Recolors, setTraceV2Recolors] = useState<Record<string, string>>({});
+  const [traceV2Merges, setTraceV2Merges] = useState<Record<string, string>>({});
+  const traceV2WipeRef = useRef<HTMLCanvasElement | null>(null);
   const [decalFace, setDecalFace] = useState<'front' | 'back' | 'left' | 'right' | 'top' | 'bottom'>('front');
   const selectedVectorNodeIndex = useStudioStore((s) => s.vectorSelectedNodes[0] ?? 0);
   const setSelectedVectorNodeIndex = (value: number | ((previous: number) => number)) => useStudioStore.getState().setVectorSelectedNodes([typeof value === 'function' ? value(useStudioStore.getState().vectorSelectedNodes[0] ?? 0) : value]);
@@ -288,6 +313,139 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
     if (!logoTrace) return;
     mutateDoc('approve_logo_dna', `Approved editable logo trace at ${logoTrace.result.similarity}% similarity`, (d) => ({ ...d, beats: d.beats.map((beat) => ({ ...beat, layers: beat.layers.filter((layer) => layer.id !== logoTrace.originalLayerId) })) }));
     setLogoTrace(null);
+  };
+
+  // ---- Vector Trace v2 handlers (§3 panel → §4 op) --------------------
+  const traceableV2 =
+    selectedLayer && ((selectedLayer.kind === 'logo' && selectedLayer.logoDataUrl) || (selectedLayer.kind === 'media' && selectedLayer.mediaUrl))
+      ? selectedLayer
+      : null;
+
+  const traceV2Options = (): TraceImageToVectorsOptions => ({
+    mode: traceV2Mode,
+    maxColors: traceV2Colors,
+    fidelity: traceV2Fidelity,
+    backgroundMode: traceV2BgMode,
+    fitGradients: traceV2FitGradients,
+    detectHighlights: false,
+    stackingMode: traceV2Stacking,
+    cornerThresholdDeg: traceV2Corner,
+    despeckle: traceV2Despeckle,
+    splitMode: 'parts',
+    hideSource: traceV2HideSource,
+  });
+
+  const handleRunTraceV2 = async () => {
+    const url = traceableV2?.kind === 'logo' ? traceableV2.logoDataUrl : traceableV2?.mediaUrl;
+    if (!traceableV2 || !url) return;
+    setTraceV2Busy(true);
+    setTraceV2Error('');
+    try {
+      const raster = await rasterFromDataUrl(url);
+      const run = getSharedTraceClient().trace(raster, traceV2Options());
+      const result = await run.promise;
+      if (!result.layers.length) throw new Error('No foreground layers were detected. Try another mode or lower Max Colors.');
+      setTraceV2(result);
+      setTraceV2Source(raster);
+      setTraceV2Exclude([]);
+      setTraceV2Recolors({});
+      setTraceV2Merges({});
+    } catch (error) {
+      setTraceV2Error(error instanceof Error ? error.message : 'Trace failed.');
+    } finally {
+      setTraceV2Busy(false);
+    }
+  };
+
+  // Palette chips (§3): exclude drops the swatch, edit recolors, merge folds
+  // it into another swatch — all applied to the RESULT before the op runs.
+  const finalTraceV2 = useMemo<VectorTraceResult | null>(() => {
+    if (!traceV2) return null;
+    let layers: TraceLayerPayload[] = traceV2.layers;
+    const remaps = Object.entries(traceV2Merges)
+      .map(([from, to]) => ({ from, to }))
+      .concat(Object.entries(traceV2Recolors).map(([from, to]) => ({ from, to })));
+    if (remaps.length) {
+      const apply = (list: TraceLayerPayload[]): TraceLayerPayload[] =>
+        list.map((layer) => {
+          const recolor = (color: string): string => {
+            let next = color;
+            for (const remap of remaps) if (next.toUpperCase() === remap.from.toUpperCase()) next = remap.to;
+            return next;
+          };
+          const fill = { ...layer.fill, color: recolor(layer.fill.color), secondaryColor: recolor(layer.fill.secondaryColor) };
+          if (fill.stops) fill.stops = fill.stops.map((stop) => ({ ...stop, color: recolor(stop.color) }));
+          return { ...layer, color: recolor(layer.color), fill };
+        });
+      layers = apply(layers);
+    }
+    if (traceV2Exclude.length) {
+      const dropped = new Set(traceV2Exclude.map((c) => c.toUpperCase()));
+      const kept = layers.filter((layer) => !dropped.has(layer.color.toUpperCase()));
+      if (kept.length) layers = kept;
+    }
+    const palette = [...new Set(layers.map((layer) => layer.color))];
+    return { ...traceV2, layers, palette };
+  }, [traceV2, traceV2Exclude, traceV2Recolors, traceV2Merges]);
+
+  // Split-wipe preview: source raster | rasterized trace, wipe at traceV2Split.
+  useEffect(() => {
+    const canvas = traceV2WipeRef.current;
+    if (!canvas || !traceV2 || !traceV2Source || !finalTraceV2) return;
+    const width = Math.min(640, traceV2Source.width);
+    const height = Math.max(1, Math.round((width * traceV2Source.height) / traceV2Source.width));
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const sourceData = new ImageData(traceV2Source.width, traceV2Source.height);
+    sourceData.data.set(traceV2Source.data);
+    const traceBytes = rasterizeTraceLayers(
+      finalTraceV2.layers.map((layer) => ({ pathData: layer.pathData, fill: layer.fill, viewBox: finalTraceV2.viewBox, opacity: layer.opacity })),
+      finalTraceV2.width,
+      finalTraceV2.height
+    );
+    const traceData = new ImageData(finalTraceV2.width, finalTraceV2.height);
+    traceData.data.set(traceBytes);
+    const splitX = Math.round(width * traceV2Split);
+    // Left: source, right: trace (drawn into an offscreen pair, then wiped).
+    const sourceBitmap = document.createElement('canvas');
+    sourceBitmap.width = width;
+    sourceBitmap.height = height;
+    sourceBitmap.getContext('2d')?.putImageData(sourceData, 0, 0);
+    const traceBitmap = document.createElement('canvas');
+    traceBitmap.width = width;
+    traceBitmap.height = height;
+    traceBitmap.getContext('2d')?.putImageData(traceData, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(sourceBitmap, 0, 0, width, height);
+    ctx.drawImage(traceBitmap, splitX, 0, width - splitX, height, splitX, 0, width - splitX, height);
+    // Divider is a DOM overlay (var(--m2m-text)) — raw colors are token-guarded.
+  }, [traceV2, traceV2Source, finalTraceV2, traceV2Split]);
+
+  const handleApplyTraceV2 = () => {
+    if (!finalTraceV2 || !traceableV2) return;
+    const layerId = traceableV2.id;
+    const options = { ...traceV2Options(), result: finalTraceV2 };
+    const match = Math.round(finalTraceV2.score.composite * 100);
+    try {
+      mutateDoc(
+        'trace_image_vectors',
+        `Traced ${traceableV2.name} → ${finalTraceV2.layers.length} vector layers at ${match}% honest match`,
+        (d) => applyStudioEdit(d, { operation: 'traceImageToVectors', targetIds: [layerId], options })
+      );
+      setTraceV2(null);
+      setTraceV2Source(null);
+      setTraceV2Error('');
+    } catch (error) {
+      setTraceV2Error(error instanceof Error ? error.message : 'Could not apply the trace.');
+    }
+  };
+
+  const handleDiscardTraceV2 = () => {
+    setTraceV2(null);
+    setTraceV2Source(null);
+    setTraceV2Error('');
   };
 
   const activeBackground = selectedBeat?.backgroundOverride?.enabled ? selectedBeat.backgroundOverride : doc.background;
@@ -1763,6 +1921,114 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                     </button>
                     {selectedLayer.logoDataUrl && <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', padding: '9px', background: 'var(--m2m-bg-inset)', borderRadius: 'var(--m2m-radius-sm)' }}><span className="m2m-label">LOGO DNA TRACE</span><div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}><select className="m2m-select" aria-label="Trace Mode" value={logoTraceMode} onChange={(e) => setLogoTraceMode(e.target.value as 'monochrome' | 'color')}><option value="color">Color Trace</option><option value="monochrome">Monochrome</option></select><DraftNumberInput ariaLabel="Trace Colors" value={logoTraceColors} min={2} max={12} step={1} onCommit={setLogoTraceColors} /></div><label className="m2m-label">Fidelity · {Math.round(logoTraceFidelity * 100)}%</label><input type="range" min={0.2} max={1} step={0.05} value={logoTraceFidelity} onChange={(e) => setLogoTraceFidelity(Number(e.target.value))} /><label className="m2m-check"><input type="checkbox" checked={logoTraceIsolate} onChange={(e) => setLogoTraceIsolate(e.target.checked)} /> Isolate corner-connected background</label><button type="button" className="m2m-btn m2m-btn-primary" disabled={logoTraceBusy} onClick={() => void handleTraceSelectedLogo()}><Wand2 size={13} /> {logoTraceBusy ? 'Tracing Logo DNA…' : 'Trace to Editable Vectors'}</button></div>}
                     {logoTraceError && <div style={{ color: 'var(--m2m-danger)', fontSize: '11px' }}>{logoTraceError}</div>}
+                    {traceableV2 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', padding: '9px', background: 'var(--m2m-bg-inset)', borderRadius: 'var(--m2m-radius-sm)' }}>
+                        <span className="m2m-label">VECTOR TRACE V2 · 100% CLIENT-SIDE</span>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}>
+                          <select className="m2m-select" aria-label="Trace Mode" value={traceV2Mode} onChange={(e) => setTraceV2Mode(e.target.value as 'celArt' | 'logo' | 'silhouette')}>
+                            <option value="celArt">Illustration / Cel-Art</option>
+                            <option value="logo">Logo / Brand Mark</option>
+                            <option value="silhouette">Silhouette</option>
+                          </select>
+                          <DraftNumberInput ariaLabel="Max Colors" value={traceV2Colors} min={2} max={16} step={1} onCommit={setTraceV2Colors} />
+                        </div>
+                        <label className="m2m-label">Curve Fidelity · {traceV2Fidelity}%</label>
+                        <input type="range" min={0} max={100} step={5} value={traceV2Fidelity} onChange={(e) => setTraceV2Fidelity(Number(e.target.value))} />
+                        <button type="button" className="m2m-btn m2m-btn-primary" disabled={traceV2Busy} onClick={() => void handleRunTraceV2()}>
+                          <Wand2 size={13} /> {traceV2Busy ? 'Tracing in Worker…' : traceV2 ? 'Re-trace' : 'Trace to Vectors'}
+                        </button>
+                        {traceV2 && finalTraceV2 && (
+                          <>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '11px', color: 'var(--m2m-text-dim)' }}>
+                              <strong style={{ color: 'var(--m2m-accent)' }}>{Math.round(finalTraceV2.score.composite * 100)}% honest match</strong>
+                              <span>{finalTraceV2.layers.length} layers</span>
+                              <span>{finalTraceV2.stats.nodeCount} nodes</span>
+                              <span>{finalTraceV2.stats.curveCount} curves</span>
+                              <span>{finalTraceV2.mode}</span>
+                            </div>
+                            <div style={{ position: 'relative', width: '100%' }}>
+                              <canvas ref={traceV2WipeRef} style={{ width: '100%', borderRadius: 'var(--m2m-radius-sm)', display: 'block', imageRendering: 'auto' }} aria-label="Split wipe preview" />
+                              <div aria-hidden style={{ position: 'absolute', top: 0, bottom: 0, left: `${traceV2Split * 100}%`, width: '2px', marginLeft: '-1px', background: 'var(--m2m-text)', pointerEvents: 'none' }} />
+                            </div>
+                            <input type="range" min={0} max={1} step={0.01} value={traceV2Split} onChange={(e) => setTraceV2Split(Number(e.target.value))} aria-label="Split wipe position" />
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center' }}>
+                              {finalTraceV2.palette.map((color) => {
+                                const excluded = traceV2Exclude.includes(color);
+                                return (
+                                  <span key={color} title={color} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '2px 5px', borderRadius: '999px', background: 'var(--m2m-bg-elevated)', fontSize: '10px', opacity: excluded ? 0.4 : 1, textDecoration: excluded ? 'line-through' : 'none' }}>
+                                    <input
+                                      type="color"
+                                      value={color}
+                                      aria-label={`Edit ${color}`}
+                                      style={{ width: 16, height: 16, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                                      onChange={(e) => setTraceV2Recolors((prev) => ({ ...prev, [color]: e.target.value.toUpperCase() }))}
+                                    />
+                                    <button type="button" onClick={() => setTraceV2Exclude((prev) => (prev.includes(color) ? prev.filter((c) => c !== color) : [...prev, color]))} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', font: 'inherit' }} aria-label={`Exclude ${color}`}>
+                                      {color}
+                                    </button>
+                                    <select
+                                      className="m2m-select"
+                                      aria-label={`Merge ${color} into`}
+                                      value={traceV2Merges[color] ?? ''}
+                                      onChange={(e) => {
+                                        const to = e.target.value;
+                                        setTraceV2Merges((prev) => {
+                                          const next = { ...prev };
+                                          if (to) next[color] = to;
+                                          else delete next[color];
+                                          return next;
+                                        });
+                                      }}
+                                      style={{ width: 46, padding: '0 2px', fontSize: '10px' }}
+                                    >
+                                      <option value="">merge…</option>
+                                      {finalTraceV2.palette.filter((other) => other !== color).map((other) => (
+                                        <option key={other} value={other}>{other}</option>
+                                      ))}
+                                    </select>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}>
+                              <button type="button" className="m2m-btn m2m-btn-primary" disabled={traceV2Busy} onClick={handleApplyTraceV2}>Apply Trace</button>
+                              <button type="button" className="m2m-btn" disabled={traceV2Busy} onClick={handleDiscardTraceV2}>Discard</button>
+                            </div>
+                          </>
+                        )}
+                        <button type="button" className="m2m-btn" onClick={() => setTraceV2Advanced((v) => !v)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                          {traceV2Advanced ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Advanced
+                        </button>
+                        {traceV2Advanced && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                            <label className="m2m-label">Background</label>
+                            <select className="m2m-select" aria-label="Background Mode" value={traceV2BgMode} onChange={(e) => setTraceV2BgMode(e.target.value as 'autoGradient' | 'alpha' | 'keepAsLayer' | 'none')}>
+                              <option value="autoGradient">Auto-detect gradient</option>
+                              <option value="alpha">Transparent (alpha)</option>
+                              <option value="keepAsLayer">Keep as layer</option>
+                              <option value="none">None (flat)</option>
+                            </select>
+                            <label className="m2m-check"><input type="checkbox" checked={traceV2FitGradients} onChange={(e) => setTraceV2FitGradients(e.target.checked)} /> Fit per-region gradients</label>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}>
+                              <select className="m2m-select" aria-label="Curve Style" value={traceV2CurveStyle} onChange={(e) => setTraceV2CurveStyle(e.target.value as 'adaptive' | 'polyline')}>
+                                <option value="adaptive">Adaptive cubic</option>
+                                <option value="polyline">Polyline</option>
+                              </select>
+                              <DraftNumberInput ariaLabel="Corner Threshold °" value={traceV2Corner} min={90} max={165} step={1} onCommit={setTraceV2Corner} />
+                            </div>
+                            <label className="m2m-label">Stacking</label>
+                            <select className="m2m-select" aria-label="Stacking Mode" value={traceV2Stacking} onChange={(e) => setTraceV2Stacking(e.target.value as 'paintersOverlap' | 'cutout')}>
+                              <option value="paintersOverlap">Painters overlap (under-trap bleed)</option>
+                              <option value="cutout">Cutout (exact seams)</option>
+                            </select>
+                            <label className="m2m-label">Despeckle · {traceV2Despeckle}</label>
+                            <input type="range" min={0} max={100} step={5} value={traceV2Despeckle} onChange={(e) => setTraceV2Despeckle(Number(e.target.value))} />
+                            <label className="m2m-check"><input type="checkbox" checked={traceV2HideSource} onChange={(e) => setTraceV2HideSource(e.target.checked)} /> Keep raster hidden after apply</label>
+                          </div>
+                        )}
+                        {traceV2Error && <div style={{ color: 'var(--m2m-danger)', fontSize: '11px' }}>{traceV2Error}</div>}
+                      </div>
+                    )}
                     <div>
                       <label className="m2m-label">Optional Caption</label>
                       <input
