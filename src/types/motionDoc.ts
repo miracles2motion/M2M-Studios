@@ -2842,8 +2842,15 @@ export function resolveAutoLayoutLayers(
       const hugExplicit = live.boxStyle?.hugContent === true;
       const blockHugStretch = stretchesWide && hugExplicit;
       const pinHugOff = stretchesWide && !hugExplicit && Boolean(live.boxStyle);
+      // v0.12.13 (Part 2b): text/metric children keep their AUTHORED
+      // heightScale. Their box height already comes from measured text
+      // (`estimateLayoutHeightPct`), so a placement/stretch ratio in deep
+      // nested layouts must never rewrite it to a clamp boundary (0.1 / 3.0).
+      // Containers (vector/shape/...) still rescale so the authored box can
+      // absorb the computed layout height.
+      const heightScaleManaged = live.kind !== 'text' && live.kind !== 'metric';
       const nextHeightScale =
-        placed.heightPct > 0 && Math.abs(placed.heightPct - prevH) > 0.25
+        heightScaleManaged && placed.heightPct > 0 && Math.abs(placed.heightPct - prevH) > 0.25
           ? Math.max(0.1, Math.min(3.0, (live.heightScale ?? 1) * (placed.heightPct / prevH)))
           : live.heightScale;
       out.set(child.id, {

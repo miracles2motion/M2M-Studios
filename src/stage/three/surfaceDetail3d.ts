@@ -325,8 +325,17 @@ export function applySurfaceMapToMaterial(
       material.color.set('#FFFFFF');
     }
   } else if (surfaceMap.proceduralPattern) {
-    material.map = createProceduralPatternTexture(surfaceMap.proceduralPattern, Math.min(512, res));
-    material.color.set('#FFFFFF');
+    const patternTex = createProceduralPatternTexture(surfaceMap.proceduralPattern, Math.min(512, res));
+    // v0.12.13 (Bug 2): only neutralise the albedo when the pattern actually
+    // rasterised. A failed texture creation (headless / low-tier canvas loss)
+    // used to force `#FFFFFF`, erasing the authored slot colour — dark albedos
+    // like `#090A0D` rendered as white fins instead of obsidian.
+    if (patternTex) {
+      material.map = patternTex;
+      material.color.set('#FFFFFF');
+    } else {
+      material.color.set(fallbackBaseHex);
+    }
   }
   if (surfaceMap.alphaSvg) {
     const alphaTex = rasterizeSvgToCanvasTexture(surfaceMap.alphaSvg, res, false, '#000000', '#FFFFFF');

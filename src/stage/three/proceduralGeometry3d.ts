@@ -520,16 +520,32 @@ export function buildProceduralGeometry(spec: ProceduralGeometrySpec, options: {
       // browser's font engine, then rides the same extrude path as any other
       // procedural part, so materials, shadows and deform all apply unchanged.
       if (!spec.text3d) throw new Error('Text3D needs text3d settings.');
-      const outline = textToSvgPath(spec.text3d);
-      if (!outline) throw new Error('Text3D could not trace an outline for this string.');
-      return buildExtrudeGeometry(
-        outline,
-        spec.extrudeDepth ?? 0.25,
-        segments,
-        finish,
-        options.capSubdivision === true,
-        { bevelSize: spec.bevelSize, bevelThickness: spec.bevelThickness, bevelSegments: spec.bevelSegments, subdivisions: spec.subdivisions }
-      );
+      // v0.12.13 (Bug 1): pixel-traced contours explode past the extrusion
+      // vertex budget (bevel rings multiply the side walls), which used to
+      // throw and leave an empty Group — 0 pixels in multi-3D exports. Retry
+      // with escalating contour decimation until the geometry fits the budget;
+      // only budget errors are retried, anything else still throws.
+      const spacings = [0, 2, 4, 8, 16, 32];
+      let lastError: unknown = new Error('Text3D could not trace an outline for this string.');
+      for (const spacing of spacings) {
+        const outline = textToSvgPath(spec.text3d, spacing);
+        if (!outline) continue;
+        try {
+          return buildExtrudeGeometry(
+            outline,
+            spec.extrudeDepth ?? 0.25,
+            segments,
+            finish,
+            options.capSubdivision === true,
+            { bevelSize: spec.bevelSize, bevelThickness: spec.bevelThickness, bevelSegments: spec.bevelSegments, subdivisions: spec.subdivisions }
+          );
+        } catch (error) {
+          lastError = error;
+          const message = error instanceof Error ? error.message : String(error);
+          if (!/vertices|vertex budget|the limit is/i.test(message)) throw error;
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error(String(lastError));
     }
     case 'Sheet3D':
       if (!spec.geometryPathData) throw new Error('Sheet3D needs geometryPathData.');

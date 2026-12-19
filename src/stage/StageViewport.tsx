@@ -95,10 +95,14 @@ import {
   clampAdjustmentParams,
   hiddenMatteSourceIdsFor,
   resolveTrackMatteSource,
+  invertPctBoxToContentLocal,
   trackMatteCssMask,
+  transformPctBox,
+  IDENTITY_PCT_TRANSFORM,
   type MatteSourceEntry,
   type MatteSourceOptions,
   type PctBox,
+  type PctBoxTransform,
 } from './matteAdjustment';
 import { cssBackdropFilter, cssBlendMode, cssLayerFilter, resolveLayerShadow } from './layerEffects';
 import { cursorClickProgress, connectorPulsePhase, duplicatorItemAt, duplicatorPoses, resolveIconSlug, cursorChoreographyPoseAt } from './primitives';
@@ -560,32 +564,90 @@ function matteOptions(layer: StageLayer, box: PctBox, doc: MotionDoc, palette: A
   return { fontFamily: layer.fontFamilyOverride ?? stack.fontFamily, fontWeight: layer.fontWeight, color: layer.kind === 'vector' || layer.kind === 'rig_part' ? palette.fgAccent : resolveTextLayerColor(layer, palette), frameWidthPx: box.widthPct / 100 * dims.width, frameHeightPx: box.heightPct / 100 * dims.height, mu: Math.min(dims.width, dims.height) / 100, surfaceColor: palette.cardBg, doc, align: layer.align };
 }
 
+/**
+ * v0.12.13 (Bug 5): optional evaluation context so the CSS mask follows the
+ * SAME animated pose the Stage renders — the matte source's `scale` keyframes,
+ * entrance transform and drift, and the content element's own transform (the
+ * mask lives inside the content's pre-transform local space).
+ */
+export interface MatteMaskEvaluation {
+  /** Beat-local time at which to evaluate the matte source's pose. */
+  timeSec?: number;
+  isPlaying?: boolean;
+  beat?: BeatNode;
+  localProgress?: number;
+  /** The content layer's already-computed final transform (Stage render values). */
+  contentTransform?: PctBoxTransform;
+  /** The content layer's evaluated rotation (degrees); counter-rotated in mask space. */
+  contentRotationDeg?: number;
+}
+
 /** Shared CSS matte for native sources; Canvas still owns media/widget/3D pixels. */
 export function matteMaskStyleFor(
   layer: StageLayer,
   siblings: readonly StageLayer[],
   aspectRatio: AspectRatio,
   doc: MotionDoc,
-  palette: AccessibleStagePalette
+  palette: AccessibleStagePalette,
+  evaluation?: MatteMaskEvaluation
 ): React.CSSProperties | undefined {
   if (!layer.trackMatte) return undefined;
   const source = resolveTrackMatteSource(siblings, layer);
   if (!source) return undefined;
   const typography = { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName };
+  const dims = resolvePixelDimensions(aspectRatio, '1080p');
   const contentBox = matteLayerBox(layer, siblings, aspectRatio, typography);
   const sourceBox = matteLayerBox(source, siblings, aspectRatio, typography);
+  const contentTx = evaluation?.contentTransform ?? IDENTITY_PCT_TRANSFORM;
+  const evaluateTime = evaluation?.timeSec !== undefined && evaluation.beat ? evaluation.timeSec : undefined;
+
+  /** Evaluated pose (scale/translate/rotation/opacity) of a matte participant. */
+  const poseOf = (target: StageLayer): { tx: PctBoxTransform; rotationDeg: number; opacity: number } => {
+    if (evaluateTime === undefined || !evaluation?.beat) {
+      return { tx: IDENTITY_PCT_TRANSFORM, rotationDeg: 0, opacity: target.opacity };
+    }
+    const beat = evaluation.beat;
+    const ev = evaluateMotionLayer(target, evaluateTime, [...siblings], new Set(), aspectRatioValue(aspectRatio), 0, beat);
+    const en = computeLayerEntranceTransform(ev, evaluateTime, evaluation.isPlaying ?? false, beat.durationSec);
+    const driftCurve =
+      evaluation.isPlaying && target.easing && target.easing !== 'auto'
+        ? clamp(evaluateLayerEasingCurve(target.easing, evaluateTime, Math.max(0.2, beat.durationSec), false), 0, 1.25)
+        : (evaluation.localProgress ?? 0);
+    const mt = evaluation.isPlaying ? ev.motionTarget : undefined;
+    const scale = ev.scale * en.scaleMul * (mt ? 1 + mt.dScale * driftCurve : 1);
+    const dxPct = (mt ? mt.dxPct * driftCurve : 0) + (ev.x - target.x) + en.dxPx / Math.max(1, dims.width) * 100;
+    const dyPct = (mt ? mt.dyPct * driftCurve : 0) + (ev.y - target.y) + en.dyPx / Math.max(1, dims.height) * 100;
+    const rotationDeg = ev.rotationDeg + (mt ? mt.dRotDeg * driftCurve : 0) + en.rotAddDeg;
+    return {
+      tx: { scale, dxPct, dyPct },
+      rotationDeg,
+      opacity: en.opacity,
+    };
+  };
+
   const options = matteOptions(source, sourceBox, doc, palette, aspectRatio);
   const hidden = hiddenMatteSourceIdsFor(siblings);
   const entries: MatteSourceEntry[] = [];
+  let sourceLocalBox = sourceBox;
   const visit = (item: StageLayer, seen = new Set<string>()) => {
     if (seen.has(item.id) || item.id !== source.id && hidden.has(item.id)) return;
     seen.add(item.id);
-    const box = item.id === source.id ? sourceBox : matteLayerBox(item, siblings, aspectRatio, typography);
-    entries.push({ layer: item, box, options: item.id === source.id ? options : matteOptions(item, box, doc, palette, aspectRatio) });
+    const baseBox = item.id === source.id ? sourceBox : matteLayerBox(item, siblings, aspectRatio, typography);
+    const pose = poseOf(item);
+    const frameBox = transformPctBox(baseBox, pose.tx);
+    const localBox = invertPctBoxToContentLocal(frameBox, contentBox, contentTx);
+    if (item.id === source.id) sourceLocalBox = localBox;
+    entries.push({
+      layer: item,
+      box: localBox,
+      options: matteOptions(item, frameBox, doc, palette, aspectRatio),
+      rotationDeg: pose.rotationDeg,
+      opacity: pose.opacity,
+    });
     for (const child of containerChildren(item, siblings).sort((a, b) => a.z - b.z)) visit(child, seen);
   };
   visit(source);
-  const mask = trackMatteCssMask(contentBox, sourceBox, source, layer.trackMatte.mode ?? 'alpha', options, entries);
+  const mask = trackMatteCssMask(contentBox, sourceLocalBox, source, layer.trackMatte.mode ?? 'alpha', options, entries, evaluation?.contentRotationDeg ?? 0);
   if (!mask) return undefined;
   return {
     maskImage: mask.maskImage,
@@ -684,7 +746,18 @@ export function PassiveStageLayerView({
   const rotZDeg = motionLayer.rot3dZ ?? 0;
   const matteStyle = isAdjustment
     ? undefined
-    : matteMaskStyleFor(motionLayer, siblings, doc.format.aspectRatio, doc, palette);
+    : matteMaskStyleFor(motionLayer, siblings, doc.format.aspectRatio, doc, palette, {
+        timeSec: localTimeSec,
+        isPlaying,
+        beat,
+        localProgress,
+        contentTransform: {
+          scale: finalScale,
+          dxPct: driftDx + ent.dxPx / Math.max(1, width) * 100,
+          dyPct: driftDy + ent.dyPx / Math.max(1, height) * 100,
+        },
+        contentRotationDeg: finalRot,
+      });
 
   if (isAdjustment) {
     // Grade-only layer: full-stage overlay grading the below-composite, mirroring export.
@@ -3417,7 +3490,18 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                   );
                 }
 
-                const matteStyleMain = matteMaskStyleFor(motionLayer, sortedBeatLayers, doc.format.aspectRatio, effectiveBeatDoc, palette);
+                const matteStyleMain = matteMaskStyleFor(motionLayer, sortedBeatLayers, doc.format.aspectRatio, effectiveBeatDoc, palette, {
+                  timeSec: localSec,
+                  isPlaying: isMotionActive,
+                  beat: currentBeat,
+                  localProgress,
+                  contentTransform: {
+                    scale: finalScale,
+                    dxPct: driftDx + ent.dxPx / Math.max(1, stageSize.w) * 100,
+                    dyPct: driftDy + ent.dyPx / Math.max(1, stageSize.h) * 100,
+                  },
+                  contentRotationDeg: finalRot,
+                });
 
                 return (
                   <div

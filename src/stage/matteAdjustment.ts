@@ -199,6 +199,66 @@ export interface PctBox {
   heightPct: number;
 }
 
+/**
+ * v0.12.13 (Bug 5): evaluated 2D transform of a layer in frame-percent space.
+ * Uniform scale + translation about the box centre — the same components the
+ * Stage applies through `transform: translate3d(...) scale(...)` (rotation is
+ * carried separately as an SVG rotate so the pill geometry stays exact).
+ */
+export interface PctBoxTransform {
+  /** Evaluated uniform scale (1 = authored pose). */
+  scale: number;
+  /** Evaluated translation, percent of frame width. */
+  dxPct: number;
+  /** Evaluated translation, percent of frame height. */
+  dyPct: number;
+}
+
+export const IDENTITY_PCT_TRANSFORM: PctBoxTransform = { scale: 1, dxPct: 0, dyPct: 0 };
+
+/** Scale + translate a frame-space pct box about its centre (the layer's own transform). */
+export function transformPctBox(box: PctBox, tx: PctBoxTransform): PctBox {
+  const scale = Number.isFinite(tx.scale) && tx.scale > 1e-6 ? tx.scale : 1;
+  const cx = box.left + box.widthPct / 2;
+  const cy = box.top + box.heightPct / 2;
+  const dx = Number.isFinite(tx.dxPct) ? tx.dxPct : 0;
+  const dy = Number.isFinite(tx.dyPct) ? tx.dyPct : 0;
+  return {
+    left: cx + dx + (box.left - cx) * scale,
+    top: cy + dy + (box.top - cy) * scale,
+    widthPct: box.widthPct * scale,
+    heightPct: box.heightPct * scale,
+  };
+}
+
+/**
+ * Map a frame-space pct box into the content element's pre-transform local
+ * space — the exact inverse of the content layer's own scale + translation
+ * about its centre. The CSS mask lives inside the transformed element, so a
+ * mask built from frame-space coordinates clips or leaks whenever the content
+ * is not at its rest pose (and the matte source is never at its authored pose
+ * while its `scale` keyframes run).
+ */
+export function invertPctBoxToContentLocal(box: PctBox, contentBox: PctBox, tx: PctBoxTransform): PctBox {
+  const s = Number.isFinite(tx.scale) && tx.scale > 1e-6 ? tx.scale : 1;
+  const dx = Number.isFinite(tx.dxPct) ? tx.dxPct : 0;
+  const dy = Number.isFinite(tx.dyPct) ? tx.dyPct : 0;
+  const cx = contentBox.left + contentBox.widthPct / 2;
+  const cy = contentBox.top + contentBox.heightPct / 2;
+  const invX = (v: number): number => (v - cx - dx) / s + cx;
+  const invY = (v: number): number => (v - cy - dy) / s + cy;
+  const left = invX(box.left);
+  const right = invX(box.left + box.widthPct);
+  const top = invY(box.top);
+  const bottom = invY(box.top + box.heightPct);
+  return {
+    left: Math.min(left, right),
+    top: Math.min(top, bottom),
+    widthPct: Math.abs(right - left),
+    heightPct: Math.abs(bottom - top),
+  };
+}
+
 export interface MatteCssMask {
   maskImage: string;
   maskSize: string;
@@ -226,7 +286,15 @@ export interface MatteSourceOptions {
   doc?: MotionDoc;
   align?: 'left' | 'center' | 'right';
 }
-export interface MatteSourceEntry { layer: StageLayer; box: PctBox; options?: MatteSourceOptions }
+export interface MatteSourceEntry {
+  layer: StageLayer;
+  box: PctBox;
+  options?: MatteSourceOptions;
+  /** v0.12.13 (Bug 5): evaluated rotation of this source about its own box centre (degrees). */
+  rotationDeg?: number;
+  /** v0.12.13 (Bug 5): evaluated opacity (defaults to the authored `layer.opacity`). */
+  opacity?: number;
+}
 
 const nativeShape = (layer: StageLayer): boolean => layer.kind === 'shape' && ['highlightBlock', 'frameBox', 'pillLine', 'circleOrb', 'arrowRight', 'crosshair'].includes(layer.shapeKind ?? '');
 
@@ -274,7 +342,8 @@ export function trackMatteCssMask(
   source: StageLayer,
   mode: TrackMatteMode,
   opts: MatteSourceOptions,
-  entries?: readonly MatteSourceEntry[]
+  entries?: readonly MatteSourceEntry[],
+  contentRotationDeg = 0
 ): MatteCssMask | undefined {
   if (!Number.isFinite(contentBox.widthPct) || contentBox.widthPct <= 0 || !Number.isFinite(contentBox.heightPct) || contentBox.heightPct <= 0) return undefined;
   const sources = entries ?? [{ layer: source, box: sourceBox, options: opts }];
@@ -286,10 +355,28 @@ export function trackMatteCssMask(
     const y = (entry.box.top - contentBox.top) / contentBox.heightPct * 200;
     const w = entry.box.widthPct / contentBox.widthPct * 200;
     const h = entry.box.heightPct / contentBox.heightPct * 200;
-    return `<svg x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" viewBox="${escapeXml(visual.viewBox)}" preserveAspectRatio="none" overflow="visible"><g opacity="${Math.max(0, Math.min(1, layer.opacity))}">${visual.markup}</g></svg>`;
+    // v0.12.13 (Bug 5): rotate the source about its own centre so a spinning /
+    // keyframed matte lands exactly where the Stage draws it.
+    const rot = Number.isFinite(entry.rotationDeg ?? 0) ? (entry.rotationDeg ?? 0) : 0;
+    const rotateAttr = Math.abs(rot) > 0.01
+      ? ` transform="rotate(${rot.toFixed(3)} ${(x + w / 2).toFixed(3)} ${(y + h / 2).toFixed(3)})"`
+      : '';
+    const opacity = Number.isFinite(entry.opacity ?? NaN) ? (entry.opacity as number) : layer.opacity;
+    return `<svg x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${w.toFixed(3)}" height="${h.toFixed(3)}" viewBox="${escapeXml(visual.viewBox)}" preserveAspectRatio="none" overflow="visible"${rotateAttr}><g opacity="${Math.max(0, Math.min(1, opacity))}">${visual.markup}</g></svg>`;
   }).join('');
   if (!visuals) return undefined;
   const matrix = mode === 'alpha' ? ALPHA_MATRIX : mode === 'alphaInverted' ? INVERT_ALPHA_MATRIX : mode === 'luma' ? LUMA_MATRIX : INVERT_LUMA_MATRIX;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" preserveAspectRatio="none" width="200" height="200" overflow="visible"><defs><filter id="m2m-matte" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${matrix}"/></filter></defs><g filter="url(#m2m-matte)"><rect width="200" height="200" fill="transparent"/>${visuals}</g></svg>`;
+  // v0.12.13 (Bug 5): the mask lives in the content's local (pre-transform)
+  // space, so the source geometry is counter-rotated by the content's own
+  // evaluated rotation about the content-box centre before rasterising.
+  const contentRot = Number.isFinite(contentRotationDeg) ? contentRotationDeg : 0;
+  // The 200×200 mask space IS the content box, so its centre is (100, 100).
+  const contentCx = 100;
+  const contentCy = 100;
+  const groupOpen = Math.abs(contentRot) > 0.01
+    ? `<g transform="rotate(${(-contentRot).toFixed(3)} ${contentCx.toFixed(3)} ${contentCy.toFixed(3)})">`
+    : '';
+  const groupClose = groupOpen ? '</g>' : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" preserveAspectRatio="none" width="200" height="200" overflow="visible"><defs><filter id="m2m-matte" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${matrix}"/></filter></defs><g filter="url(#m2m-matte)"><rect width="200" height="200" fill="transparent"/>${groupOpen}${visuals}${groupClose}</g></svg>`;
   return { maskImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`, maskSize: '100% 100%', maskPosition: '0% 0%' };
 }
