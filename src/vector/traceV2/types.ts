@@ -104,6 +104,12 @@ export interface TraceLayerPayload {
   pathData: string;
   /** Anchor index → corner | smooth, matching listVectorNodes numbering. */
   nodeTypes: Record<string, 'corner' | 'smooth'>;
+  /**
+   * Cubic segments emitted for this layer. Compact serialization omits
+   * repeated `C` letters, so the curve count is carried explicitly instead
+   * of being re-derived from the path string.
+   */
+  curveCount?: number;
   /** Ascending painter order within the trace group (0 = bottom). */
   z: number;
   pixelCount: number;
@@ -152,6 +158,11 @@ export interface VectorTraceResult {
   background?: TraceBackgroundField;
   score: TraceQaScore;
   stats: TraceStats;
+  /**
+   * Concise, user-facing trace diagnostics (e.g. the auto-simplify note
+   * from the schema-budget loop). Never an error — the trace succeeded.
+   */
+  diagnostics?: string[];
 }
 
 export type TraceProgressFn = (stage: TraceStage) => void;

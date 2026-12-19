@@ -524,6 +524,8 @@ function describeSchemaIssues(error: unknown, prefix = ''): string | null {
     if (issue.code === 'invalid_type' && issue.received === 'null') return `${path ? `${path}: ` : ''}null is not allowed; expected ${issue.expected ?? 'a valid value'}. Omit this property to keep its current value.`;
     if (issue.code === 'too_small' && issue.type === 'number' && typeof issue.minimum === 'number') return `${path ? `${path}: ` : ''}must be ${issue.inclusive === false ? 'greater than' : 'at least'} ${issue.minimum}.`;
     if (issue.code === 'too_big' && issue.type === 'number' && typeof issue.maximum === 'number') return `${path ? `${path}: ` : ''}must be ${issue.inclusive === false ? 'less than' : 'at most'} ${issue.maximum}.`;
+    if (issue.code === 'too_big' && issue.type === 'string' && typeof issue.maximum === 'number') return `${path ? `${path}: ` : ''}must be at most ${issue.maximum} characters.`;
+    if (issue.code === 'too_small' && issue.type === 'string' && typeof issue.minimum === 'number') return `${path ? `${path}: ` : ''}must be at least ${issue.minimum} characters.`;
     return `${path ? `${path}: ` : ''}${issue.message ?? 'invalid value'}`;
   }).join('; ');
 }
@@ -1339,6 +1341,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       notes?.push(
         `traceImageToVectors traced ${source.name} → ${traceLayers.length} vector layer(s) (${result.mode}, ${Math.round(result.score.composite * 100)}% honest match${hideSource ? '; source hidden' : ''}).`
       );
+      for (const line of result.diagnostics ?? []) notes?.push(line);
     } else throw new Error(`Unknown studio operation: ${operation}`);
   }
   doc = parseOrDescribe('Edited document is invalid', () => motionDocSchema.parse(doc));

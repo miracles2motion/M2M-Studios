@@ -23,9 +23,23 @@ export function flattenPathData(pathData: string): Polygon[] {
   let cursor = { x: 0, y: 0 };
   let start = { x: 0, y: 0 };
   let index = 0;
+  // Compact serialization omits repeated command letters (SVG implicit
+  // repetition): a bare number continues the previous command — `M` pairs
+  // continue as `L`, per the SVG 1.1 grammar.
+  let lastCommand: string | null = null;
   const num = (): number => Number(tokens[index++]);
   while (index < tokens.length) {
-    const command = tokens[index++];
+    const token = tokens[index];
+    let command: string;
+    if (/^[MLCZ]$/i.test(token)) {
+      command = token;
+      index++;
+    } else if (lastCommand) {
+      command = lastCommand;
+    } else {
+      index++; // stray number with no prior command — skip
+      continue;
+    }
     if (command === 'M' || command === 'm') {
       const x = num();
       const y = num();
@@ -33,11 +47,13 @@ export function flattenPathData(pathData: string): Polygon[] {
       start = { x, y };
       current = { points: [{ x, y }] };
       polygons.push(current);
+      lastCommand = command === 'M' ? 'L' : 'l';
     } else if (command === 'L' || command === 'l') {
       const x = num();
       const y = num();
       cursor = { x, y };
       current?.points.push({ x, y });
+      lastCommand = command;
     } else if (command === 'C' || command === 'c') {
       const x1 = num();
       const y1 = num();
@@ -55,8 +71,10 @@ export function flattenPathData(pathData: string): Polygon[] {
         current?.points.push({ x: bx, y: by });
       }
       cursor = { x, y };
+      lastCommand = command;
     } else if (command === 'Z' || command === 'z') {
       cursor = { ...start };
+      lastCommand = null;
     }
   }
   return polygons.filter((polygon) => polygon.points.length >= 3);

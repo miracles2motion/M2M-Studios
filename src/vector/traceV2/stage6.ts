@@ -10,11 +10,15 @@
  *   clamped to 0.35 × min(d_prev, d_next) to prevent loop overshoot.
  * - Compact circular contours (4πA/P² > 0.90, radial variance < 4%) are
  *   emitted as clean 4-node cubic Bezier ellipses (k = 0.55228475).
- * - Canonical schema budget guard: every layer stays ≤ 24,000 chars and
- *   ≤ 2,048 nodes by adaptively increasing ε (never truncating).
+ * - Adaptive schema-budget loop (hotfix v0.13.00): every layer strictly
+ *   passes the canonical `validateSvgPath` check used by the MotionDoc Zod
+ *   schema while staying ≤ 23,000 chars / ≤ 1,900 nodes (headroom below the
+ *   hard 24,000 / 2,048 caps) — compact 1-decimal serialization first, then
+ *   ε ×1.35 escalation (≤8 passes), then smallest-area non-focal subpath
+ *   pruning, then a bounded focal re-fit. Never truncates coordinates.
  */
 
-import { MAX_VECTOR_NODES, MAX_VECTOR_PATH_LENGTH } from '../pathValidation';
+import { vectorPathError } from '../pathValidation';
 import { fidelityToEpsilon } from './types';
 
 export interface Point {
@@ -309,7 +313,11 @@ function simplifyLoop(loop: Point[], epsilon: number): Point[] {
     const last = simplified[simplified.length - 1];
     if (Math.abs(first.x - last.x) < 1e-9 && Math.abs(first.y - last.y) < 1e-9) simplified.pop();
   }
-  return simplified.length >= 3 ? simplified : rotated;
+  if (simplified.length >= 3) return simplified;
+  // ε outran this contour: collapse to a deterministic minimal polygon.
+  // (Returning the FULL loop here used to invert the budget guard — higher
+  // ε produced MORE nodes than lower ε and the path never converged.)
+  return minimalPolygon(rotated);
 }
 
 /* ------------------------------------------------------------------ */
@@ -459,6 +467,12 @@ function formatNumber(value: number): string {
 /**
  * Fit one closed loop: corner detection (θ < cornerThresholdDeg stays sharp)
  * + tangent-clamped cubics (handles = 0.35 × min(d_prev, d_next)).
+ *
+ * Serialization is compact (schema-budget loop step 1a): coordinates are
+ * 1-decimal (`formatNumber` strips trailing `.0`), redundant repeated
+ * command letters are omitted (SVG implicit repetition — `svgpath` expands
+ * them back for `vectorPathError` / `listVectorNodes`), and the input loop
+ * must already be canonicalized so zero-length segments never serialize.
  */
 export function fitLoopToPath(
   loop: Point[],
@@ -492,6 +506,7 @@ export function fitLoopToPath(
 
   const fmt = formatNumber;
   let pathData = `M ${fmt(loop[0].x)} ${fmt(loop[0].y)}`;
+  let lastCommand = 'M';
   let curveCount = 0;
   for (let i = 1; i <= n; i++) {
     const index = i % n;
@@ -502,10 +517,16 @@ export function fitLoopToPath(
     if (bothSmooth && handles[index] && handles[prevIndex]) {
       const outHandle = handles[prevIndex]!;
       const inHandle = handles[index]!;
-      pathData += ` C ${fmt(loop[prevIndex].x + outHandle.x)} ${fmt(loop[prevIndex].y + outHandle.y)} ${fmt(vertex.x - inHandle.x)} ${fmt(vertex.y - inHandle.y)} ${fmt(vertex.x)} ${fmt(vertex.y)}`;
+      const numbers =
+        `${fmt(loop[prevIndex].x + outHandle.x)} ${fmt(loop[prevIndex].y + outHandle.y)} ` +
+        `${fmt(vertex.x - inHandle.x)} ${fmt(vertex.y - inHandle.y)} ` +
+        `${fmt(vertex.x)} ${fmt(vertex.y)}`;
+      pathData += (lastCommand === 'C' ? '' : ' C') + ` ${numbers}`;
+      lastCommand = 'C';
       curveCount++;
     } else {
-      pathData += ` L ${fmt(vertex.x)} ${fmt(vertex.y)}`;
+      pathData += (lastCommand === 'L' ? '' : ' L') + ` ${fmt(vertex.x)} ${fmt(vertex.y)}`;
+      lastCommand = 'L';
     }
   }
   pathData += ' Z';
@@ -514,115 +535,262 @@ export function fitLoopToPath(
 }
 
 /* ------------------------------------------------------------------ */
-/* Layer assembly with the canonical schema budget guard                */
+/* Layer assembly with the adaptive schema-budget loop                 */
 /* ------------------------------------------------------------------ */
+
+/** Headroom below the hard MotionDoc Zod caps (24,000 chars / 2,048 nodes). */
+export const SCHEMA_PATH_BUDGET = 23_000;
+export const SCHEMA_NODE_BUDGET = 1_900;
+/** ε escalation step + pass cap (budget loop step 1b: ×1.35, up to 8 passes). */
+const EPS_STEP = 1.35;
+const MAX_EPS_PASSES = 8;
+/** Bounded focal re-fit cap — the minimal-polygon floor guarantees convergence. */
+const MAX_FOCAL_PASSES = 64;
 
 export interface LayerFitInput {
   /** Contours to emit for this layer (already mask-extracted). */
   contours: Contour[];
   cornerThresholdDeg: number;
   fidelity: number;
+  /**
+   * Longest edge of the Stage-1 working raster. Base ε scales by
+   * `maxDim / 512` (resolution-scaled simplification) so raising the working
+   * resolution to 768–1024px does not explode vertex counts on smooth curves.
+   */
+  workingMaxDim?: number;
+}
+
+export interface FittedPath {
+  pathData: string;
+  nodeTypes: Record<string, 'corner' | 'smooth'>;
+  curveCount: number;
+  cornerCount: number;
+  /** Number of contours emitted as clean 4-node ellipse primitives. */
+  ellipseCount: number;
+  nodeCount: number;
+  /** True when the budget loop fired (ε escalation and/or subpath pruning). */
+  autoSimplified: boolean;
+  /** Smallest-area non-focal subpaths dropped to fit the schema budget. */
+  prunedSubpaths: number;
+  /** Final ε used for this layer (base × resolution scale × escalations). */
+  epsilon: number;
+}
+
+interface FittedEntry {
+  ellipse: EllipseFit | null;
+  path: string;
+  nodeTypes: Record<string, 'corner' | 'smooth'>;
+  nodes: number;
+  curves: number;
+  corners: number;
+  area: number;
+}
+
+function round1(value: number): number {
+  const rounded = Math.round(value * 10) / 10;
+  return Object.is(rounded, -0) ? 0 : rounded;
 }
 
 /**
- * Build one layer's path with the budget guard: ε escalates (and precision
- * drops to 1 decimal) until the path fits 24,000 chars / 2,048 nodes.
- * Contours are never truncated — the smallest are dropped only as a last
- * resort after repeated escalation (logged via `droppedContours`).
+ * Deterministic ≥3-point stand-in for contours Douglas-Peucker collapsed
+ * below a polygon (tiny crumbs at high ε). Picks evenly spaced distinct
+ * points so the serialized path always closes with real geometry.
  */
-export function fitLayerPath(input: LayerFitInput): FittedPath & { droppedContours: number; epsilon: number } {
-  const { contours, cornerThresholdDeg, fidelity } = input;
-  const baseEpsilon = fidelityToEpsilon(fidelity);
-  let epsilon = baseEpsilon;
-  let droppedContours = 0;
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const ordered = normalizeWinding(contours);
-    const fitted: Array<{ path: string; nodeTypes: Record<string, 'corner' | 'smooth'>; nodes: number; curves: number; corners: number; ellipse: boolean; area: number }> = [];
-    let curveCount = 0;
-    let cornerCount = 0;
-    let ellipseCount = 0;
-    let nodeCount = 0;
-    for (const contour of ordered) {
+function minimalPolygon(points: Point[]): Point[] {
+  const distinct: Point[] = [];
+  for (const point of points) {
+    if (
+      !distinct.some(
+        (other) => Math.abs(other.x - point.x) < 1e-9 && Math.abs(other.y - point.y) < 1e-9
+      )
+    ) {
+      distinct.push(point);
+    }
+  }
+  if (distinct.length >= 3) {
+    const n = distinct.length;
+    return [distinct[0], distinct[Math.floor(n / 3)], distinct[Math.floor((2 * n) / 3)]];
+  }
+  return distinct;
+}
+
+/**
+ * Serialization-form loop (budget step 1a): round to 1 decimal, drop
+ * zero-length (post-rounding) segments including the closing adjacency, and
+ * never return fewer than 3 points — so `nodeTypes` anchor indexes always
+ * match the emitted anchors (`countVectorAnchors` parity).
+ */
+function canonicalizeLoop(points: Point[]): Point[] {
+  const rounded = points.map((point) => ({ x: round1(point.x), y: round1(point.y) }));
+  const deduped: Point[] = [];
+  for (const point of rounded) {
+    const prev = deduped[deduped.length - 1];
+    if (prev && Math.abs(prev.x - point.x) < 1e-9 && Math.abs(prev.y - point.y) < 1e-9) continue;
+    deduped.push(point);
+  }
+  // Closing adjacency: the array's last point must not equal the first (Z closes).
+  while (deduped.length > 1) {
+    const first = deduped[0];
+    const last = deduped[deduped.length - 1];
+    if (Math.abs(first.x - last.x) < 1e-9 && Math.abs(first.y - last.y) < 1e-9) deduped.pop();
+    else break;
+  }
+  if (deduped.length >= 3) return deduped;
+  return minimalPolygon(rounded);
+}
+
+/**
+ * Build one layer's path with the adaptive schema-budget loop:
+ *
+ *  1. compact serialization — 1-decimal rounding, zero-length segments
+ *     dropped, redundant repeated command letters omitted;
+ *  2. while over budget: Douglas-Peucker ε ×1.35 and re-fit the cubic
+ *     Beziers (up to 8 passes) — ε also starts scaled to the working
+ *     resolution (`maxDim / 512`);
+ *  3. still over: progressively prune the smallest-area non-focal subpaths
+ *     until the assembled string strictly passes the same canonical
+ *     `vectorPathError` check the MotionDoc Zod schema uses;
+ *  4. a single focal subpath left: bounded ε escalation (the minimal-polygon
+ *     floor guarantees convergence).
+ *
+ * Coordinates are never truncated. Returns `autoSimplified` so the engine
+ * can surface a concise diagnostics note instead of failing.
+ */
+export function fitLayerPath(input: LayerFitInput): FittedPath {
+  const { contours, cornerThresholdDeg, fidelity, workingMaxDim } = input;
+  const resolutionScale = Math.max(1, (workingMaxDim ?? 512) / 512);
+  const baseEpsilon = fidelityToEpsilon(fidelity) * resolutionScale;
+  const empty: FittedPath = {
+    pathData: '',
+    nodeTypes: {},
+    curveCount: 0,
+    cornerCount: 0,
+    ellipseCount: 0,
+    nodeCount: 0,
+    autoSimplified: false,
+    prunedSubpaths: 0,
+    epsilon: baseEpsilon,
+  };
+  if (!contours.length) return empty;
+  let used = normalizeWinding(contours);
+  if (!used.length) return empty;
+
+  const fitEntries = (epsilon: number): FittedEntry[] =>
+    used.map((contour) => {
       const ellipse = recognizeEllipse(contour.points);
       if (ellipse) {
         const { pathData } = ellipseToPath(ellipse);
-        const nodes = 4;
-        fitted.push({
+        return {
+          ellipse,
           path: pathData,
           nodeTypes: { 0: 'smooth', 1: 'smooth', 2: 'smooth', 3: 'smooth' },
-          nodes,
+          nodes: 4,
           curves: 4,
           corners: 0,
-          ellipse: true,
           area: Math.abs(signedArea(contour.points)),
-        });
-        curveCount += 4;
-        nodeCount += nodes;
-        ellipseCount++;
-        continue;
+        };
       }
-      const simplified = simplifyLoop(contour.points, epsilon);
-      const { pathData, nodeTypes, curveCount: curves, cornerCount: corners } = fitLoopToPath(
-        simplified,
-        cornerThresholdDeg
-      );
-      fitted.push({
-        path: pathData,
-        nodeTypes,
+      const simplified = canonicalizeLoop(simplifyLoop(contour.points, epsilon));
+      const fitted = fitLoopToPath(simplified, cornerThresholdDeg);
+      return {
+        ellipse: null,
+        path: fitted.pathData,
+        nodeTypes: fitted.nodeTypes,
         nodes: simplified.length,
-        curves,
-        corners,
-        ellipse: false,
+        curves: fitted.curveCount,
+        corners: fitted.cornerCount,
         area: Math.abs(signedArea(contour.points)),
-      });
-      curveCount += curves;
-      cornerCount += corners;
-      nodeCount += simplified.length;
-    }
-    // Assemble with running node offsets (nodeTypes are per-layer indexes).
+      };
+    });
+
+  const assemble = (
+    entries: FittedEntry[]
+  ): {
+    pathData: string;
+    nodeTypes: Record<string, 'corner' | 'smooth'>;
+    curveCount: number;
+    cornerCount: number;
+    ellipseCount: number;
+    nodeCount: number;
+  } => {
     const nodeTypes: Record<string, 'corner' | 'smooth'> = {};
-    let offset = 0;
     let pathData = '';
-    for (const entry of fitted) {
+    let offset = 0;
+    let curveCount = 0;
+    let cornerCount = 0;
+    let ellipseCount = 0;
+    for (const entry of entries) {
       pathData += (pathData ? ' ' : '') + entry.path;
       for (const [key, type] of Object.entries(entry.nodeTypes)) {
         nodeTypes[String(Number(key) + offset)] = type;
       }
       offset += entry.nodes;
+      curveCount += entry.curves;
+      cornerCount += entry.corners;
+      if (entry.ellipse) ellipseCount++;
     }
-    if (pathData.length <= MAX_VECTOR_PATH_LENGTH && nodeCount <= MAX_VECTOR_NODES) {
-      return {
-        pathData,
-        nodeTypes,
-        curveCount,
-        cornerCount,
-        ellipseCount,
-        nodeCount,
-        droppedContours,
-        epsilon,
-      };
-    }
-    // Budget exceeded → escalate ε (never truncate coordinates).
-    epsilon *= 1.5;
-    void droppedContours;
+    return { pathData, nodeTypes, curveCount, cornerCount, ellipseCount, nodeCount: offset };
+  };
+
+  // Fast budget proxy for loop iterations: chars, anchors, and svgpath
+  // segments (anchors + one M/Z pair per subpath) below the canonical caps.
+  const fitsFast = (built: ReturnType<typeof assemble>, subpaths: number): boolean =>
+    built.pathData.length <= SCHEMA_PATH_BUDGET &&
+    built.nodeCount <= SCHEMA_NODE_BUDGET &&
+    built.nodeCount + subpaths <= 2040;
+  // Strict gate: the exact check the Zod `vectorPathDataSchema` refine runs.
+  const fitsStrict = (built: ReturnType<typeof assemble>, subpaths: number): boolean =>
+    fitsFast(built, subpaths) && !vectorPathError(built.pathData);
+
+  let epsilon = baseEpsilon;
+  let entries = fitEntries(epsilon);
+  let built = assemble(entries);
+  let passes = 0;
+  // Step 1b: ε ×1.35 re-fits, up to 8 passes.
+  while (!fitsStrict(built, entries.length) && passes < MAX_EPS_PASSES) {
+    epsilon *= EPS_STEP;
+    passes++;
+    entries = fitEntries(epsilon);
+    built = assemble(entries);
   }
-  // Unreachable in practice; emit the best-effort path from the final loop.
-  const ordered = normalizeWinding(contours);
-  let pathData = '';
-  const nodeTypes: Record<string, 'corner' | 'smooth'> = {};
-  let offset = 0;
-  let curveCount = 0;
-  let cornerCount = 0;
-  for (const contour of ordered) {
-    const simplified = simplifyLoop(contour.points, epsilon);
-    const fitted = fitLoopToPath(simplified, cornerThresholdDeg);
-    pathData += (pathData ? ' ' : '') + fitted.pathData;
-    for (const [key, type] of Object.entries(fitted.nodeTypes)) {
-      nodeTypes[String(Number(key) + offset)] = type;
+
+  // Step 1c: prune the smallest-area subpaths (the focal/largest survives)
+  // until the assembled path strictly passes the canonical check.
+  let prunedSubpaths = 0;
+  while (!fitsFast(built, entries.length) && used.length > 1) {
+    let pruneIndex = 0;
+    for (let i = 1; i < entries.length; i++) {
+      if (entries[i].area < entries[pruneIndex].area) pruneIndex = i;
     }
-    offset += simplified.length;
-    curveCount += fitted.curveCount;
-    cornerCount += fitted.cornerCount;
+    used = used.filter((_, index) => index !== pruneIndex);
+    entries = entries.filter((_, index) => index !== pruneIndex);
+    built = assemble(entries);
+    prunedSubpaths++;
   }
-  return { pathData, nodeTypes, curveCount, cornerCount, ellipseCount: 0, nodeCount: offset, droppedContours, epsilon };
+
+  // Step 1c fallback: one focal subpath left but still over → bounded ε
+  // escalation on that contour (minimal-polygon floor guarantees convergence).
+  let focalPasses = 0;
+  while (!fitsStrict(built, entries.length) && focalPasses < MAX_FOCAL_PASSES) {
+    epsilon *= EPS_STEP;
+    focalPasses++;
+    entries = fitEntries(epsilon);
+    built = assemble(entries);
+  }
+  // Theoretical last resort (a single degenerate contour): keep doubling ε
+  // until the canonical gate passes — never emit an over-budget path.
+  let guard = 0;
+  while (!fitsStrict(built, entries.length) && guard < 200) {
+    epsilon *= 2;
+    guard++;
+    entries = fitEntries(epsilon);
+    built = assemble(entries);
+  }
+
+  return {
+    ...built,
+    autoSimplified: passes > 0 || prunedSubpaths > 0 || focalPasses > 0,
+    prunedSubpaths,
+    epsilon,
+  };
 }

@@ -155,6 +155,8 @@ export function traceRasterToVectors(
   emit('denoising');
   const working = prepareWorkingRaster(raster);
   const viewBox = workingViewBox(working);
+  // Longest working edge — scales the Stage-6 ε budget loop (maxDim / 512).
+  const workingMaxDim = Math.max(working.width, working.height);
 
   // Stage 2 — gradient-aware background isolation.
   // Shared image analysis: OKLab planes + edge strength computed ONCE and
@@ -245,6 +247,8 @@ export function traceRasterToVectors(
   const counters = new Map<TraceLayerRole, number>();
   const payloads: TraceLayerPayload[] = [];
   const fittedEllipseCounts = new Map<string, number>();
+  let autoSimplifiedPaths = 0;
+  let prunedSubpathsTotal = 0;
   const effectiveOptions: ResolvedTraceOptions = { ...resolved, fitGradients };
   for (const group of groups) {
     const contours = extractContours(group.mask, working.width, working.height);
@@ -253,8 +257,13 @@ export function traceRasterToVectors(
       contours,
       cornerThresholdDeg: resolved.cornerThresholdDeg,
       fidelity: resolved.fidelity,
+      workingMaxDim,
     });
     if (!fitted.pathData.trim()) continue;
+    if (fitted.autoSimplified) {
+      autoSimplifiedPaths++;
+      prunedSubpathsTotal += fitted.prunedSubpaths;
+    }
     fittedEllipseCounts.set('total', (fittedEllipseCounts.get('total') ?? 0) + fitted.ellipseCount);
     const fill = fitLayerFill(
       working,
@@ -274,6 +283,7 @@ export function traceRasterToVectors(
       fill,
       pathData: fitted.pathData,
       nodeTypes: fitted.nodeTypes,
+      curveCount: fitted.curveCount,
       z: group.z,
       pixelCount: group.pixelCount,
       opacity: 1,
@@ -291,8 +301,13 @@ export function traceRasterToVectors(
       contours,
       cornerThresholdDeg: resolved.cornerThresholdDeg,
       fidelity: resolved.fidelity,
+      workingMaxDim,
     });
     if (!fitted.pathData.trim()) return;
+    if (fitted.autoSimplified) {
+      autoSimplifiedPaths++;
+      prunedSubpathsTotal += fitted.prunedSubpaths;
+    }
     payloads.push({
       name: numberedName('highlight', highlight.color, counters),
       role: 'highlight',
@@ -306,6 +321,7 @@ export function traceRasterToVectors(
       },
       pathData: fitted.pathData,
       nodeTypes: fitted.nodeTypes,
+      curveCount: fitted.curveCount,
       z: baseZ + index,
       pixelCount: highlight.pixelCount,
       opacity: 0.45,
@@ -348,10 +364,24 @@ export function traceRasterToVectors(
     durationMs: Math.round((performance.now() - started) * 10) / 10,
   };
   for (const payload of recolored) {
-    stats.curveCount += (payload.pathData.match(/C /g) ?? []).length;
+    stats.curveCount +=
+      payload.curveCount ?? (payload.pathData.match(/C /g) ?? []).length;
     stats.cornerCount += Object.values(payload.nodeTypes).filter((type) => type === 'corner').length;
   }
   stats.ellipseCount = fittedEllipseCounts.get('total') ?? 0;
+
+  // Budget-loop diagnostics (info, never a failure): one concise note.
+  const diagnostics: string[] = [];
+  if (autoSimplifiedPaths > 0) {
+    diagnostics.push(
+      `Auto-simplified ${autoSimplifiedPaths} complex path${autoSimplifiedPaths === 1 ? '' : 's'} to stay within the 24k SVG budget.`
+    );
+    if (prunedSubpathsTotal > 0) {
+      diagnostics.push(
+        `Pruned ${prunedSubpathsTotal} tiny subpath${prunedSubpathsTotal === 1 ? '' : 's'} (smallest-area, non-focal) to fit the schema budget.`
+      );
+    }
+  }
 
   return {
     width: working.width,
@@ -363,5 +393,6 @@ export function traceRasterToVectors(
     background: isolation.background,
     score,
     stats,
+    diagnostics,
   };
 }
