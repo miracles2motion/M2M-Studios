@@ -599,6 +599,28 @@ export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d'
   return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || assembly === 'Group3D' || assembly === 'ShaderStage3D' || isProceduralGeometryAssembly(assembly);
 }
 
+/**
+ * v0.12.13 (Bug 1): webfont readiness flag for Text3D layers. A Frame-0 build
+ * that had to fall back to a generic face carries `pending`; once the authored
+ * face loads the signature changes and the Stage rebuilds with real glyphs —
+ * a failed/deferred font load can no longer pin an empty or fallback group
+ * for the whole beat (the Stage cache key is this signature).
+ */
+function text3dFontReadyFlag(layer: StageLayer): string {
+  if (layer.assembly3d !== 'Text3D') return 'na';
+  const family = layer.text3dFontFamily ?? '';
+  if (!family) return 'na';
+  const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+  if (!fonts || typeof fonts.check !== 'function') return 'na';
+  try {
+    const weight = layer.fontAxisWeight ?? layer.fontWeight ?? 700;
+    const size = Math.max(16, layer.text3dFontSize ?? 120);
+    return fonts.check(`${weight} ${size}px ${family}`) ? 'ready' : 'pending';
+  } catch {
+    return 'na';
+  }
+}
+
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): string {
   return JSON.stringify([frame ?? null,
     layer.assembly3d, layer.primitiveShape, layer.knotP, layer.knotQ, layer.envPreset, layer.envIntensity, layer.envBounceColor, layer.envBounceIntensity, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.assembly3d === 'Group3D' ? null : layer.opacity, layer.castShadow3d, silhouetteState,
@@ -607,6 +629,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.swarmTargetShape, layer.swarmSource, layer.pointSamplingMode, layer.pointOpacity, layer.pointFresnelBoost, layer.edgeEmphasis, layer.earthSilhouetteDots, layer.colorGradient, layer.depthFade, layer.backfaceOpacity, layer.vectorSeed,
     layer.geometryPathData, layer.extrudeDepth, layer.bevelSize, layer.bevelThickness, layer.bevelSegments, layer.subdivisions,
     layer.text3dString, layer.text, layer.text3dFontFamily, layer.text3dFontSize, layer.fontAxisWeight, layer.fontWeight, layer.letterSpacingEm, layer.fontStyleOverride,
+    text3dFontReadyFlag(layer),
     layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.tubeTaper, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
     layer.asset, layer.params, layer.scene, layer.thingInstance, layer.partTemplates3d, layer.parts3d, layer.deform3d,
@@ -1119,7 +1142,14 @@ function buildGroup3dAssembly(
 
   assemblyGroup.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(assemblyGroup);
-  if (!box.isEmpty()) {
+  // v0.12.13 (Bug 2): a non-finite union (NaN vertex slipped past a part) must
+  // never reach the normalisation below — `isEmpty()` is false for NaN bounds,
+  // which used to scale the whole assembly by NaN (invisible speck). Treat it
+  // like an empty build so the caller's geometryError path reports it instead.
+  const unionFinite =
+    Number.isFinite(box.min.x) && Number.isFinite(box.min.y) && Number.isFinite(box.min.z) &&
+    Number.isFinite(box.max.x) && Number.isFinite(box.max.y) && Number.isFinite(box.max.z);
+  if (!box.isEmpty() && unionFinite) {
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const longest = Math.max(size.x, size.y, size.z);

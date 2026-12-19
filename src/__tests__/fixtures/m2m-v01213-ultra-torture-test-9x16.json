@@ -1,0 +1,3949 @@
+{
+  "title": "M2M v0.12.11 \u2014 ULTRA TORTURE BENCHMARK",
+  "templateId": "blank",
+  "dimensionProfile": "2d+3d",
+  "threeDMode": "auto",
+  "renderMode": "hybridCinema",
+  "foregroundSplitZ": 15,
+  "motionSignature": {
+    "entrance": "editorialMaskSlide",
+    "easing": "expoOut",
+    "transitionOut": "softScaleThrough",
+    "staggerSec": 0.08
+  },
+  "motionBlur": {
+    "enabled": true,
+    "shutterAngleDeg": 180,
+    "samples": 8
+  },
+  "format": {
+    "aspectRatio": "9:16",
+    "resolutionTier": "1080p",
+    "fps": 60,
+    "posterizeFps": 0,
+    "seamlessLoop": false
+  },
+  "background": {
+    "family": "solid",
+    "preset": "solidColor",
+    "stageMood": "obsidianInk",
+    "lightingRig": "macroKeyLight",
+    "textZoneClearMask": true,
+    "counterLightTone": "brand",
+    "floorReflection": false,
+    "floorMode": "shadowCatcher",
+    "customBgColor": "#090A0D",
+    "envPreset": "highContrastChrome",
+    "envIntensity": 1.65,
+    "envBounceColor": "#FF4D24",
+    "envBounceIntensity": 1.15,
+    "splatBackground": {
+      "count": 3200,
+      "seed": 42,
+      "spread": 6.5,
+      "opacity": 0.42
+    },
+    "postFx": {
+      "vignette": 0.14,
+      "grain": 0.07,
+      "bloom": 0.22,
+      "ssao": 0.4,
+      "filmLook": "kodak2383Warm",
+      "halation": 0.18,
+      "chromaticAberration": 0.12,
+      "temperature": 0.04,
+      "tint": 0.0,
+      "contrast": 1.05,
+      "overlayFx": "subtleScanlines"
+    }
+  },
+  "typography": {
+    "archetype": "precisionGrotesk",
+    "entranceMode": "editorialMaskSlide",
+    "displayFont": "Bricolage Grotesque",
+    "bodyFont": "Inter"
+  },
+  "audio": {
+    "sfxEnabled": true,
+    "soundPack": "cleanGlass",
+    "sfxVolume": 0.55,
+    "transitionSfxEnabled": true,
+    "autoLayerSfxEnabled": false,
+    "elementSfxEnabled": true,
+    "bpm": 128,
+    "musicEnabled": true,
+    "musicBed": "warmPulse",
+    "musicVolume": 0.3,
+    "musicFadeInSec": 0.35,
+    "musicFadeOutSec": 1.0,
+    "musicFadeCurve": "sCurve",
+    "beatTransitionStyle": "subtleDip",
+    "voiceoverEnabled": false,
+    "voiceAutoSyncEnabled": false,
+    "metronomeEnabled": false
+  },
+  "brandKit": {
+    "id": "custom",
+    "name": "M2M Ultra Torture Suite",
+    "accent": "#FF4D24",
+    "secondary": "#38BDF8",
+    "inkDark": "#090A0D",
+    "inkLight": "#F4F1EA",
+    "paperWarm": "#F4F1EA",
+    "stageDark": "#090A0D",
+    "warningAmber": "#F59E0B",
+    "variableModes": {
+      "activeMode": "dark",
+      "light": {
+        "surface": "#F4F1EA",
+        "card": "#EAE5D9",
+        "ink": "#090A0D",
+        "mutedInk": "#525866",
+        "border": "#D6D1C4",
+        "accent": "#C93312",
+        "secondary": "#64748B",
+        "inkDark": "#090A0D",
+        "inkLight": "#F4F1EA"
+      },
+      "dark": {
+        "surface": "#090A0D",
+        "card": "#13161E",
+        "ink": "#F4F1EA",
+        "mutedInk": "#94A3B8",
+        "border": "#262C3B",
+        "accent": "#FF4D24",
+        "secondary": "#38BDF8",
+        "inkDark": "#090A0D",
+        "inkLight": "#F4F1EA"
+      }
+    }
+  },
+  "watermark": {
+    "enabled": true,
+    "tier": "free",
+    "position": "bottomRight",
+    "opacity": 0.68
+  },
+  "componentDefinitions": [
+    {
+      "id": "comp-status-dot",
+      "name": "Status Pip",
+      "updatedAt": 1766080000000,
+      "layers": [
+        {
+          "id": "pip-ring",
+          "kind": "vector",
+          "name": "Pip dot",
+          "layerRole": "component",
+          "vectorPrimitive": "circle",
+          "vectorViewBox": "0 0 24 24",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FF4D24"
+          },
+          "vectorStroke": {
+            "kind": "none",
+            "color": "#FF4D24"
+          },
+          "x": 0,
+          "y": 0,
+          "z": 4,
+          "widthPct": 3.0,
+          "heightScale": 1,
+          "loopMotion": "pulseBreath",
+          "loopSpeed": 1.4,
+          "entrance": "none"
+        }
+      ]
+    },
+    {
+      "id": "comp-telemetry-chip",
+      "name": "Telemetry Chip",
+      "updatedAt": 1766080000000,
+      "slots": [
+        {
+          "id": "label",
+          "layerId": "chip-text",
+          "field": "text"
+        }
+      ],
+      "instances": [
+        {
+          "id": "pip",
+          "componentId": "comp-status-dot",
+          "x": -12,
+          "y": 0,
+          "scale": 1
+        }
+      ],
+      "layers": [
+        {
+          "id": "chip-bg",
+          "kind": "vector",
+          "name": "Chip frame",
+          "layerRole": "component",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorViewBox": "0 0 180 48",
+          "vectorCornerRadius": 24,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#13161E"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#262C3B"
+          },
+          "vectorStrokeWidth": 2,
+          "x": 0,
+          "y": 0,
+          "z": 2,
+          "widthPct": 34,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.45
+        },
+        {
+          "id": "chip-text",
+          "kind": "text",
+          "name": "Chip readout",
+          "layerRole": "component",
+          "text": "COMP INST \u00b7 NESTED",
+          "textRole": "monoLabel",
+          "x": 2,
+          "y": 0,
+          "z": 5,
+          "widthPct": 28,
+          "align": "center",
+          "fontSizeMu": 1.45,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.5
+        }
+      ]
+    }
+  ],
+  "rigDefinitions": [
+    {
+      "id": "ultra-arm-rig",
+      "name": "Articulated Sensor Arm",
+      "kind": "object",
+      "body": "#1E293B",
+      "belly": "#38BDF8",
+      "accent": "#FF4D24",
+      "ink": "#F4F1EA",
+      "defaultWidthPct": 34,
+      "joints": [
+        {
+          "id": "base",
+          "restX": 0,
+          "restY": 32,
+          "restRotDeg": 0,
+          "minDeg": -45,
+          "maxDeg": 45
+        },
+        {
+          "id": "shoulder",
+          "parentId": "base",
+          "restX": 0,
+          "restY": -28,
+          "restRotDeg": -28,
+          "minDeg": -120,
+          "maxDeg": 120
+        },
+        {
+          "id": "elbow",
+          "parentId": "shoulder",
+          "restX": 0,
+          "restY": -26,
+          "restRotDeg": 52,
+          "minDeg": -135,
+          "maxDeg": 135
+        },
+        {
+          "id": "tip",
+          "parentId": "elbow",
+          "restX": 0,
+          "restY": -20,
+          "restRotDeg": 0,
+          "minDeg": -90,
+          "maxDeg": 90
+        }
+      ],
+      "parts": [
+        {
+          "id": "p-base",
+          "jointId": "base",
+          "shape2d": "roundedRectangle",
+          "primitive3d": "cylinder",
+          "colorSlot": "body",
+          "offsetX": 0,
+          "offsetY": 4,
+          "sizePct": 44,
+          "heightScale": 0.45
+        },
+        {
+          "id": "p-upper",
+          "jointId": "shoulder",
+          "shape2d": "capsule",
+          "primitive3d": "capsule",
+          "colorSlot": "body",
+          "offsetX": 0,
+          "offsetY": -14,
+          "sizePct": 18,
+          "heightScale": 1.8
+        },
+        {
+          "id": "p-fore",
+          "jointId": "elbow",
+          "shape2d": "capsule",
+          "primitive3d": "capsule",
+          "colorSlot": "belly",
+          "offsetX": 0,
+          "offsetY": -11,
+          "sizePct": 14,
+          "heightScale": 1.6
+        },
+        {
+          "id": "p-pin",
+          "jointId": "elbow",
+          "shape2d": "circle",
+          "primitive3d": "sphere",
+          "colorSlot": "ink",
+          "offsetX": 0,
+          "offsetY": 0,
+          "sizePct": 4,
+          "heightScale": 1.0
+        },
+        {
+          "id": "p-emitter",
+          "jointId": "tip",
+          "shape2d": "circle",
+          "primitive3d": "sphere",
+          "colorSlot": "accent",
+          "offsetX": 0,
+          "offsetY": 0,
+          "sizePct": 11,
+          "heightScale": 1.0
+        }
+      ],
+      "poses": [
+        {
+          "id": "reach",
+          "name": "Reach",
+          "jointAngles": {
+            "base": 0,
+            "shoulder": -32,
+            "elbow": 64,
+            "tip": -18
+          }
+        },
+        {
+          "id": "rest",
+          "name": "Rest",
+          "jointAngles": {
+            "base": 0,
+            "shoulder": -10,
+            "elbow": 20,
+            "tip": 0
+          }
+        }
+      ],
+      "clips": [
+        {
+          "id": "sweep",
+          "name": "Sweep",
+          "durationSec": 2.4,
+          "loop": true,
+          "tracks": [
+            {
+              "jointId": "shoulder",
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": -35,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": 22,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 2.4,
+                  "deg": -35,
+                  "easing": "easeInOut"
+                }
+              ]
+            },
+            {
+              "jointId": "elbow",
+              "keys": [
+                {
+                  "timeSec": 0.0,
+                  "deg": 65,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 1.2,
+                  "deg": -28,
+                  "easing": "easeInOut"
+                },
+                {
+                  "timeSec": 2.4,
+                  "deg": 65,
+                  "easing": "easeInOut"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "thingDefinitions": [
+    {
+      "id": "orbital-prism-blade",
+      "name": "Orbital Prism Blade",
+      "defaultSlots": {
+        "blade": "#090A0D",
+        "core": "#F4F1EA"
+      },
+      "parts": [
+        {
+          "id": "prism-core",
+          "kind": "Primitive3D",
+          "primitiveShape": "torusKnot",
+          "knotP": 2,
+          "knotQ": 3,
+          "tubeRadius": 0.1,
+          "scale": [
+            0.42,
+            0.42,
+            0.42
+          ],
+          "material3d": "brushedMetal",
+          "colorSlot": "core",
+          "pbr": {
+            "roughness": 0.08,
+            "metalness": 1.0,
+            "clearcoat": 0.9,
+            "envMapIntensity": 1.8
+          },
+          "oscillate": {
+            "ampRotY": 55,
+            "speed": 1.6,
+            "waveShape": "sine"
+          }
+        },
+        {
+          "id": "prism-fin",
+          "kind": "Sheet3D",
+          "geometryPathData": "M 0 0 C 26 -18 78 6 88 46 C 68 74 22 62 0 34 Z",
+          "subdivisions": 3,
+          "position": [
+            0.18,
+            0.0,
+            0.0
+          ],
+          "pivot": [
+            0.02,
+            0,
+            0
+          ],
+          "colorSlot": "blade",
+          "surfaceMap": {
+            "resolution": 512,
+            "proceduralPattern": {
+              "kind": "scales",
+              "primaryColor": "#13161E",
+              "secondaryColor": "#F4F1EA",
+              "scale": 10,
+              "seed": 31,
+              "lineWidth": 2.5
+            }
+          },
+          "pbr": {
+            "roughness": 0.22,
+            "metalness": 0.35,
+            "sheen": 0.8,
+            "iridescence": 0.65,
+            "iridescenceIOR": 1.5
+          },
+          "oscillate": {
+            "ampRotZ": 32,
+            "speed": 2.2,
+            "waveShape": "asymmetricStroke",
+            "powerRatio": 0.36
+          },
+          "symmetry": {
+            "kind": "radial",
+            "count": 4,
+            "radius": 0.24
+          }
+        }
+      ]
+    }
+  ],
+  "globalLayers": [
+    {
+      "id": "gl-below-frame",
+      "kind": "vector",
+      "name": "Below-beat subtle studio frame",
+      "layerRole": "decoration",
+      "placement": "belowBeat",
+      "beatRange": [
+        1,
+        10
+      ],
+      "vectorPrimitive": "roundedRectangle",
+      "vectorViewBox": "0 0 100 180",
+      "vectorCornerRadius": 6,
+      "vectorFill": {
+        "kind": "none",
+        "color": "#64748B"
+      },
+      "vectorStroke": {
+        "kind": "solid",
+        "color": "#64748B",
+        "opacity": 0.16
+      },
+      "vectorStrokeWidth": 0.6,
+      "x": 50,
+      "y": 50,
+      "z": -180,
+      "widthPct": 94,
+      "heightScale": 1,
+      "entrance": "none"
+    },
+    {
+      "id": "gl-top-bar",
+      "kind": "vector",
+      "name": "Global auto-layout header bar",
+      "layerRole": "content",
+      "placement": "aboveBeat",
+      "vectorPrimitive": "rectangle",
+      "vectorViewBox": "0 0 300 24",
+      "vectorFill": {
+        "kind": "none",
+        "color": "#090A0D"
+      },
+      "vectorStroke": {
+        "kind": "none",
+        "color": "#090A0D"
+      },
+      "x": 50,
+      "y": 4.8,
+      "z": 160,
+      "widthPct": 88,
+      "heightScale": 1,
+      "autoLayout": {
+        "mode": "row",
+        "gapPct": 2,
+        "paddingPct": 0,
+        "justify": "between",
+        "align": "center",
+        "sizing": "fixed"
+      },
+      "motionBlur": {
+        "enabled": false,
+        "shutterAngleDeg": 0,
+        "samples": 4
+      },
+      "entrance": "none"
+    },
+    {
+      "id": "gl-folio",
+      "kind": "text",
+      "name": "Global running folio",
+      "layerRole": "content",
+      "placement": "aboveBeat",
+      "layoutParentId": "gl-top-bar",
+      "layoutWeight": 1.3,
+      "autoContrastOnBeatGround": true,
+      "text": "ULTRA TORTURE \u00b7 v0.12.11",
+      "textRole": "monoLabel",
+      "x": 28,
+      "y": 4.8,
+      "z": 162,
+      "widthPct": 48,
+      "align": "left",
+      "fontSizeMu": 1.4,
+      "fontWeight": 700,
+      "letterSpacingEm": 0.08,
+      "colorTone": "custom",
+      "customColor": "#7A8294",
+      "motionBlur": {
+        "enabled": false,
+        "shutterAngleDeg": 0,
+        "samples": 4
+      },
+      "entrance": "none"
+    },
+    {
+      "id": "gl-counter",
+      "kind": "text",
+      "name": "Global dynamic FPS counter",
+      "layerRole": "content",
+      "placement": "aboveBeat",
+      "layoutParentId": "gl-top-bar",
+      "layoutWeight": 1,
+      "autoContrastOnBeatGround": true,
+      "text": "B{{beat.index}}/{{beat.total}} \u00b7 {{format.fps}} FPS",
+      "textRole": "monoLabel",
+      "x": 74,
+      "y": 4.8,
+      "z": 162,
+      "widthPct": 38,
+      "align": "right",
+      "fontSizeMu": 1.4,
+      "fontWeight": 700,
+      "letterSpacingEm": 0.08,
+      "colorTone": "custom",
+      "customColor": "#7A8294",
+      "motionBlur": {
+        "enabled": false,
+        "shutterAngleDeg": 0,
+        "samples": 4
+      },
+      "entrance": "none"
+    },
+    {
+      "id": "gl-act2-pill",
+      "kind": "text",
+      "name": "Act II beatRange scoped badge",
+      "layerRole": "content",
+      "placement": "aboveBeat",
+      "beatRange": [
+        6,
+        10
+      ],
+      "autoContrastOnBeatGround": true,
+      "text": "ACT II \u00b7 GPU & 3D",
+      "textRole": "monoLabel",
+      "x": 24,
+      "y": 94.8,
+      "z": 162,
+      "widthPct": 34,
+      "align": "left",
+      "fontSizeMu": 1.45,
+      "fontWeight": 700,
+      "letterSpacingEm": 0.09,
+      "colorTone": "custom",
+      "customColor": "#7A8294",
+      "motionBlur": {
+        "enabled": false,
+        "shutterAngleDeg": 0,
+        "samples": 4
+      },
+      "entrance": "none"
+    }
+  ],
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "displayName": "01 \u2014 camera2dPath + 4-Level AutoLayout + MotionBlur + ComponentInstances",
+      "durationSec": 4.4,
+      "layout": "stack",
+      "isHero": true,
+      "transitionOut": "magicMoveMorph",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "solid",
+        "preset": "solidColor",
+        "stageMood": "obsidianInk",
+        "customBgColor": "#090A0D"
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "static",
+        "moveAmount": 0,
+        "camera2dPath": [
+          {
+            "atPct": 0.0,
+            "zoom": 1.0,
+            "panXPct": 0,
+            "panYPct": 0,
+            "rotYDeg": 0,
+            "easing": "expoInOut"
+          },
+          {
+            "atPct": 0.42,
+            "zoom": 1.48,
+            "panXPct": -10,
+            "panYPct": 10,
+            "rotYDeg": -8,
+            "easing": "expoInOut"
+          },
+          {
+            "atPct": 0.72,
+            "zoom": 1.22,
+            "panXPct": 8,
+            "panYPct": -4,
+            "rotYDeg": 6,
+            "easing": "expoInOut"
+          },
+          {
+            "atPct": 1.0,
+            "zoom": 1.0,
+            "panXPct": 0,
+            "panYPct": 0,
+            "rotYDeg": 0,
+            "easing": "expoOut"
+          }
+        ]
+      },
+      "componentInstances": [
+        {
+          "id": "inst-a",
+          "componentId": "comp-telemetry-chip",
+          "x": 28,
+          "y": 87,
+          "scale": 1.0
+        },
+        {
+          "id": "inst-b",
+          "componentId": "comp-telemetry-chip",
+          "x": 72,
+          "y": 87,
+          "scale": 1.0
+        }
+      ],
+      "layers": [
+        {
+          "id": "b1-bleed-grid",
+          "kind": "vector",
+          "name": "Wide bleed camera world frame",
+          "layerRole": "background",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorViewBox": "0 0 100 100",
+          "vectorCornerRadius": 8,
+          "vectorFill": {
+            "kind": "none",
+            "color": "#262C3B"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#262C3B",
+            "opacity": 0.45
+          },
+          "vectorStrokeWidth": 0.8,
+          "x": 50,
+          "y": 50,
+          "z": -40,
+          "widthPct": 150,
+          "heightScale": 1.4,
+          "entrance": "none"
+        },
+        {
+          "id": "b1-rule",
+          "kind": "vector",
+          "name": "Morphing spine rule",
+          "layerRole": "decoration",
+          "morphId": "ultra-rule",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 200 10",
+          "vectorPathData": "M 5 0 L 195 0 Q 200 0 200 5 Q 200 10 195 10 L 5 10 Q 0 10 0 5 Q 0 0 5 0 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FF4D24"
+          },
+          "vectorStroke": {
+            "kind": "none",
+            "color": "#FF4D24"
+          },
+          "x": 14,
+          "y": 10.5,
+          "z": 10,
+          "widthPct": 12,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.04
+        },
+        {
+          "id": "b1-kicker",
+          "kind": "text",
+          "name": "Beat 1 kicker",
+          "layerRole": "content",
+          "text": "01 \u00b7 CAMERA2DPATH + 4-LVL LAYOUT + BLUR",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 14.2,
+          "z": 20,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "letterSpacingEm": 0.09,
+          "colorTone": "custom",
+          "customColor": "#FF4D24",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.08
+        },
+        {
+          "id": "b1-headline",
+          "kind": "text",
+          "name": "Beat 1 headline",
+          "layerRole": "content",
+          "text": "CAMERA PATH. / 4-LEVEL PLANE.",
+          "textRole": "hero",
+          "lineHeight": 0.94,
+          "x": 50,
+          "y": 22.5,
+          "z": 20,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 5.8,
+          "fontWeight": 800,
+          "letterSpacingEm": -0.02,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.14
+        },
+        {
+          "id": "b1-blur-shuttle",
+          "kind": "vector",
+          "name": "High-speed motionBlur shuttle",
+          "layerRole": "decoration",
+          "vectorPrimitive": "capsule",
+          "vectorViewBox": "0 0 120 24",
+          "vectorFill": {
+            "kind": "linearGradient",
+            "colorSpace": "oklab",
+            "angleDeg": 0,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#38BDF8",
+                "opacity": 1
+              },
+              {
+                "offset": 1,
+                "color": "#FF4D24",
+                "opacity": 1
+              }
+            ]
+          },
+          "vectorStroke": {
+            "kind": "none",
+            "color": "#FF4D24"
+          },
+          "motionBlur": {
+            "enabled": true,
+            "shutterAngleDeg": 300,
+            "samples": 12
+          },
+          "x": 16,
+          "y": 31.5,
+          "z": 18,
+          "widthPct": 16,
+          "heightScale": 0.7,
+          "entrance": "none",
+          "inSec": 0.0,
+          "motionKeyframes": [
+            {
+              "id": "b1-mb0",
+              "timeSec": 0.2,
+              "channel": "x",
+              "value": 16,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b1-mb1",
+              "timeSec": 1.6,
+              "channel": "x",
+              "value": 84,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b1-mb2",
+              "timeSec": 3.0,
+              "channel": "x",
+              "value": 16,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b1-mb3",
+              "timeSec": 4.2,
+              "channel": "x",
+              "value": 84,
+              "easing": "expoInOut"
+            }
+          ]
+        },
+        {
+          "id": "b1-l1",
+          "kind": "vector",
+          "name": "L1 tilted 2.5D shell",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorViewBox": "0 0 320 350",
+          "vectorCornerRadius": 22,
+          "vectorFill": {
+            "kind": "linearGradient",
+            "colorSpace": "oklab",
+            "angleDeg": 145,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#1A202D",
+                "opacity": 1
+              },
+              {
+                "offset": 1,
+                "color": "#0D1017",
+                "opacity": 1
+              }
+            ]
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#262C3B"
+          },
+          "vectorStrokeWidth": 2.5,
+          "x": 50,
+          "y": 58,
+          "z": 10,
+          "widthPct": 84,
+          "heightScale": 1,
+          "rot3dX": 10,
+          "rot3dY": -24,
+          "rot3dZ": -2,
+          "perspectivePx": 920,
+          "clipContent": true,
+          "cornerRadiusPx": 22,
+          "shadow": "elevated",
+          "autoLayout": {
+            "mode": "column",
+            "gapPct": 3.5,
+            "padding": {
+              "top": 5,
+              "right": 5,
+              "bottom": 5,
+              "left": 5,
+              "unit": "pct"
+            },
+            "justify": "between",
+            "align": "stretch",
+            "sizing": "fixed"
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.22,
+          "motionKeyframes": [
+            {
+              "id": "b1-ry0",
+              "timeSec": 0.3,
+              "channel": "rot3dY",
+              "value": -24,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b1-ry1",
+              "timeSec": 4.1,
+              "channel": "rot3dY",
+              "value": 24,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b1-rx0",
+              "timeSec": 0.3,
+              "channel": "rot3dX",
+              "value": 10,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b1-rx1",
+              "timeSec": 4.1,
+              "channel": "rot3dX",
+              "value": -8,
+              "easing": "expoInOut"
+            }
+          ]
+        },
+        {
+          "id": "b1-l2-row",
+          "kind": "vector",
+          "name": "L2 weighted row",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "layoutParentId": "b1-l1",
+          "layoutWeight": 2.5,
+          "alignSelf": "stretch",
+          "vectorPrimitive": "rectangle",
+          "vectorViewBox": "0 0 300 180",
+          "vectorFill": {
+            "kind": "none",
+            "color": "#090A0D"
+          },
+          "vectorStroke": {
+            "kind": "none",
+            "color": "#090A0D"
+          },
+          "x": 50,
+          "y": 54,
+          "z": 12,
+          "widthPct": 74,
+          "heightScale": 1,
+          "autoLayout": {
+            "mode": "row",
+            "gapPct": 3,
+            "paddingPct": 0,
+            "justify": "between",
+            "align": "stretch",
+            "sizing": "fixed"
+          },
+          "entrance": "none"
+        },
+        {
+          "id": "b1-l3-left",
+          "kind": "vector",
+          "name": "L3 left 1x rail",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "layoutParentId": "b1-l2-row",
+          "layoutWeight": 1,
+          "alignSelf": "stretch",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorViewBox": "0 0 90 170",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#13161E"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#262C3B"
+          },
+          "vectorStrokeWidth": 2,
+          "x": 20,
+          "y": 54,
+          "z": 13,
+          "widthPct": 16,
+          "heightScale": 1,
+          "autoLayout": {
+            "mode": "column",
+            "gapPct": 3,
+            "paddingPct": 6,
+            "justify": "center",
+            "align": "center",
+            "sizing": "fixed"
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.34
+        },
+        {
+          "id": "b1-l3-left-t",
+          "kind": "text",
+          "name": "L3 left text",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "layoutParentId": "b1-l3-left",
+          "text": "1x",
+          "textRole": "title",
+          "x": 20,
+          "y": 54,
+          "z": 15,
+          "widthPct": 12,
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#94A3B8",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.42
+        },
+        {
+          "id": "b1-l3-mid",
+          "kind": "vector",
+          "name": "L3 center 2x column",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "layoutParentId": "b1-l2-row",
+          "layoutWeight": 2,
+          "alignSelf": "stretch",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorViewBox": "0 0 160 170",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#1E1617"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#FF4D24"
+          },
+          "vectorStrokeWidth": 2.2,
+          "x": 50,
+          "y": 54,
+          "z": 13,
+          "widthPct": 36,
+          "heightScale": 1,
+          "autoLayout": {
+            "mode": "column",
+            "gapPct": 4,
+            "paddingXPct": 7,
+            "paddingYPct": 8,
+            "justify": "between",
+            "align": "stretch",
+            "sizing": "fixed"
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.38
+        },
+        {
+          "id": "b1-l4-stack",
+          "kind": "vector",
+          "name": "L4 nested stack badge",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "layoutParentId": "b1-l3-mid",
+          "layoutWeight": 1,
+          "alignSelf": "stretch",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorViewBox": "0 0 130 56",
+          "vectorCornerRadius": 10,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#090A0D"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#38BDF8"
+          },
+          "vectorStrokeWidth": 1.8,
+          "x": 50,
+          "y": 48,
+          "z": 15,
+          "widthPct": 30,
+          "heightScale": 1,
+          "autoLayout": {
+            "mode": "stack",
+            "gapPct": 0,
+            "paddingPct": 6,
+            "justify": "center",
+            "align": "center",
+            "sizing": "fixed"
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.48
+        },
+        {
+          "id": "b1-l4-txt",
+          "kind": "text",
+          "name": "L4 inner stack text",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "layoutParentId": "b1-l4-stack",
+          "text": "LVL 4 STACK",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 48,
+          "z": 18,
+          "widthPct": 26,
+          "align": "center",
+          "fontSizeMu": 1.45,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#38BDF8",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.54
+        },
+        {
+          "id": "b1-l3-metric",
+          "kind": "metric",
+          "name": "L3 center metric",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "layoutParentId": "b1-l3-mid",
+          "layoutWeight": 1.3,
+          "alignSelf": "center",
+          "metricValue": "60",
+          "metricLabel": "FPS LOCK",
+          "countUp": true,
+          "x": 50,
+          "y": 60,
+          "z": 16,
+          "widthPct": 28,
+          "align": "center",
+          "fontSizeMu": 3.8,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "entrance": "popSpring",
+          "easing": "expoOut",
+          "inSec": 0.58
+        },
+        {
+          "id": "b1-l3-right",
+          "kind": "vector",
+          "name": "L3 right 1x rail",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "layoutParentId": "b1-l2-row",
+          "layoutWeight": 1,
+          "alignSelf": "stretch",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorViewBox": "0 0 90 170",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#13161E"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#262C3B"
+          },
+          "vectorStrokeWidth": 2,
+          "x": 80,
+          "y": 54,
+          "z": 13,
+          "widthPct": 16,
+          "heightScale": 1,
+          "autoLayout": {
+            "mode": "column",
+            "gapPct": 3,
+            "paddingPct": 6,
+            "justify": "center",
+            "align": "center",
+            "sizing": "fixed"
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.44
+        },
+        {
+          "id": "b1-l3-right-t",
+          "kind": "text",
+          "name": "L3 right text",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "layoutParentId": "b1-l3-right",
+          "text": "1x",
+          "textRole": "title",
+          "x": 80,
+          "y": 54,
+          "z": 15,
+          "widthPct": 12,
+          "align": "center",
+          "fontSizeMu": 2.8,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#94A3B8",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.5
+        },
+        {
+          "id": "b1-l2-foot",
+          "kind": "text",
+          "name": "L2 stretched footer",
+          "layerRole": "component",
+          "groupId": "g-b1-l4",
+          "layoutParentId": "b1-l1",
+          "alignSelf": "stretch",
+          "margin": {
+            "top": 1.5,
+            "unit": "pct"
+          },
+          "text": "HYBRIDCINEMA \u00b7 CAMERA2DPATH 1.48x",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 73,
+          "z": 16,
+          "widthPct": 72,
+          "align": "center",
+          "fontSizeMu": 1.45,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "boxStyle": {
+            "fill": "#090A0D",
+            "borderColor": "#262C3B",
+            "borderWidthPx": 1.5,
+            "radiusPx": 10,
+            "paddingXMu": 1.5,
+            "paddingYMu": 0.9
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.62
+        }
+      ]
+    },
+    {
+      "id": "beat-2",
+      "role": "premise",
+      "displayName": "02 \u2014 Chained 8-Modifier Vector Torture + pushIn",
+      "durationSec": 4.4,
+      "layout": "stack",
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "solid",
+        "preset": "solidColor",
+        "stageMood": "warmPaper",
+        "customBgColor": "#F4F1EA"
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "pushIn",
+        "moveAmount": 0.45,
+        "moveEasing": "expoOut"
+      },
+      "layers": [
+        {
+          "id": "b2-rule",
+          "kind": "vector",
+          "name": "Morphed rule",
+          "layerRole": "decoration",
+          "morphId": "ultra-rule",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 200 10",
+          "vectorPathData": "M 5 0 L 195 0 Q 200 0 200 5 Q 200 10 195 10 L 5 10 Q 0 10 0 5 Q 0 0 5 0 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#C93312"
+          },
+          "vectorStroke": {
+            "kind": "none",
+            "color": "#C93312"
+          },
+          "x": 14,
+          "y": 10.5,
+          "z": 10,
+          "widthPct": 12,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.04
+        },
+        {
+          "id": "b2-kicker",
+          "kind": "text",
+          "name": "Beat 2 kicker",
+          "layerRole": "content",
+          "text": "02 \u00b7 8-MODIFIER STACKS + PUSHIN 0.45",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 14.2,
+          "z": 20,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "letterSpacingEm": 0.09,
+          "colorTone": "custom",
+          "customColor": "#C93312",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.08
+        },
+        {
+          "id": "b2-headline",
+          "kind": "text",
+          "name": "Beat 2 headline",
+          "layerRole": "content",
+          "text": "CHAINED / VECTOR MATH.",
+          "textRole": "hero",
+          "lineHeight": 0.94,
+          "x": 50,
+          "y": 22.5,
+          "z": 20,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 6.0,
+          "fontWeight": 800,
+          "letterSpacingEm": -0.02,
+          "colorTone": "custom",
+          "customColor": "#090A0D",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.14
+        },
+        {
+          "id": "b2-stack-a",
+          "kind": "vector",
+          "name": "4-Modifier boolean+round+offset+boil",
+          "layerRole": "content",
+          "vectorPrimitive": "circle",
+          "vectorViewBox": "0 0 100 100",
+          "vectorFill": {
+            "kind": "radialGradient",
+            "colorSpace": "oklab",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#C93312",
+                "opacity": 1
+              },
+              {
+                "offset": 1,
+                "color": "#090A0D",
+                "opacity": 1
+              }
+            ]
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#090A0D"
+          },
+          "vectorStrokeWidth": 2.2,
+          "vectorMaskMode": "inverted",
+          "vectorClipPathData": "M 50 34 A 16 16 0 1 0 50 66 A 16 16 0 1 0 50 34 Z",
+          "vectorModifiers": [
+            {
+              "id": "ma1",
+              "kind": "liveBoolean",
+              "operation": "exclude",
+              "operandPathData": "M 50 12 L 88 50 L 50 88 L 12 50 Z",
+              "operandX": 50,
+              "operandY": 50,
+              "operandScale": 0.9
+            },
+            {
+              "id": "ma2",
+              "kind": "roundCorners",
+              "radius": 5
+            },
+            {
+              "id": "ma3",
+              "kind": "offsetPath",
+              "distance": 2
+            },
+            {
+              "id": "ma4",
+              "kind": "sketchBoil",
+              "boilFps": 12,
+              "amount": 1.6,
+              "seed": 29
+            }
+          ],
+          "x": 28,
+          "y": 42,
+          "z": 12,
+          "widthPct": 34,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.22,
+          "motionKeyframes": [
+            {
+              "id": "b2-sa0",
+              "timeSec": 0.3,
+              "channel": "rotationDeg",
+              "value": 0,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b2-sa1",
+              "timeSec": 4.1,
+              "channel": "rotationDeg",
+              "value": 120,
+              "easing": "expoInOut"
+            }
+          ]
+        },
+        {
+          "id": "b2-stack-b",
+          "kind": "vector",
+          "name": "32-step OKLab liveBlend + flag warp",
+          "layerRole": "content",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 180 120",
+          "vectorPathData": "M 10 95 C 55 15, 125 15, 170 95",
+          "vectorFill": {
+            "kind": "none",
+            "color": "#090A0D"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#090A0D",
+            "opacity": 0.85
+          },
+          "vectorStrokeWidth": 2.2,
+          "audioReactive": {
+            "amount": 0.35,
+            "band": "bass",
+            "targetChannel": "vectorStrokeWidth"
+          },
+          "vectorModifiers": [
+            {
+              "id": "mb1",
+              "kind": "liveBlend",
+              "targetPathData": "M 10 25 C 55 105, 125 105, 170 25",
+              "targetFill": {
+                "kind": "solid",
+                "color": "#C93312"
+              },
+              "steps": 32
+            },
+            {
+              "id": "mb2",
+              "kind": "envelopeWarp",
+              "warpMode": "flag",
+              "warpAmplitude": 0.36,
+              "warpPeriods": 3
+            }
+          ],
+          "x": 72,
+          "y": 42,
+          "z": 12,
+          "widthPct": 38,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.28
+        },
+        {
+          "id": "b2-stack-c",
+          "kind": "vector",
+          "name": "Mirror + 48 diamond copyToPoints",
+          "layerRole": "content",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 160 120",
+          "vectorPathData": "M 14 96 C 42 18, 118 18, 146 96",
+          "vectorFill": {
+            "kind": "none",
+            "color": "#090A0D"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#090A0D"
+          },
+          "vectorStrokeWidth": 3,
+          "vectorDashArray": "10 7",
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 0.3,
+          "vectorTrimAnimated": true,
+          "vectorModifiers": [
+            {
+              "id": "mc1",
+              "kind": "copyToPoints",
+              "stamp": "diamond",
+              "copyMode": "curve",
+              "count": 48,
+              "spacing": 1,
+              "jitter": 0.2
+            },
+            {
+              "id": "mc2",
+              "kind": "mirror",
+              "axis": "radial"
+            }
+          ],
+          "x": 28,
+          "y": 68,
+          "z": 12,
+          "widthPct": 36,
+          "heightScale": 1,
+          "entrance": "none",
+          "inSec": 0.32,
+          "motionKeyframes": [
+            {
+              "id": "b2-ts0",
+              "timeSec": 0.35,
+              "channel": "vectorTrimStart",
+              "value": 0.0,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b2-te0",
+              "timeSec": 0.35,
+              "channel": "vectorTrimEnd",
+              "value": 0.32,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b2-ts1",
+              "timeSec": 3.8,
+              "channel": "vectorTrimStart",
+              "value": 0.68,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b2-te1",
+              "timeSec": 3.8,
+              "channel": "vectorTrimEnd",
+              "value": 1.0,
+              "easing": "expoInOut"
+            }
+          ]
+        },
+        {
+          "id": "b2-stack-d",
+          "kind": "vector",
+          "name": "72-tick radialTicks stress",
+          "layerRole": "content",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 200 200",
+          "vectorMacro": "radialTicks",
+          "vectorMacroParams": {
+            "count": 72,
+            "majorEvery": 6,
+            "innerR": 130,
+            "outerR": 70,
+            "viewBoxSize": 200
+          },
+          "vectorFill": {
+            "kind": "none",
+            "color": "#090A0D"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#090A0D"
+          },
+          "vectorStrokeWidth": 2.4,
+          "vectorNonScalingStroke": true,
+          "x": 72,
+          "y": 68,
+          "z": 12,
+          "widthPct": 32,
+          "heightScale": 1,
+          "scale": 1.35,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.38,
+          "motionKeyframes": [
+            {
+              "id": "b2-d0",
+              "timeSec": 0.4,
+              "channel": "rotationDeg",
+              "value": 0,
+              "easing": "linear"
+            },
+            {
+              "id": "b2-d1",
+              "timeSec": 4.2,
+              "channel": "rotationDeg",
+              "value": 60,
+              "easing": "linear"
+            }
+          ]
+        },
+        {
+          "id": "b2-cap-row",
+          "kind": "text",
+          "name": "Beat 2 legend pill",
+          "layerRole": "content",
+          "text": "ALL 8 MODIFIERS \u00b7 INVERTED MASK \u00b7 72 TICKS",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 85,
+          "z": 20,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 1.45,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "boxStyle": {
+            "fill": "#090A0D",
+            "radiusPx": 999,
+            "paddingXMu": 2.0,
+            "paddingYMu": 0.9,
+            "hugContent": true
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.5
+        }
+      ]
+    },
+    {
+      "id": "beat-3",
+      "role": "mechanism",
+      "displayName": "03 \u2014 trackMatte + revealEffect + Glassmorphism + Variable Type",
+      "durationSec": 4.6,
+      "layout": "stack",
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "shader",
+        "preset": "flutedGlassRefraction",
+        "stageMood": "obsidianInk"
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "pullOut",
+        "moveAmount": 0.25,
+        "moveEasing": "expoOut"
+      },
+      "layers": [
+        {
+          "id": "b3-matte-src",
+          "kind": "vector",
+          "name": "Alpha trackMatte wipe source",
+          "layerRole": "decoration",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorViewBox": "0 0 100 100",
+          "vectorCornerRadius": 12,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FFFFFF"
+          },
+          "vectorStroke": {
+            "kind": "none",
+            "color": "#FFFFFF"
+          },
+          "x": 50,
+          "y": 23,
+          "z": 18,
+          "widthPct": 88,
+          "heightScale": 0.28,
+          "scale": 0.3,
+          "entrance": "none",
+          "inSec": 0.0,
+          "motionKeyframes": [
+            {
+              "id": "b3-m0",
+              "timeSec": 0.1,
+              "channel": "scale",
+              "value": 0.35,
+              "easing": "expoOut"
+            },
+            {
+              "id": "b3-m1",
+              "timeSec": 1.35,
+              "channel": "scale",
+              "value": 1.15,
+              "easing": "expoOut"
+            }
+          ]
+        },
+        {
+          "id": "b3-kicker",
+          "kind": "text",
+          "name": "Beat 3 kicker",
+          "layerRole": "content",
+          "text": "03 \u00b7 TRACKMATTE + REVEALEFFECT + GLASS",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 13.5,
+          "z": 24,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "letterSpacingEm": 0.09,
+          "colorTone": "custom",
+          "customColor": "#FF4D24",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.06
+        },
+        {
+          "id": "b3-matted-hero",
+          "kind": "text",
+          "name": "Alpha trackMatted rich-text headline",
+          "layerRole": "content",
+          "text": "==ALPHA== ~MATTE~ / [[VARIABLE]] *AXES*",
+          "textRole": "hero",
+          "lineHeight": 1.06,
+          "x": 50,
+          "y": 23,
+          "z": 22,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 5.0,
+          "fontWeight": 400,
+          "fontAxisWeight": 400,
+          "fontAxisWidth": 80,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "trackMatte": {
+            "sourceLayerId": "b3-matte-src",
+            "mode": "alpha"
+          },
+          "hideMatteSource": true,
+          "entrance": "wordStagger",
+          "textRangeAnimator": {
+            "preset": "trackingPull",
+            "unit": "word",
+            "origin": "leading",
+            "shape": "smooth"
+          },
+          "easing": "expoOut",
+          "inSec": 0.12,
+          "states": [
+            {
+              "atSec": 1.7,
+              "durationSec": 0.6,
+              "easing": "expoOut",
+              "fontAxisWeight": 900,
+              "fontAxisWidth": 120
+            }
+          ]
+        },
+        {
+          "id": "b3-glow-orb",
+          "kind": "shape",
+          "name": "Screen blend glow orb",
+          "layerRole": "decoration",
+          "shapeKind": "circleOrb",
+          "fillMode": "solid",
+          "customColor": "#FF4D24",
+          "blendMode": "screen",
+          "blurPx": 18,
+          "opacity": 0.65,
+          "x": 50,
+          "y": 54,
+          "z": 8,
+          "widthPct": 52,
+          "heightScale": 1,
+          "loopMotion": "pulseBreath",
+          "loopSpeed": 0.9,
+          "entrance": "none"
+        },
+        {
+          "id": "b3-glass-card",
+          "kind": "vector",
+          "name": "Frosted glassmorphic card",
+          "layerRole": "component",
+          "groupId": "g-b3-glass",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorViewBox": "0 0 320 150",
+          "vectorCornerRadius": 20,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#13161E",
+            "opacity": 0.35
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#F4F1EA",
+            "opacity": 0.32
+          },
+          "vectorStrokeWidth": 2,
+          "glassmorphic": {
+            "enabled": true,
+            "blurPx": 22,
+            "tintOpacity": 0.16,
+            "borderOpacity": 0.35,
+            "cornerRadius": 20
+          },
+          "frameDecoration": "crosshairTicks",
+          "x": 50,
+          "y": 48,
+          "z": 16,
+          "widthPct": 84,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.28
+        },
+        {
+          "id": "b3-glass-txt",
+          "kind": "text",
+          "name": "Glassmorphic readout",
+          "layerRole": "component",
+          "groupId": "g-b3-glass",
+          "text": "FROSTED GLASSMORPHIC + FLUTED SHADER",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 48,
+          "z": 20,
+          "widthPct": 74,
+          "align": "center",
+          "fontSizeMu": 1.85,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.36
+        },
+        {
+          "id": "b3-thermal",
+          "kind": "text",
+          "name": "thermalDiffusion reveal card",
+          "layerRole": "content",
+          "text": "THERMAL / DIFFUSION",
+          "textRole": "monoLabel",
+          "lineHeight": 1.2,
+          "x": 28,
+          "y": 73,
+          "z": 20,
+          "widthPct": 38,
+          "align": "center",
+          "fontSizeMu": 1.85,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "boxStyle": {
+            "fill": "#13161E",
+            "borderColor": "#FF4D24",
+            "borderWidthPx": 1.8,
+            "radiusPx": 14,
+            "paddingXMu": 1.6,
+            "paddingYMu": 2.2
+          },
+          "frameDecoration": "selectionHandles",
+          "revealEffect": "thermalDiffusion",
+          "revealSeed": 77,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.42
+        },
+        {
+          "id": "b3-converge",
+          "kind": "text",
+          "name": "convergeField reveal card",
+          "layerRole": "content",
+          "text": "CONVERGE / FIELD",
+          "textRole": "monoLabel",
+          "lineHeight": 1.2,
+          "x": 72,
+          "y": 73,
+          "z": 20,
+          "widthPct": 38,
+          "align": "center",
+          "fontSizeMu": 1.85,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "boxStyle": {
+            "fill": "#13161E",
+            "borderColor": "#38BDF8",
+            "borderWidthPx": 1.8,
+            "radiusPx": 14,
+            "paddingXMu": 1.6,
+            "paddingYMu": 2.2
+          },
+          "frameDecoration": "cornerRegistrationDots",
+          "revealEffect": "convergeField",
+          "revealSeed": 91,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.5
+        }
+      ]
+    },
+    {
+      "id": "beat-4",
+      "role": "mechanism",
+      "displayName": "04 \u2014 pathMotion + pathDuplicator + ComposerPromptCard + Media",
+      "durationSec": 4.6,
+      "layout": "stack",
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "materialStock",
+        "preset": "risographPrint",
+        "stageMood": "warmPaper"
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "static",
+        "moveAmount": 0,
+        "cursorFollowZoom": {
+          "enabled": true,
+          "amount": 0.28,
+          "focusRadiusPct": 22
+        }
+      },
+      "layers": [
+        {
+          "id": "b4-kicker",
+          "kind": "text",
+          "name": "Beat 4 kicker",
+          "layerRole": "content",
+          "text": "04 \u00b7 PATHMOTION + PATH DUPLICATOR + UI",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 13.5,
+          "z": 20,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "letterSpacingEm": 0.09,
+          "colorTone": "custom",
+          "customColor": "#C93312",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.05
+        },
+        {
+          "id": "b4-headline",
+          "kind": "text",
+          "name": "Beat 4 headline",
+          "layerRole": "content",
+          "text": "SPLINE TRACKING / & LIVE WIDGETS.",
+          "textRole": "hero",
+          "lineHeight": 0.96,
+          "x": 50,
+          "y": 21.5,
+          "z": 20,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 5.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#090A0D",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.12
+        },
+        {
+          "id": "b4-rail",
+          "kind": "vector",
+          "name": "Shared spline rail",
+          "layerRole": "content",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 360 110",
+          "vectorPathData": "M 18 84 C 95 14, 265 14, 342 84",
+          "vectorFill": {
+            "kind": "none",
+            "color": "#090A0D"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#090A0D",
+            "opacity": 0.45
+          },
+          "vectorStrokeWidth": 3,
+          "vectorDashArray": "8 6",
+          "x": 50,
+          "y": 35,
+          "z": 8,
+          "widthPct": 84,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.18
+        },
+        {
+          "id": "b4-path-dup",
+          "kind": "duplicator",
+          "name": "Path-following badge stream",
+          "layerRole": "content",
+          "duplicatorDistribution": "path",
+          "duplicatorPathLayerId": "b4-rail",
+          "duplicatorPathLoop": true,
+          "duplicatorPathOrient": true,
+          "duplicatorOrbitSpeed": 0.22,
+          "duplicatorItemSizePct": 8.5,
+          "duplicatorItems": [
+            {
+              "label": "A1",
+              "bg": "#090A0D",
+              "color": "#F4F1EA"
+            },
+            {
+              "label": "B2",
+              "bg": "#C93312",
+              "color": "#F4F1EA"
+            },
+            {
+              "label": "C3",
+              "bg": "#090A0D",
+              "color": "#F4F1EA"
+            },
+            {
+              "label": "D4",
+              "bg": "#C93312",
+              "color": "#F4F1EA"
+            },
+            {
+              "label": "E5",
+              "bg": "#090A0D",
+              "color": "#F4F1EA"
+            },
+            {
+              "label": "F6",
+              "bg": "#C93312",
+              "color": "#F4F1EA"
+            }
+          ],
+          "x": 50,
+          "y": 35,
+          "z": 12,
+          "widthPct": 84,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.24
+        },
+        {
+          "id": "b4-rider",
+          "kind": "vector",
+          "name": "pathMotion rider arrow",
+          "layerRole": "content",
+          "vectorPrimitive": "arrow",
+          "vectorViewBox": "0 0 60 40",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#C93312"
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#090A0D"
+          },
+          "vectorStrokeWidth": 2,
+          "x": 16,
+          "y": 35,
+          "z": 18,
+          "widthPct": 11,
+          "heightScale": 1,
+          "pathMotion": {
+            "pathLayerId": "b4-rail",
+            "startSec": 0.3,
+            "durationSec": 3.6,
+            "startProgress": 0,
+            "endProgress": 1,
+            "orientToPath": true,
+            "easing": "expoInOut"
+          },
+          "entrance": "none"
+        },
+        {
+          "id": "b4-rider-tag",
+          "kind": "text",
+          "name": "Lagging parentFollow child",
+          "layerRole": "content",
+          "parentLayerId": "b4-rider",
+          "parentFollow": {
+            "rotation": false,
+            "scale": true,
+            "lagSec": 0.22
+          },
+          "text": "LAG 0.22s",
+          "textRole": "monoLabel",
+          "x": 16,
+          "y": 42,
+          "z": 20,
+          "widthPct": 22,
+          "align": "center",
+          "fontSizeMu": 1.45,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "boxStyle": {
+            "fill": "#090A0D",
+            "radiusPx": 6,
+            "paddingXMu": 1.0,
+            "paddingYMu": 0.4,
+            "hugContent": true
+          },
+          "entrance": "none"
+        },
+        {
+          "id": "b4-donut",
+          "kind": "widget",
+          "name": "Frameless DonutRingChart",
+          "layerRole": "content",
+          "widgetKind": "DonutRingChart",
+          "widgetTitle": "BUDGET",
+          "cardChrome": "none",
+          "widgetArcSpanDeg": 310,
+          "widgetData": {
+            "primaryText": "99%",
+            "items": [
+              "GPU",
+              "SVG",
+              "2.5D"
+            ],
+            "values": [
+              48,
+              34,
+              18
+            ],
+            "itemColors": [
+              "#C93312",
+              "#090A0D",
+              "#64748B"
+            ],
+            "revealStartSec": 0.25,
+            "revealDurationSec": 1.4,
+            "itemStaggerSec": 0.14
+          },
+          "x": 27,
+          "y": 56,
+          "z": 14,
+          "widthPct": 38,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.28
+        },
+        {
+          "id": "b4-media-slot",
+          "kind": "media",
+          "name": "Squircle media placeholder",
+          "layerRole": "content",
+          "mediaKind": "placeholder",
+          "placeholderLabel": "MEDIA SLOT \u00b7 SQUIRCLE",
+          "mediaShape": "squircle",
+          "mediaCornerRadius": 22,
+          "mediaFit": "cover",
+          "mediaAspectRatio": "1:1",
+          "x": 74,
+          "y": 56,
+          "z": 14,
+          "widthPct": 34,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.34
+        },
+        {
+          "id": "b4-conn",
+          "kind": "connector",
+          "name": "Pulsing connector",
+          "layerRole": "decoration",
+          "connectorFromLayerId": "b4-donut",
+          "connectorToLayerId": "b4-media-slot",
+          "connectorPulse": true,
+          "connectorWidthPx": 4,
+          "customColor": "#C93312",
+          "x": 50,
+          "y": 56,
+          "z": 10,
+          "widthPct": 40,
+          "entrance": "none"
+        },
+        {
+          "id": "b4-composer",
+          "kind": "widget",
+          "name": "ComposerPromptCard widget",
+          "layerRole": "content",
+          "widgetKind": "ComposerPromptCard",
+          "widgetTitle": "CO-DIRECTOR",
+          "cardChrome": "solid",
+          "widgetData": {
+            "primaryText": "Render 60fps hybrid stress scene",
+            "secondaryText": "60+ features active",
+            "items": [
+              "9:16 1080p",
+              "OKLab",
+              "V6 3D"
+            ]
+          },
+          "x": 50,
+          "y": 79,
+          "z": 16,
+          "widthPct": 82,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.42
+        },
+        {
+          "id": "b4-cursor",
+          "kind": "cursor",
+          "name": "Auto-zoom choreography cursor",
+          "layerRole": "content",
+          "x": 20,
+          "y": 88,
+          "z": 40,
+          "widthPct": 6,
+          "entrance": "none",
+          "inSec": 0.25,
+          "cursorChoreography": {
+            "style": "hand",
+            "autoZoom": true,
+            "labelVisible": true,
+            "labelBgColor": "#090A0D",
+            "labelTextColor": "#F4F1EA",
+            "waypoints": [
+              {
+                "tSec": 0.4,
+                "xPct": 24,
+                "yPct": 86,
+                "label": "Inspect"
+              },
+              {
+                "tSec": 1.6,
+                "xPct": 74,
+                "yPct": 56,
+                "click": true,
+                "label": "Slot",
+                "zoom": true
+              },
+              {
+                "tSec": 2.9,
+                "xPct": 76,
+                "yPct": 79,
+                "click": true,
+                "label": "Run",
+                "keys": "\u2318K",
+                "zoom": true
+              },
+              {
+                "tSec": 4.2,
+                "xPct": 50,
+                "yPct": 79,
+                "label": "Done"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "beat-5",
+      "role": "mechanism",
+      "displayName": "05 \u2014 Custom 2D IK Rig + 3D Rig + Data Widgets",
+      "durationSec": 4.4,
+      "layout": "stack",
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "grid",
+        "preset": "isometricBlueprint",
+        "stageMood": "midnightNavy"
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "pushIn",
+        "moveAmount": 0.16,
+        "moveEasing": "expoOut"
+      },
+      "layers": [
+        {
+          "id": "b5-kicker",
+          "kind": "text",
+          "name": "Beat 5 kicker",
+          "layerRole": "content",
+          "text": "05 \u00b7 2-BONE IK + 2D/3D RIGS + CHARTS",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 13.5,
+          "z": 20,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 1.65,
+          "fontWeight": 700,
+          "letterSpacingEm": 0.09,
+          "colorTone": "custom",
+          "customColor": "#38BDF8",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.05
+        },
+        {
+          "id": "b5-headline",
+          "kind": "text",
+          "name": "Beat 5 headline",
+          "layerRole": "content",
+          "text": "RIGGED KINEMATICS / & LIVE TELEMETRY.",
+          "textRole": "hero",
+          "lineHeight": 0.96,
+          "x": 50,
+          "y": 21.5,
+          "z": 20,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 5.2,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.12
+        },
+        {
+          "id": "b5-rig-2d",
+          "kind": "rig_anchor",
+          "name": "Custom 2D IK Arm Rig",
+          "layerRole": "content",
+          "x": 28,
+          "y": 43,
+          "z": 16,
+          "widthPct": 34,
+          "rig": {
+            "rigId": "ultra-arm-rig",
+            "dimension": "2d",
+            "poseId": "reach",
+            "clipId": "sweep",
+            "jointAngles": {},
+            "ikTargets": [
+              {
+                "rootJointId": "shoulder",
+                "midJointId": "elbow",
+                "endJointId": "tip",
+                "targetX": 22,
+                "targetY": -34,
+                "poleDir": 1
+              }
+            ]
+          },
+          "inSec": 0.16
+        },
+        {
+          "id": "b5-rig-3d",
+          "kind": "rig_anchor",
+          "name": "Built-in 3D Robot Arm Rig",
+          "layerRole": "content",
+          "x": 72,
+          "y": 43,
+          "z": 18,
+          "widthPct": 34,
+          "rig": {
+            "rigId": "robot-arm",
+            "dimension": "3d",
+            "poseId": "present",
+            "clipId": "scan",
+            "jointAngles": {}
+          },
+          "inSec": 0.22
+        },
+        {
+          "id": "b5-candles",
+          "kind": "widget",
+          "name": "CandlestickChart widget",
+          "layerRole": "content",
+          "widgetKind": "CandlestickChart",
+          "widgetTitle": "FRAME BUDGET (MS)",
+          "cardChrome": "glass",
+          "widgetData": {
+            "values": [
+              42,
+              54,
+              38,
+              50,
+              50,
+              62,
+              46,
+              58,
+              58,
+              64,
+              50,
+              53,
+              53,
+              72,
+              49,
+              69,
+              69,
+              78,
+              62,
+              66,
+              66,
+              85,
+              64,
+              82,
+              82,
+              92,
+              76,
+              89,
+              89,
+              96,
+              81,
+              93
+            ]
+          },
+          "x": 50,
+          "y": 63,
+          "z": 16,
+          "widthPct": 84,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.3
+        },
+        {
+          "id": "b5-diff",
+          "kind": "widget",
+          "name": "CodeDiffWindow widget",
+          "layerRole": "content",
+          "widgetKind": "CodeDiffWindow",
+          "widgetTitle": "cameraEvaluator.ts",
+          "cardChrome": "solid",
+          "widgetData": {
+            "primaryText": "cameraEvaluator.ts",
+            "items": [
+              "- const active = !has3d;",
+              "+ const active = cameraWantsPlane2d(b, f);",
+              "+ return !hasVolumetric3dBeat(doc, b);"
+            ]
+          },
+          "x": 50,
+          "y": 82,
+          "z": 18,
+          "widthPct": 84,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.42
+        }
+      ]
+    },
+    {
+      "id": "beat-6",
+      "role": "mechanism",
+      "displayName": "06 \u2014 ShaderStage3D + CSG3D + Extrude3D + Tube3D + Text3D + SplitZ",
+      "durationSec": 4.6,
+      "layout": "stack",
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "",
+      "foregroundSplitZ": 15,
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "solid",
+        "preset": "solidColor",
+        "stageMood": "obsidianInk",
+        "customBgColor": "#090A0D",
+        "envPreset": "highContrastChrome",
+        "envIntensity": 1.75,
+        "envBounceColor": "#FF4D24",
+        "envBounceIntensity": 1.3
+      },
+      "camera": {
+        "preset": "gentleDrift",
+        "move": "orbitRight",
+        "moveAmount": 0.35,
+        "moveEasing": "expoInOut"
+      },
+      "layers": [
+        {
+          "id": "b6-shader",
+          "kind": "model3d",
+          "name": "ShaderStage3D sdfMetaballs backdrop",
+          "layerRole": "background",
+          "assembly3d": "ShaderStage3D",
+          "shaderPreset": "sdfMetaballs",
+          "shaderIntensity": 1.35,
+          "shaderSpeed": 1.25,
+          "renderPlane": "behind2d",
+          "x": 50,
+          "y": 54,
+          "z": 6,
+          "widthPct": 88,
+          "entrance": "none"
+        },
+        {
+          "id": "b6-mid-hud",
+          "kind": "vector",
+          "name": "Mid-plane 2D HUD sandwich layer (z=14)",
+          "layerRole": "decoration",
+          "vectorPrimitive": "roundedRectangle",
+          "vectorViewBox": "0 0 320 220",
+          "vectorCornerRadius": 18,
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#13161E",
+            "opacity": 0.55
+          },
+          "vectorStroke": {
+            "kind": "solid",
+            "color": "#38BDF8",
+            "opacity": 0.6
+          },
+          "vectorStrokeWidth": 2,
+          "x": 50,
+          "y": 58,
+          "z": 14,
+          "widthPct": 84,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.14
+        },
+        {
+          "id": "b6-csg",
+          "kind": "model3d",
+          "name": "CSG3D box-minus-sphere frostedGlass",
+          "layerRole": "content",
+          "assembly3d": "CSG3D",
+          "csgOperation": "subtract",
+          "csgBaseShape": "box",
+          "csgToolShape": "sphere",
+          "csgToolOffset": [
+            0.22,
+            0.18,
+            0.22
+          ],
+          "csgToolScale": 0.85,
+          "material3d": "frostedGlass",
+          "primitiveColor": "#E2E8F0",
+          "transmission": 0.72,
+          "shadow": "elevated",
+          "x": 28,
+          "y": 50,
+          "z": 20,
+          "widthPct": 34,
+          "spinSpeed": 0.55,
+          "rot3dX": 18,
+          "rot3dY": -25,
+          "entrance": "scaleSnapLock",
+          "easing": "expoOut",
+          "inSec": 0.2
+        },
+        {
+          "id": "b6-extrude",
+          "kind": "model3d",
+          "name": "Extrude3D compound hole + BPM materialGraph",
+          "layerRole": "content",
+          "assembly3d": "Extrude3D",
+          "geometryPathData": "M 0 -50 L 50 0 L 0 50 L -50 0 Z M 0 -22 L 22 0 L 0 22 L -22 0 Z",
+          "extrudeDepth": 0.35,
+          "bevelSize": 0.06,
+          "bevelThickness": 0.06,
+          "bevelSegments": 4,
+          "geometrySegments": 32,
+          "material3d": "brushedMetal",
+          "primitiveColor": "#FF4D24",
+          "materialGraph": {
+            "emissive": {
+              "color": "#FF4D24",
+              "peak": 1.4,
+              "rate": "beat"
+            },
+            "roughness": {
+              "base": 0.22,
+              "depth": 0.18,
+              "rate": "half"
+            }
+          },
+          "shadow": "elevated",
+          "x": 72,
+          "y": 50,
+          "z": 22,
+          "widthPct": 34,
+          "spinSpeed": -0.65,
+          "rot3dX": 14,
+          "rot3dY": 22,
+          "entrance": "scaleSnapLock",
+          "easing": "expoOut",
+          "inSec": 0.28
+        },
+        {
+          "id": "b6-tube",
+          "kind": "model3d",
+          "name": "Tube3D riding 3D spline path",
+          "layerRole": "content",
+          "assembly3d": "Tube3D",
+          "tubePoints": [
+            {
+              "x": -1.2,
+              "y": -0.3,
+              "z": 0.0
+            },
+            {
+              "x": -0.4,
+              "y": 0.45,
+              "z": 0.35
+            },
+            {
+              "x": 0.4,
+              "y": -0.4,
+              "z": -0.35
+            },
+            {
+              "x": 1.2,
+              "y": 0.3,
+              "z": 0.0
+            }
+          ],
+          "tubeRadius": 0.09,
+          "tubeTaper": 0.65,
+          "geometrySegments": 48,
+          "material3d": "glossyVinylToy",
+          "primitiveColor": "#38BDF8",
+          "splinePath3dPoints": [
+            {
+              "x": -0.45,
+              "y": -0.15,
+              "z": 0.0
+            },
+            {
+              "x": 0.0,
+              "y": 0.18,
+              "z": 0.25
+            },
+            {
+              "x": 0.45,
+              "y": -0.12,
+              "z": 0.0
+            }
+          ],
+          "splinePath3dDurationSec": 3.8,
+          "x": 50,
+          "y": 67,
+          "z": 24,
+          "widthPct": 44,
+          "entrance": "scaleSnapLock",
+          "easing": "expoOut",
+          "inSec": 0.34
+        },
+        {
+          "id": "b6-text3d",
+          "kind": "model3d",
+          "name": "Text3D parametric chrome title",
+          "layerRole": "content",
+          "assembly3d": "Text3D",
+          "text3dString": "SPLIT-Z",
+          "text3dFontFamily": "Space Grotesk",
+          "text3dFontSize": 130,
+          "fontWeight": 800,
+          "material3d": "brushedMetal",
+          "primitiveColor": "#F4F1EA",
+          "pbr": {
+            "roughness": 0.1,
+            "metalness": 1.0,
+            "clearcoat": 1.0,
+            "envMapIntensity": 1.9
+          },
+          "x": 50,
+          "y": 79,
+          "z": 26,
+          "widthPct": 58,
+          "rot3dX": 8,
+          "rot3dY": -16,
+          "entrance": "scaleSnapLock",
+          "easing": "expoOut",
+          "inSec": 0.4,
+          "motionKeyframes": [
+            {
+              "id": "b6-t0",
+              "timeSec": 0.5,
+              "channel": "rot3dY",
+              "value": -16,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b6-t1",
+              "timeSec": 4.2,
+              "channel": "rot3dY",
+              "value": 16,
+              "easing": "expoInOut"
+            }
+          ]
+        },
+        {
+          "id": "b6-kicker",
+          "kind": "text",
+          "name": "Beat 6 kicker",
+          "layerRole": "content",
+          "text": "06 \u00b7 FOREGROUNDSPLITZ=15 \u00b7 PARAMETRIC 3D",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 13.5,
+          "z": 45,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 1.6,
+          "fontWeight": 700,
+          "letterSpacingEm": 0.08,
+          "colorTone": "custom",
+          "customColor": "#FF4D24",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.05
+        },
+        {
+          "id": "b6-headline",
+          "kind": "text",
+          "name": "Beat 6 top-plane headline",
+          "layerRole": "content",
+          "text": "SHADER \u00b7 CSG \u00b7 / EXTRUDE \u00b7 TEXT3D.",
+          "textRole": "hero",
+          "lineHeight": 0.96,
+          "x": 50,
+          "y": 21.5,
+          "z": 45,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 5.2,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.12
+        }
+      ]
+    },
+    {
+      "id": "beat-7",
+      "role": "mechanism",
+      "displayName": "07 \u2014 V6 Group3D + 24x radialArray + Pivot3D + Camera Spline",
+      "durationSec": 4.6,
+      "layout": "stack",
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "threeWorld",
+        "preset": "orbitalRings3D",
+        "stageMood": "obsidianInk",
+        "envPreset": "darkNeon",
+        "envIntensity": 1.6,
+        "envBounceColor": "#38BDF8",
+        "envBounceIntensity": 1.2
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "static",
+        "moveAmount": 0,
+        "splinePoints": [
+          {
+            "x": -1.8,
+            "y": 0.9,
+            "z": 5.6
+          },
+          {
+            "x": 0.6,
+            "y": 0.3,
+            "z": 4.4
+          },
+          {
+            "x": 1.9,
+            "y": -0.5,
+            "z": 4.9
+          },
+          {
+            "x": 0.0,
+            "y": 0.2,
+            "z": 5.2
+          }
+        ],
+        "splineLookAt": [
+          {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          {
+            "x": 0,
+            "y": 0.1,
+            "z": 0
+          },
+          {
+            "x": 0,
+            "y": -0.1,
+            "z": 0
+          },
+          {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        ],
+        "splineFocalMm": [
+          28,
+          46,
+          58,
+          35
+        ]
+      },
+      "layers": [
+        {
+          "id": "b7-kicker",
+          "kind": "text",
+          "name": "Beat 7 kicker",
+          "layerRole": "content",
+          "text": "07 \u00b7 V6 GROUP3D + 24x RADIALARRAY + SPLINE CAM",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 13.5,
+          "z": 40,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 1.55,
+          "fontWeight": 700,
+          "letterSpacingEm": 0.08,
+          "colorTone": "custom",
+          "customColor": "#38BDF8",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.06
+        },
+        {
+          "id": "b7-headline",
+          "kind": "text",
+          "name": "Beat 7 headline",
+          "layerRole": "content",
+          "text": "LIVING KINEMATIC / ASSEMBLIES.",
+          "textRole": "hero",
+          "lineHeight": 0.95,
+          "x": 50,
+          "y": 21.5,
+          "z": 40,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 5.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.14
+        },
+        {
+          "id": "b7-biomech",
+          "kind": "model3d",
+          "name": "V6 Living Group3D Medusoid Turbine",
+          "layerRole": "content",
+          "assembly3d": "Group3D",
+          "renderPlane": "above2d",
+          "shadow": "elevated",
+          "x": 50,
+          "y": 60,
+          "z": 24,
+          "widthPct": 78,
+          "scale": 1.15,
+          "partTemplates3d": {
+            "filament": {
+              "kind": "Tube3D",
+              "tubePoints": [
+                {
+                  "x": 0.0,
+                  "y": 0.0,
+                  "z": 0.0
+                },
+                {
+                  "x": 0.08,
+                  "y": -0.45,
+                  "z": 0.05
+                },
+                {
+                  "x": -0.06,
+                  "y": -0.95,
+                  "z": -0.05
+                },
+                {
+                  "x": 0.04,
+                  "y": -1.45,
+                  "z": 0.04
+                }
+              ],
+              "tubeRadius": 0.028,
+              "tubeTaper": 0.92,
+              "material3d": "fresnelGlass",
+              "primitiveColor": "#38BDF8",
+              "tipFade": 0.95,
+              "deform3d": {
+                "travelingWave": 0.65,
+                "windSpeed": 1.6,
+                "anchor": "top"
+              }
+            }
+          },
+          "parts3d": [
+            {
+              "id": "bell-dome",
+              "kind": "Lathe3D",
+              "latheProfile": [
+                {
+                  "r": 0.78,
+                  "y": -0.18
+                },
+                {
+                  "r": 0.86,
+                  "y": 0.05
+                },
+                {
+                  "r": 0.74,
+                  "y": 0.36
+                },
+                {
+                  "r": 0.44,
+                  "y": 0.62
+                },
+                {
+                  "r": 0.04,
+                  "y": 0.72
+                }
+              ],
+              "geometrySegments": 48,
+              "material3d": "fresnelGlass",
+              "primitiveColor": "#38BDF8",
+              "doubleSided": true,
+              "tipFade": 0.35,
+              "deform3d": {
+                "radialPulse": 0.45,
+                "windSpeed": 1.5,
+                "anchor": "top"
+              },
+              "oscillate": {
+                "ampY": 0.14,
+                "ampScale": 0.05,
+                "speed": 1.5,
+                "waveShape": "easeInOut"
+              }
+            },
+            {
+              "id": "crest-pivot",
+              "kind": "Pivot3D",
+              "parentPartId": "bell-dome",
+              "position": [
+                0,
+                0.25,
+                0
+              ],
+              "oscillate": {
+                "ampRotY": 90,
+                "speed": 1.2,
+                "waveShape": "sine"
+              }
+            },
+            {
+              "id": "crest-sheet",
+              "kind": "Sheet3D",
+              "parentPartId": "crest-pivot",
+              "geometryPathData": "M -40 0 C -20 -45 20 -45 40 0 C 20 30 -20 30 -40 0 Z",
+              "subdivisions": 3,
+              "position": [
+                0,
+                0.2,
+                0
+              ],
+              "surfaceMap": {
+                "resolution": 512,
+                "albedoSvg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='#FF4D24'/><circle cx='50' cy='50' r='34' fill='none' stroke='#F4F1EA' stroke-width='6'/><path d='M 10 50 L 90 50 M 50 10 L 50 90' stroke='#090A0D' stroke-width='4'/></svg>",
+                "bumpSvg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='#808080'/><circle cx='50' cy='50' r='34' fill='none' stroke='#FFFFFF' stroke-width='8'/></svg>",
+                "bumpScale": 0.16
+              },
+              "pbr": {
+                "roughness": 0.22,
+                "metalness": 0.25,
+                "sheen": 0.8,
+                "iridescence": 0.7
+              },
+              "deform3d": {
+                "deformSpace": "parent",
+                "radialPulse": 0.45,
+                "windSpeed": 1.5,
+                "anchor": "top"
+              }
+            },
+            {
+              "id": "tentacle-ring",
+              "templateId": "filament",
+              "parentPartId": "bell-dome",
+              "position": [
+                0,
+                -0.14,
+                0
+              ],
+              "radialArray": {
+                "count": 24,
+                "radius": 0.68,
+                "phaseStep": 0.26,
+                "tiltOutDeg": 16,
+                "jitterSeed": 7
+              }
+            },
+            {
+              "id": "knot-crown",
+              "kind": "Primitive3D",
+              "parentPartId": "crest-pivot",
+              "primitiveShape": "torusKnot",
+              "knotP": 3,
+              "knotQ": 5,
+              "tubeRadius": 0.08,
+              "scale": [
+                0.18,
+                0.18,
+                0.18
+              ],
+              "material3d": "brushedMetal",
+              "primitiveColor": "#FF4D24",
+              "pbr": {
+                "roughness": 0.06,
+                "metalness": 1.0,
+                "clearcoat": 1.0,
+                "iridescence": 0.75
+              },
+              "position": [
+                0,
+                0.05,
+                0
+              ],
+              "radialArray": {
+                "count": 8,
+                "radius": 0.52,
+                "phaseStep": 0.78,
+                "yOffset": 0.05,
+                "tiltOutDeg": 24,
+                "jitterSeed": 11
+              }
+            }
+          ],
+          "entrance": "scaleSnapLock",
+          "easing": "expoOut",
+          "inSec": 0.22
+        },
+        {
+          "id": "b7-pill",
+          "kind": "text",
+          "name": "Beat 7 telemetry pill",
+          "layerRole": "content",
+          "text": "24x TUBES \u00b7 8x TORUSKNOTS \u00b7 ALBEDO+BUMP SVG",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 87,
+          "z": 40,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 1.4,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "boxStyle": {
+            "fill": "#13161E",
+            "borderColor": "#38BDF8",
+            "borderWidthPx": 1.5,
+            "radiusPx": 999,
+            "paddingXMu": 1.8,
+            "paddingYMu": 0.8,
+            "hugContent": true
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.45
+        }
+      ]
+    },
+    {
+      "id": "beat-8",
+      "role": "consequence",
+      "displayName": "08 \u2014 25K Massive Dot Swarms + Rapier PhysicsSettle + 3-Band Audio",
+      "durationSec": 4.6,
+      "layout": "stack",
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "threeWorld",
+        "preset": "dotTerrainWave",
+        "stageMood": "cyberViolet"
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "orbitLeft",
+        "moveAmount": 0.3,
+        "moveEasing": "expoInOut"
+      },
+      "layers": [
+        {
+          "id": "b8-kicker",
+          "kind": "text",
+          "name": "Beat 8 kicker",
+          "layerRole": "content",
+          "text": "08 \u00b7 25,240 PARTICLES + RAPIER + 3-BAND AUDIO",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 13.5,
+          "z": 40,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 1.55,
+          "fontWeight": 700,
+          "letterSpacingEm": 0.08,
+          "colorTone": "custom",
+          "customColor": "#38BDF8",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.06
+        },
+        {
+          "id": "b8-headline",
+          "kind": "text",
+          "name": "Beat 8 headline",
+          "layerRole": "content",
+          "text": "MASSIVE SWARMS. / ZERO STUTTER.",
+          "textRole": "hero",
+          "lineHeight": 0.95,
+          "x": 50,
+          "y": 21.5,
+          "z": 40,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 5.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.14
+        },
+        {
+          "id": "b8-earth-swarm",
+          "kind": "model3d",
+          "name": "15K earthContinents dot swarm",
+          "layerRole": "content",
+          "assembly3d": "VoxelSwarm3D",
+          "particleTier": "massive",
+          "particleCount": 15000,
+          "particleShape3d": "dot",
+          "particleSize": 0.016,
+          "swarmFormation": "coalesceToTarget",
+          "formationProgress": 0.25,
+          "swarmSource": "earthContinents",
+          "pointSamplingMode": "auto",
+          "earthSilhouetteDots": true,
+          "pointOpacity": 0.95,
+          "pointFresnelBoost": 1.25,
+          "depthFade": 0.35,
+          "backfaceOpacity": 0.28,
+          "colorGradient": {
+            "stops": [
+              "#38BDF8",
+              "#818CF8",
+              "#FF4D24"
+            ],
+            "axis": "diagonal"
+          },
+          "vectorSeed": 23,
+          "renderPlane": "above2d",
+          "x": 50,
+          "y": 48,
+          "z": 22,
+          "widthPct": 74,
+          "spinSpeed": 0.45,
+          "entrance": "none",
+          "motionKeyframes": [
+            {
+              "id": "b8-fp0",
+              "timeSec": 0.15,
+              "channel": "formationProgress",
+              "value": 0.15,
+              "easing": "expoOut"
+            },
+            {
+              "id": "b8-fp1",
+              "timeSec": 2.2,
+              "channel": "formationProgress",
+              "value": 1.0,
+              "easing": "expoOut"
+            }
+          ]
+        },
+        {
+          "id": "b8-extrude-swarm",
+          "kind": "model3d",
+          "name": "10K Poisson edgeEmphasis Extrude3D swarm",
+          "layerRole": "content",
+          "assembly3d": "VoxelSwarm3D",
+          "particleTier": "massive",
+          "particleCount": 10000,
+          "particleShape3d": "dot",
+          "particleSize": 0.012,
+          "swarmFormation": "lissajous",
+          "swarmSource": "Extrude3D",
+          "geometryPathData": "M 0 -1 L 0.35 -0.35 L 1 0 L 0.35 0.35 L 0 1 L -0.35 0.35 L -1 0 L -0.35 -0.35 Z",
+          "extrudeDepth": 0.2,
+          "pointSamplingMode": "poisson",
+          "edgeEmphasis": 0.45,
+          "colorGradient": {
+            "stops": [
+              "#FF4D24",
+              "#F4F1EA"
+            ],
+            "axis": "y"
+          },
+          "vectorSeed": 41,
+          "renderPlane": "behind2d",
+          "x": 50,
+          "y": 48,
+          "z": 10,
+          "widthPct": 86,
+          "entrance": "none"
+        },
+        {
+          "id": "b8-rapier-settle",
+          "kind": "model3d",
+          "name": "240-cube Rapier physicsSettle",
+          "layerRole": "content",
+          "assembly3d": "VoxelSwarm3D",
+          "particleTier": "standard",
+          "particleCount": 240,
+          "particleShape3d": "cube",
+          "particleSize": 0.042,
+          "particlePalette": [
+            "#FF4D24",
+            "#38BDF8",
+            "#F4F1EA",
+            "#818CF8"
+          ],
+          "swarmFormation": "physicsSettle",
+          "vectorSeed": 99,
+          "renderPlane": "above2d",
+          "x": 50,
+          "y": 73,
+          "z": 24,
+          "widthPct": 64,
+          "entrance": "none"
+        },
+        {
+          "id": "b8-audio-bass",
+          "kind": "text",
+          "name": "Bass reactive pill",
+          "layerRole": "content",
+          "text": "BASS -> SCALE",
+          "textRole": "monoLabel",
+          "audioReactive": {
+            "amount": 0.35,
+            "band": "bass",
+            "targetChannel": "scale"
+          },
+          "x": 22,
+          "y": 87,
+          "z": 40,
+          "widthPct": 26,
+          "align": "center",
+          "fontSizeMu": 1.45,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#090A0D",
+          "boxStyle": {
+            "fill": "#FF4D24",
+            "radiusPx": 8,
+            "paddingXMu": 1.1,
+            "paddingYMu": 0.6,
+            "hugContent": true
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.35
+        },
+        {
+          "id": "b8-audio-trans",
+          "kind": "text",
+          "name": "Transient reactive pill",
+          "layerRole": "content",
+          "text": "TRANSIENT -> Y",
+          "textRole": "monoLabel",
+          "audioReactive": {
+            "amount": 0.4,
+            "band": "transient",
+            "targetChannel": "y"
+          },
+          "x": 50,
+          "y": 87,
+          "z": 40,
+          "widthPct": 28,
+          "align": "center",
+          "fontSizeMu": 1.45,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#090A0D",
+          "boxStyle": {
+            "fill": "#38BDF8",
+            "radiusPx": 8,
+            "paddingXMu": 1.1,
+            "paddingYMu": 0.6,
+            "hugContent": true
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.42
+        },
+        {
+          "id": "b8-audio-full",
+          "kind": "text",
+          "name": "Full-band reactive pill",
+          "layerRole": "content",
+          "text": "FULL -> ROT",
+          "textRole": "monoLabel",
+          "audioReactive": {
+            "amount": 0.35,
+            "band": "full",
+            "targetChannel": "rotationDeg"
+          },
+          "x": 78,
+          "y": 87,
+          "z": 40,
+          "widthPct": 26,
+          "align": "center",
+          "fontSizeMu": 1.45,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#090A0D",
+          "boxStyle": {
+            "fill": "#F4F1EA",
+            "radiusPx": 8,
+            "paddingXMu": 1.1,
+            "paddingYMu": 0.6,
+            "hugContent": true
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.48
+        }
+      ]
+    },
+    {
+      "id": "beat-9",
+      "role": "rule",
+      "displayName": "09 \u2014 Vermilion Contrast + Dual thingInstance + sphere3D + Particles",
+      "durationSec": 4.2,
+      "layout": "stack",
+      "transitionOut": "magicMoveMorph",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "solid",
+        "preset": "solidColor",
+        "stageMood": "warmPaper",
+        "customBgColor": "#FF4D24"
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "pullOut",
+        "moveAmount": 0.16,
+        "moveEasing": "expoOut"
+      },
+      "layers": [
+        {
+          "id": "b9-rule",
+          "kind": "vector",
+          "name": "Morphing finale rule",
+          "layerRole": "decoration",
+          "morphId": "ultra-finale-rule",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 200 10",
+          "vectorPathData": "M 5 0 L 195 0 Q 200 0 200 5 Q 200 10 195 10 L 5 10 Q 0 10 0 5 Q 0 0 5 0 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#090A0D"
+          },
+          "vectorStroke": {
+            "kind": "none",
+            "color": "#090A0D"
+          },
+          "x": 14,
+          "y": 10.5,
+          "z": 10,
+          "widthPct": 12,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.04
+        },
+        {
+          "id": "b9-kicker",
+          "kind": "text",
+          "name": "Beat 9 kicker",
+          "layerRole": "content",
+          "text": "09 \u00b7 DUAL THINGINSTANCE + SPHERE3D + PARTICLES",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 14.2,
+          "z": 30,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 1.55,
+          "fontWeight": 800,
+          "letterSpacingEm": 0.08,
+          "colorTone": "custom",
+          "customColor": "#090A0D",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.08
+        },
+        {
+          "id": "b9-headline",
+          "kind": "text",
+          "name": "Beat 9 headline",
+          "layerRole": "content",
+          "text": "SLOT ISOLATION / ON VERMILION.",
+          "textRole": "hero",
+          "lineHeight": 0.94,
+          "x": 50,
+          "y": 22.5,
+          "z": 30,
+          "widthPct": 86,
+          "align": "left",
+          "fontSizeMu": 5.6,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#090A0D",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.14
+        },
+        {
+          "id": "b9-sparkring",
+          "kind": "shape",
+          "name": "sparkRing burst",
+          "layerRole": "decoration",
+          "shapeKind": "particleBurst",
+          "particleConfig": {
+            "preset": "sparkRing",
+            "count": 48,
+            "seed": 13,
+            "spread": 1.5,
+            "triggerAtPct": 0.25,
+            "gravity": 0.0,
+            "colors": [
+              "#090A0D",
+              "#F4F1EA"
+            ],
+            "sizeScale": 2.2
+          },
+          "x": 28,
+          "y": 46,
+          "z": 8,
+          "widthPct": 44,
+          "heightScale": 1,
+          "entrance": "none"
+        },
+        {
+          "id": "b9-dustpuff",
+          "kind": "shape",
+          "name": "dustPuff burst",
+          "layerRole": "decoration",
+          "shapeKind": "particleBurst",
+          "particleConfig": {
+            "preset": "dustPuff",
+            "count": 32,
+            "seed": 27,
+            "spread": 1.4,
+            "triggerAtPct": 0.3,
+            "gravity": -0.25,
+            "colors": [
+              "#F4F1EA",
+              "#EAE5D9",
+              "#090A0D"
+            ],
+            "sizeScale": 2.0
+          },
+          "x": 72,
+          "y": 46,
+          "z": 8,
+          "widthPct": 44,
+          "heightScale": 1,
+          "entrance": "none"
+        },
+        {
+          "id": "b9-motes",
+          "kind": "shape",
+          "name": "ambientMotes drift",
+          "layerRole": "decoration",
+          "shapeKind": "particleBurst",
+          "particleConfig": {
+            "preset": "ambientMotes",
+            "count": 36,
+            "seed": 55,
+            "spread": 2.2,
+            "triggerAtPct": 0.0,
+            "gravity": -0.1,
+            "colors": [
+              "#090A0D",
+              "#F4F1EA"
+            ],
+            "sizeScale": 1.6
+          },
+          "x": 50,
+          "y": 64,
+          "z": 6,
+          "widthPct": 90,
+          "heightScale": 1,
+          "entrance": "none"
+        },
+        {
+          "id": "b9-thing-a",
+          "kind": "model3d",
+          "name": "ThingInstance A (Obsidian/Bone)",
+          "layerRole": "content",
+          "thingInstance": {
+            "thingId": "orbital-prism-blade",
+            "slots": {
+              "blade": "#090A0D",
+              "core": "#F4F1EA"
+            }
+          },
+          "renderPlane": "above2d",
+          "shadow": "elevated",
+          "x": 28,
+          "y": 46,
+          "z": 20,
+          "widthPct": 40,
+          "rot3dX": 14,
+          "rot3dY": -20,
+          "entrance": "scaleSnapLock",
+          "easing": "expoOut",
+          "inSec": 0.22
+        },
+        {
+          "id": "b9-thing-b",
+          "kind": "model3d",
+          "name": "ThingInstance B (Cyan/Obsidian)",
+          "layerRole": "content",
+          "thingInstance": {
+            "thingId": "orbital-prism-blade",
+            "slots": {
+              "blade": "#38BDF8",
+              "core": "#090A0D"
+            }
+          },
+          "renderPlane": "above2d",
+          "shadow": "elevated",
+          "x": 72,
+          "y": 46,
+          "z": 20,
+          "widthPct": 40,
+          "rot3dX": 14,
+          "rot3dY": 20,
+          "entrance": "scaleSnapLock",
+          "easing": "expoOut",
+          "inSec": 0.28
+        },
+        {
+          "id": "b9-sphere-dup",
+          "kind": "duplicator",
+          "name": "3D Sphere Duplicator",
+          "layerRole": "content",
+          "duplicatorDistribution": "sphere3D",
+          "duplicatorOrbitSpeed": 0.32,
+          "duplicatorDepthBlur": true,
+          "duplicatorItemSizePct": 9.5,
+          "duplicatorItems": [
+            {
+              "label": "2D",
+              "bg": "#090A0D",
+              "color": "#F4F1EA"
+            },
+            {
+              "label": "3D",
+              "bg": "#F4F1EA",
+              "color": "#090A0D"
+            },
+            {
+              "label": "IK",
+              "bg": "#090A0D",
+              "color": "#F4F1EA"
+            },
+            {
+              "label": "CSG",
+              "bg": "#F4F1EA",
+              "color": "#090A0D"
+            },
+            {
+              "label": "SVG",
+              "bg": "#090A0D",
+              "color": "#F4F1EA"
+            },
+            {
+              "label": "PBR",
+              "bg": "#F4F1EA",
+              "color": "#090A0D"
+            },
+            {
+              "label": "GL",
+              "bg": "#090A0D",
+              "color": "#F4F1EA"
+            },
+            {
+              "label": "V6",
+              "bg": "#F4F1EA",
+              "color": "#090A0D"
+            },
+            {
+              "label": "OKL",
+              "bg": "#090A0D",
+              "color": "#F4F1EA"
+            },
+            {
+              "label": "QA",
+              "bg": "#F4F1EA",
+              "color": "#090A0D"
+            }
+          ],
+          "x": 50,
+          "y": 73,
+          "z": 24,
+          "widthPct": 72,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.36
+        }
+      ]
+    },
+    {
+      "id": "beat-10",
+      "role": "cta",
+      "displayName": "10 \u2014 GodRays + motionModifiers + ConfettiPop + Countdown + CharWave",
+      "durationSec": 4.2,
+      "layout": "cta",
+      "isHero": true,
+      "transitionOut": "softScaleThrough",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "shader",
+        "preset": "volumetricGodRays",
+        "stageMood": "obsidianInk"
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "pullOut",
+        "moveAmount": 0.18,
+        "moveEasing": "expoOut"
+      },
+      "layers": [
+        {
+          "id": "b10-rule",
+          "kind": "vector",
+          "name": "Morphed finale rule",
+          "layerRole": "decoration",
+          "morphId": "ultra-finale-rule",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 200 10",
+          "vectorPathData": "M 5 0 L 195 0 Q 200 0 200 5 Q 200 10 195 10 L 5 10 Q 0 10 0 5 Q 0 0 5 0 Z",
+          "vectorFill": {
+            "kind": "solid",
+            "color": "#FF4D24"
+          },
+          "vectorStroke": {
+            "kind": "none",
+            "color": "#FF4D24"
+          },
+          "x": 50,
+          "y": 14,
+          "z": 12,
+          "widthPct": 18,
+          "heightScale": 1,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.04
+        },
+        {
+          "id": "b10-confetti",
+          "kind": "shape",
+          "name": "Finale confettiPop burst",
+          "layerRole": "decoration",
+          "shapeKind": "particleBurst",
+          "particleConfig": {
+            "preset": "confettiPop",
+            "count": 64,
+            "seed": 128,
+            "spread": 1.9,
+            "triggerAtPct": 0.2,
+            "gravity": 0.45,
+            "colors": [
+              "#FF4D24",
+              "#38BDF8",
+              "#F4F1EA",
+              "#10B981"
+            ],
+            "sizeScale": 2.2
+          },
+          "x": 50,
+          "y": 38,
+          "z": 10,
+          "widthPct": 90,
+          "heightScale": 1,
+          "entrance": "none"
+        },
+        {
+          "id": "b10-emblem",
+          "kind": "vector",
+          "name": "motionModifiers kinetic emblem",
+          "layerRole": "content",
+          "vectorPrimitive": "path",
+          "vectorViewBox": "0 0 120 120",
+          "vectorPathData": "M 60 8 L 112 60 L 60 112 L 8 60 Z M 60 28 L 92 60 L 60 92 L 28 60 Z",
+          "vectorFill": {
+            "kind": "none",
+            "color": "#FF4D24"
+          },
+          "vectorStroke": {
+            "kind": "linearGradient",
+            "colorSpace": "oklab",
+            "angleDeg": 45,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#FF4D24",
+                "opacity": 1
+              },
+              {
+                "offset": 0.5,
+                "color": "#F4F1EA",
+                "opacity": 1
+              },
+              {
+                "offset": 1,
+                "color": "#38BDF8",
+                "opacity": 1
+              }
+            ]
+          },
+          "vectorStrokeWidth": 4.5,
+          "vectorTrimStart": 0,
+          "vectorTrimEnd": 1,
+          "vectorTrimAnimated": true,
+          "motionModifiers": [
+            {
+              "id": "mm1",
+              "kind": "oscillate",
+              "channel": "y",
+              "amplitude": 1.8,
+              "frequencyHz": 1.1,
+              "phaseDeg": 0,
+              "seed": 1
+            },
+            {
+              "id": "mm2",
+              "kind": "pulse",
+              "channel": "scale",
+              "amplitude": 0.08,
+              "frequencyHz": 1.6,
+              "phaseDeg": 45,
+              "seed": 2
+            },
+            {
+              "id": "mm3",
+              "kind": "spin",
+              "channel": "rotationDeg",
+              "amplitude": 36,
+              "frequencyHz": 0.35,
+              "phaseDeg": 0,
+              "seed": 3
+            }
+          ],
+          "x": 50,
+          "y": 30,
+          "z": 16,
+          "widthPct": 24,
+          "heightScale": 1,
+          "entrance": "none",
+          "inSec": 0.08,
+          "motionKeyframes": [
+            {
+              "id": "b10-e0",
+              "timeSec": 0.08,
+              "channel": "vectorTrimEnd",
+              "value": 0.0,
+              "easing": "expoOut"
+            },
+            {
+              "id": "b10-e1",
+              "timeSec": 1.4,
+              "channel": "vectorTrimEnd",
+              "value": 1.0,
+              "easing": "expoOut"
+            }
+          ]
+        },
+        {
+          "id": "b10-hero",
+          "kind": "text",
+          "name": "Finale charWave + weight punch hero",
+          "layerRole": "content",
+          "text": "ULTRA / BENCHMARK.",
+          "textRole": "hero",
+          "lineHeight": 0.94,
+          "x": 50,
+          "y": 49,
+          "z": 24,
+          "widthPct": 86,
+          "align": "center",
+          "fontSizeMu": 6.8,
+          "fontWeight": 400,
+          "fontAxisWeight": 400,
+          "letterSpacingEm": 0.12,
+          "colorTone": "custom",
+          "customColor": "#F4F1EA",
+          "entrance": "letterWave",
+          "textRangeAnimator": {
+            "preset": "charWave",
+            "unit": "character",
+            "origin": "center",
+            "shape": "triangle"
+          },
+          "easing": "expoOut",
+          "inSec": 0.18,
+          "motionKeyframes": [
+            {
+              "id": "b10-ls0",
+              "timeSec": 0.18,
+              "channel": "letterSpacingEm",
+              "value": 0.12,
+              "easing": "expoOut"
+            },
+            {
+              "id": "b10-ls1",
+              "timeSec": 1.5,
+              "channel": "letterSpacingEm",
+              "value": -0.02,
+              "easing": "expoOut"
+            }
+          ],
+          "states": [
+            {
+              "atSec": 1.7,
+              "durationSec": 0.5,
+              "easing": "expoOut",
+              "fontAxisWeight": 900,
+              "scaleMul": 1.05
+            }
+          ]
+        },
+        {
+          "id": "b10-countdown",
+          "kind": "widget",
+          "name": "Live CountdownTimer",
+          "layerRole": "content",
+          "widgetKind": "CountdownTimer",
+          "widgetTitle": "BENCHMARK RUNTIME",
+          "cardChrome": "glass",
+          "widgetData": {
+            "values": [
+              0,
+              0,
+              44,
+              0
+            ]
+          },
+          "x": 50,
+          "y": 69,
+          "z": 20,
+          "widthPct": 68,
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.36
+        },
+        {
+          "id": "b10-pill",
+          "kind": "text",
+          "name": "Finale status pill",
+          "layerRole": "content",
+          "text": "10 BEATS \u00b7 60+ SUBSYSTEMS \u00b7 60 FPS",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 84,
+          "z": 24,
+          "widthPct": 78,
+          "align": "center",
+          "fontSizeMu": 1.5,
+          "fontWeight": 800,
+          "letterSpacingEm": 0.07,
+          "colorTone": "custom",
+          "customColor": "#090A0D",
+          "boxStyle": {
+            "fill": "#FF4D24",
+            "radiusPx": 999,
+            "paddingXMu": 2.0,
+            "paddingYMu": 0.9,
+            "hugContent": true
+          },
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.54,
+          "soundCue": "successChime"
+        }
+      ]
+    }
+  ]
+}

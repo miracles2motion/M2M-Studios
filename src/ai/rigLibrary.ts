@@ -624,6 +624,17 @@ export function solveTwoBoneIkDeg(
   };
 }
 
+/**
+ * Fold a computed rig rotation into the stage-layer schema's [-180, 180]
+ * window. FK/IK poses legitimately compose past ±180° (rest rotation + solved
+ * angle), and a raw sum makes `stageLayerSchema.parse` reject the whole stamp —
+ * the fold is visually identity (rotation is modulo 360).
+ */
+function wrapLayerRotationDeg(deg: number): number {
+  const folded = ((deg + 180) % 360 + 360) % 360 - 180;
+  return Number(folded.toFixed(2));
+}
+
 export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBuildOptions = {}): StageLayer[] {
   const def = withRigColors(defRaw, raw);
   const o = {
@@ -743,7 +754,7 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
       id: `${prefix}-j-${joint.id}`, kind: 'rig_joint', name: `${o.name} ${joint.id}`, groupId,
       x: pos.x, y: pos.y, z: o.z, widthPct: 0.5, heightScale: 0.1,
       entrance: 'none', delaySec: o.delaySec, ...timing,
-      rotationDeg: Number(((joint.restRotDeg ?? 0) + (baseAngles[joint.id] ?? 0)).toFixed(2)),
+      rotationDeg: wrapLayerRotationDeg((joint.restRotDeg ?? 0) + (baseAngles[joint.id] ?? 0)),
       parentLayerId: joint.parentId === def.joints.find((j) => !j.parentId)?.id ? `${prefix}-root` : `${prefix}-j-${joint.parentId}`,
       parentFollow: { rotation: true, scale: true },
       rigJointId: joint.id, rig: { rigId: def.id, dimension: '2d', jointAngles: {} },
@@ -763,7 +774,7 @@ export function buildRigLayers(beatId: string, defRaw: RigDefinition, raw: RigBu
     layers.push(vec({
       id: `${prefix}-p-${part.id}`, kind: 'rig_part', name: `${o.name} ${part.id}`, groupId,
       x: pos.x, y: pos.y, z: o.z + (zOrder[part.id] ?? 4), widthPct: Math.max(0.5, (o.widthPct * part.sizePct) / 100),
-      heightScale: Math.max(0.1, part.heightScale), rotationDeg: Number((jointNode.rot + (part.restRotDeg ?? 0)).toFixed(2)),
+      heightScale: Math.max(0.1, part.heightScale), rotationDeg: wrapLayerRotationDeg(jointNode.rot + (part.restRotDeg ?? 0)),
       entrance: 'none', delaySec: o.delaySec, ...timing,
       parentLayerId: anchorIdFor(part.jointId), parentFollow: { rotation: true, scale: true },
       rigPartId: part.id, rigJointId: part.jointId, rig: { rigId: def.id, dimension: '2d', jointAngles: {} },

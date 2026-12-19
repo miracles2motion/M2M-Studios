@@ -28,14 +28,57 @@ export interface Text3dSpec {
 export const TEXT3D_MAX_CHARS = 48;
 
 /**
+ * Deterministic contour decimation: keeps points at least `minSpacing` pixels
+ * apart (in traversal order), so a pixel-traced outline can be reduced to a
+ * bounded point count before it reaches the extrusion vertex budget. Always
+ * retains at least `minPoints` samples per contour so the loop still closes.
+ *
+ * v0.12.13 (Bug 1): raw traces at display sizes explode past
+ * `PROCEDURAL_GEOMETRY_BUDGET.maxVertices` (bevel rings multiply the side
+ * walls), which used to throw and leave an empty Group — 0 pixels on export.
+ */
+export function simplifyContours(
+  contours: ReadonlyArray<ReadonlyArray<[number, number]>>,
+  minSpacing: number,
+  minPoints = 12
+): Array<Array<[number, number]>> {
+  if (!(minSpacing > 0)) return contours.map((contour) => contour.map(([x, y]) => [x, y] as [number, number]));
+  return contours.map((contour) => {
+    const kept: Array<[number, number]> = [];
+    for (const point of contour) {
+      const last = kept[kept.length - 1];
+      if (!last || Math.hypot(point[0] - last[0], point[1] - last[1]) >= minSpacing) kept.push([point[0], point[1]]);
+    }
+    if (kept.length >= Math.max(4, minPoints)) return kept;
+    // Too sparse to survive the spacing filter: sample the original evenly.
+    const step = Math.max(1, Math.floor(contour.length / Math.max(4, minPoints)));
+    const sampled: Array<[number, number]> = [];
+    for (let i = 0; i < contour.length && sampled.length < Math.max(4, minPoints); i += step) {
+      sampled.push([contour[i][0], contour[i][1]]);
+    }
+    return sampled.length >= 4 ? sampled : contour.map(([x, y]) => [x, y] as [number, number]);
+  });
+}
+
+/**
  * Convert a string into a single SVG path of its glyph outlines.
  *
  * Uses the browser's font engine through a canvas, so the shapes are the real
  * typeface rather than an approximation. Returns null when the environment has
  * no canvas (headless without a DOM), so callers can fall back to a placeholder
  * instead of failing the frame.
+ *
+ * v0.12.13 (Bug 1): Frame-0 typeface readiness. A webfont that has not loaded
+ * yet paints nothing (FOIT), which used to yield a null outline and an empty
+ * Group for the whole beat. When the authored face yields no ink we retry the
+ * same string through the generic fallback faces so the scene always has real
+ * glyph geometry; the Stage rebuilds with the authored face once it loads
+ * (`proceduralForegroundSignature` carries the font-ready flag).
+ *
+ * `minSpacing` decimates the traced contours (see `simplifyContours`) so the
+ * extrusion stays inside the geometry vertex budget.
  */
-export function textToSvgPath(spec: Text3dSpec): string | null {
+export function textToSvgPath(spec: Text3dSpec, minSpacing = 0): string | null {
   if (typeof document === 'undefined') return null;
   const text = spec.text.slice(0, TEXT3D_MAX_CHARS);
   if (!text.trim()) return null;
@@ -49,23 +92,32 @@ export function textToSvgPath(spec: Text3dSpec): string | null {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  ctx.font = `${spec.fontStyle ?? 'normal'} ${Math.round(spec.fontWeight)} ${size}px ${spec.fontFamily}`;
-  if ('letterSpacing' in ctx && spec.letterSpacingEm) {
-    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${(spec.letterSpacingEm * size).toFixed(2)}px`;
-  }
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#000000';
-  ctx.fillText(text, size * 0.5, size * 1.6);
+  const faces = [spec.fontFamily, 'sans-serif', 'monospace'];
+  const seen = new Set<string>();
+  for (const family of faces) {
+    if (!family || seen.has(family)) continue;
+    seen.add(family);
+    ctx.font = `${spec.fontStyle ?? 'normal'} ${Math.round(spec.fontWeight)} ${size}px ${family}`;
+    if ('letterSpacing' in ctx && spec.letterSpacingEm) {
+      (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${(spec.letterSpacingEm * size).toFixed(2)}px`;
+    }
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#000000';
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillText(text, size * 0.5, size * 1.6);
 
-  // Read the painted pixels back and trace them into a path. This is the only
-  // way to get real outlines from a canvas without shipping a font parser.
-  const { width, height } = canvas;
-  const pixels = ctx.getImageData(0, 0, width, height).data;
-  const contours = traceAlphaContours(pixels, width, height);
-  if (contours.length === 0) return null;
-  return contours
-    .map((contour) => contour.map(([x, y], index) => `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`).join(' ') + ' Z')
-    .join(' ');
+    // Read the painted pixels back and trace them into a path. This is the only
+    // way to get real outlines from a canvas without shipping a font parser.
+    const { width, height } = canvas;
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    let contours = traceAlphaContours(pixels, width, height);
+    if (contours.length === 0) continue;
+    if (minSpacing > 0) contours = simplifyContours(contours, minSpacing);
+    return contours
+      .map((contour) => contour.map(([x, y], index) => `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`).join(' ') + ' Z')
+      .join(' ');
+  }
+  return null;
 }
 
 /**

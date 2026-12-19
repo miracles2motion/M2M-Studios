@@ -18,16 +18,21 @@ import type { StageLayer } from '../types/motionDoc';import {
 /**
  * v0.12.12 Part 2.3 — the reveal envelope bounds every `revealEffect`
  * (thermalDiffusion / convergeField) to the authored entrance window:
- * `delaySec + inSec` .. `+ entranceDurationSec`, then holds at 1 so the
- * effect resolves and the layer's text/boxStyle paint normally.
+ * `layerStartSec` (canonical `inSec`, legacy `delaySec` alias) .. `+ entranceDurationSec`,
+ * then holds at 1 so the effect resolves and the layer's text/boxStyle paint normally.
  * Shared by Stage (SVG overlay) and export (Canvas overlay) — single evaluator.
+ *
+ * v0.12.13 (Bug 3): the window start now matches `layerStartSec` exactly.
+ * Adding `delaySec + inSec` made the diffusion outlive the entrance whenever
+ * both were authored — the dots kept painting past `inSec + entranceDurationSec`
+ * while the card underneath had already settled.
  */
 export function revealEnvelopeProgress(
   layer: Pick<StageLayer, 'delaySec' | 'inSec' | 'entranceDurationSec'>,
   localSec: number
 ): number {
   const dur = Math.max(0.12, layer.entranceDurationSec ?? 0.55);
-  const start = Math.max(0, layer.delaySec ?? 0) + Math.max(0, layer.inSec ?? 0);
+  const start = Math.max(0, layer.inSec ?? layer.delaySec ?? 0);
   const raw = (localSec - start) / dur;
   return raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
 }
