@@ -20,6 +20,8 @@ import { expandVectorMacro } from '../vector/proceduralMacros';
 import { applySkillBeatPolarity, expandSkillPlate } from '../marketplace/skillPlates';
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { compileNativeSvgLayer, staleSvgContourIds } from '../vector/nativeSvgCompiler';
+import { traceRasterToVectors, applyTraceRemaps } from '../vector/traceV2/engine';
+import type { TraceImageToVectorsOptions, TraceLayerPayload, VectorTraceResult } from '../vector/traceV2/types';
 import { effectiveDimensionProfile, inheritSkill3dDna, recipeUses3d, threeDForbidden } from './subject3d';
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
@@ -1225,6 +1227,118 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         return [kept, relief];
       });
       notes?.push(`liftVectorsToSheet3d lifted ${reliefBySource.size} vector(s) to Sheet3D relief on ${beat.id}: ${[...reliefBySource.values()].map((layer) => layer.id).join(', ')}.`);
+    } else if (operation === 'traceImageToVectors') {
+      // Vector Trace Engine v2 (proposal §4): raster → grouped, z-ordered,
+      // native MotionDoc `kind:'vector'` layers in ONE atomic edit.
+      // Payload contract (the §4 semantic fields + the pixel/result vehicle):
+      //   • options.result — precomputed VectorTraceResult (studio panel ran
+      //     the 8-stage pipeline in the Web Worker off-thread), or
+      //   • options.raster  — {width,height,base64} run synchronously
+      //     here through the same engine (rail/tests; small images only).
+      //   • options.excludeColors / mergeColors — palette chips (§3),
+      //     applied via applyTraceRemaps before the layers are inserted.
+      const first = targetIds.length ? findLayer(targetIds[0]) : undefined;
+      if (!first || first.isGlobal || !first.beat) throw new Error('traceImageToVectors targets a raster layer on a beat (sourceLayerId).');
+      const beat = first.beat;
+      const source = first.layer;
+      const opts: TraceImageToVectorsOptions = {
+        mode: options.mode === 'logo' || options.mode === 'silhouette' || options.mode === 'celArt' ? options.mode : 'celArt',
+        maxColors: Math.round(clampNumber(Number(options.maxColors ?? 8), 2, 16)),
+        fidelity: Math.round(clampNumber(Number(options.fidelity ?? 70), 0, 100)),
+        backgroundMode:
+          options.backgroundMode === 'isolated' || options.backgroundMode === 'keepAsLayer' || options.backgroundMode === 'transparent'
+            ? options.backgroundMode
+            : 'auto',
+        fitGradients: options.fitGradients !== false,
+        detectHighlights: options.detectHighlights === true,
+        stackingMode: options.stackingMode === 'cutout' ? 'cutout' : 'paintersOverlap',
+        cornerThresholdDeg: clampNumber(Number(options.cornerThresholdDeg ?? 130), 90, 165),
+        despeckle: Math.round(clampNumber(Number(options.despeckle ?? 24), 0, 100)),
+        splitMode: options.splitMode === 'byColor' ? 'byColor' : 'parts',
+      };
+      let result: VectorTraceResult;
+      if (isPlainObject(options.result)) {
+        result = options.result as unknown as VectorTraceResult;
+        if (!Array.isArray(result.layers) || !result.layers.length) throw new Error('traceImageToVectors: options.result has no trace layers.');
+      } else if (isPlainObject(options.raster) && typeof options.raster.base64 === 'string') {
+        const width = Math.round(Number(options.raster.width));
+        const height = Math.round(Number(options.raster.height));
+        if (!(width > 0 && height > 0 && width * height <= 4096 * 4096)) throw new Error('traceImageToVectors: invalid raster dimensions.');
+        const binary = typeof atob === 'function' ? atob(options.raster.base64) : Buffer.from(options.raster.base64, 'base64').toString('binary');
+        if (binary.length !== width * height * 4) throw new Error('traceImageToVectors: raster bytes do not match width×height×4.');
+        const bytes = new Uint8ClampedArray(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        result = traceRasterToVectors({ width, height, data: bytes }, opts);
+      } else {
+        throw new Error('traceImageToVectors requires options.result (precomputed) or options.raster {width,height,base64}.');
+      }
+      // Palette chips (§3): merge = recolor onto the kept swatch; exclude =
+      // drop that swatch's layer entirely (an explicit user action).
+      const excludeColors = (Array.isArray(options.excludeColors) ? options.excludeColors : [])
+        .filter((c: unknown): c is string => typeof c === 'string')
+        .map((c) => c.toUpperCase());
+      const mergeColors = (Array.isArray(options.mergeColors) ? options.mergeColors : [])
+        .filter((pair: unknown): pair is [string, string] => Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' && typeof pair[1] === 'string')
+        .map(([from, to]) => ({ from: from.toUpperCase(), to: to.toUpperCase() }));
+      if (mergeColors.length) {
+        const remapped = applyTraceRemaps(result.layers, mergeColors);
+        result = { ...result, layers: remapped, palette: [...new Set(remapped.map((layer) => layer.color))] };
+      }
+      if (excludeColors.length) {
+        const kept = result.layers.filter((layer) => !excludeColors.includes(layer.color.toUpperCase()));
+        if (!kept.length) throw new Error('traceImageToVectors: excluding every traced color would leave no layers.');
+        result = { ...result, layers: kept, palette: [...new Set(kept.map((layer) => layer.color))] };
+      }
+      const hideSource = options.hideSource !== false;
+      const zBase = clampNumber(Math.round(source.z ?? 0) + 1, -240, 240);
+      const taken = new Set(doc.beats.flatMap((item) => item.layers.map((layer) => layer.id)));
+      const freshId = (stem: string): string => {
+        let id = stem;
+        let n = 2;
+        while (taken.has(id)) id = `${stem}-${n++}`;
+        taken.add(id);
+        return id;
+      };
+      const slug = (s: string): string => s.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'layer';
+      // Shared group for the whole trace: `trace:<shortId>` (native grouping).
+      const existingGroups = new Set(doc.beats.flatMap((item) => item.layers.map((layer) => layer.groupId).filter((g): g is string => Boolean(g))));
+      const groupStem = `trace-${slug(source.id)}`;
+      let traceGroupId = groupStem;
+      let groupN = 1;
+      while (existingGroups.has(traceGroupId)) traceGroupId = `${groupStem}-${++groupN}`;
+      const traceLayers: StageLayer[] = result.layers.map((tl: TraceLayerPayload, index: number) =>
+        parseOrDescribe(`Invalid traced vector layer ${index + 1}`, () =>
+          stageLayerSchema.parse({
+            ...source,
+            id: freshId(`trace-${slug(source.id)}-${index + 1}`),
+            kind: 'vector',
+            name: tl.name.slice(0, 60),
+            groupId: traceGroupId,
+            logoDataUrl: '',
+            mediaUrl: undefined,
+            opacity: tl.opacity,
+            ...(tl.blurPx ? { blurPx: tl.blurPx } : {}),
+            z: clampNumber(zBase + tl.z, -240, 240),
+            vectorPrimitive: 'path',
+            vectorPathData: tl.pathData,
+            vectorViewBox: result.viewBox,
+            vectorFill: tl.fill,
+            vectorStroke: { kind: 'none', color: 'none', secondaryColor: 'none', angleDeg: 0, opacity: 1 },
+            vectorStrokeWidth: 0,
+            vectorNodeTypes: tl.nodeTypes ?? {},
+            vectorSemanticParts: [tl.role],
+            entrance: source.entrance ?? 'none',
+          })
+        )
+      );
+      beat.layers = beat.layers.flatMap((layer) => {
+        if (layer.id !== source.id) return [layer];
+        const kept = hideSource ? stageLayerSchema.parse({ ...layer, opacity: 0 }) : layer;
+        return [kept, ...traceLayers];
+      });
+      notes?.push(
+        `traceImageToVectors traced ${source.name} → ${traceLayers.length} vector layer(s) (${result.mode}, ${Math.round(result.score.composite * 100)}% honest match${hideSource ? '; source hidden' : ''}).`
+      );
     } else throw new Error(`Unknown studio operation: ${operation}`);
   }
   doc = parseOrDescribe('Edited document is invalid', () => motionDocSchema.parse(doc));
@@ -1251,7 +1365,7 @@ export interface BeatScopeFilterResult {
 }
 
 const BEAT_TARGET_OPS = new Set(['patchBeat', 'createLayer', 'useUploadedModel', 'setRig', 'setMascot', 'setDeviceScene', 'stampComponent', 'defineComponent', 'replaceComponent', 'measureBeatTelemetry', 'stampShotRecipe']);
-const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'duplicateLayer', 'arrangeCircular', 'groupLayers', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose', 'liftVectorsToSheet3d']);
+const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'duplicateLayer', 'arrangeCircular', 'groupLayers', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose', 'liftVectorsToSheet3d', 'traceImageToVectors']);
 const HYBRID_LAYOUT_OPS = new Set(['layoutRing', 'layoutFan', 'layoutBentoGrid']);
 const PROJECT_OPS = new Set(['patchProject', 'rejectCurrentAudio', 'defineRig', 'setBrief', 'deleteAsset']);
 
@@ -1607,6 +1721,21 @@ function registerCoreStudioCommands(): void {
       const options = args.options ?? {};
       const next = applyStudioEdit(doc, { operation: 'stampShotRecipe', targetIds, options }, notes);
       return { doc: next, summary: notes[0] ?? 'Stamped Shot Recipe preset.', notes };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'traceImageToVectors',
+    title: 'Trace Image to Vectors',
+    description: 'Run the client-side Vector Trace Engine v2 on a raster layer and insert grouped native vector layers above it (atomic, undoable).',
+    category: 'layer',
+    keywords: ['trace', 'vector', 'vectorize', 'image', 'raster', 'cel', 'logo', 'silhouette', 'outline'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const notes: string[] = [];
+      const targetIds = args.targetIds ?? [];
+      const next = applyStudioEdit(doc, { operation: 'traceImageToVectors', targetIds, options: args.options ?? {} }, notes);
+      return { doc: next, summary: `Traced ${targetIds[0] ?? 'raster'} into vector layer(s).`, notes: notes.length ? notes : undefined };
     },
   });
 

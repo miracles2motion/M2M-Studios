@@ -29,7 +29,7 @@ import { requestAllBeatsTtsVoiceover } from '../audio/liveStudioAudioPlayer';
 import { completeRemainingVoiceover, remainingVoiceoverBeatIds } from '../audio/voiceoverState';
 import { markEndpointTextOnly } from '../stage/captureStageSnapshot';
 import { useStudioStore, type ByokConfig } from '../store/studioStore';
-import { traceLogoDataUrl } from '../vector/logoDnaEngine';
+import { getSharedTraceClient, rasterFromDataUrl } from '../vector/traceV2/traceClient';
 import { parseAssetLibrary, removeAsset, resolveProjectAsset } from '../assets/projectAssetLibrary';
 import { AI_PROVIDER_PRESETS, ensureIntentLedger, implementationPlanStatusSchema, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type ImplementationPlan, type MotionDoc, type ProjectRecord, type RailEntry } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, buildHandoverPacket } from '../ai/continuity';
@@ -2033,14 +2033,26 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     if (ratio) { state().appendRailMessage('user', text); state().appendRailMessage('agent', 'Name an orientation I know — 9:16, 16:9, 1:1, 4:5, 5:4 or 4:3 — and I will set it here in Plan.'); return; }
     if (/^(?:fit safe zone|fit all into safe zone)$/i.test(text.trim())) { state().appendRailMessage('user', text); state().appendRailMessage('agent', 'Safe-zone fitting is retired - layers are never auto-shrunk into a margin. Move/resize layers manually, or ask me to reposition specific layers.'); return; }
     if (/\b(trace|vectori[sz]e)\b/i.test(text) && /\b(logo|image|raster|png|jpe?g|webp)\b/i.test(text)) {
+      // Vector Trace Engine v2: decode → Web-Worker pipeline → traceImageToVectors
+      // StudioEdit op (atomic undo, native grouped vector layers, honest match %).
       const g = begin(text);
       try {
         const selected = g.project.doc.beats.flatMap((beat) => beat.layers).find((layer) => layer.id === selectedLayerId);
-        if (!selected?.logoDataUrl) throw new Error('Select an uploaded logo layer first.');
-        const traced = await traceLogoDataUrl(selected.logoDataUrl, { mode: /monochrome/i.test(text) ? 'monochrome' : 'color', colors: 6, fidelity: 0.82, backgroundIsolation: true });
-        const groupId = `trace-${crypto.randomUUID()}`;
-        const doc = { ...g.project.doc, beats: g.project.doc.beats.map((beat) => ({ ...beat, layers: [...beat.layers, ...(beat.layers.some((layer) => layer.id === selected.id) ? traced.paths.map((item) => ({ ...selected, id: crypto.randomUUID(), kind: 'vector' as const, name: item.semanticName, groupId, logoDataUrl: '', vectorPrimitive: 'path' as const, vectorPathData: item.pathData, vectorViewBox: `0 0 ${traced.width} ${traced.height}`, vectorFill: { ...selected.vectorFill, kind: 'solid' as const, color: item.color }, vectorStroke: { ...selected.vectorStroke, kind: 'none' as const }, vectorSemanticParts: [item.semanticName] })) : [])] })) };
-        await apply(g, doc, 'Traced uploaded logo into editable paths; original asset retained.');
+        const url = selected?.kind === 'logo' ? selected.logoDataUrl : selected?.kind === 'media' ? selected.mediaUrl : undefined;
+        if (!selected || !url) throw new Error('Select an uploaded logo or image layer first.');
+        const raster = await rasterFromDataUrl(url);
+        const mode = /silhouette|monochrome|\bblack\b/i.test(text) ? 'silhouette' : /logo|brand/i.test(text) ? 'logo' : 'celArt';
+        const run = getSharedTraceClient().trace(raster, { mode, maxColors: 8, fidelity: 75 });
+        const result = await run.promise;
+        if (!result.layers.length) throw new Error('No foreground layers were detected. Try “trace as logo” or “trace silhouette”.');
+        const doc = applyStudioEdits(g.project.doc, [
+          { operation: 'traceImageToVectors', targetIds: [selected.id], options: { result, mode, maxColors: 8, fidelity: 75, hideSource: true } },
+        ]);
+        await apply(
+          g,
+          doc,
+          `Traced ${selected.name} into ${result.layers.length} editable vector layers at ${Math.round(result.score.composite * 100)}% honest match; raster hidden.`
+        );
       } catch (error) { fail(g, error instanceof Error ? error.message : 'Trace failed safely.'); } finally { finish(g); } return;
     }
     // Plan/Editor routing: provider conversation, draft, revise, or build — no local canned replies.
