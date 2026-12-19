@@ -1,0 +1,219 @@
+/**
+ * Phase 1 Gate 6 — Zero Doc-Drift CI Check (spec Part 10 / Part 9 manifest).
+ *
+ * Asserts the ENTIRE lockstep: shared version string across every prose
+ * guide + llms.txt/llms-full.txt + create-a-skill-guide.md + version.json
+ * (with fresh per-file SHAs), every registered agent tool documented,
+ * Skill v2.1 / SceneTree / sanitizer fields present in the full guide, the
+ * bundled v2.1 exemplars, and a green `build-llm-pack --check`.
+ */
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { CANONICAL_AGENT_TOOLS, PHASE1_TOOLS } from '../ai/agentTools';
+
+const ROOT = path.resolve(__dirname, '../..');
+const PUBLIC = path.join(ROOT, 'public');
+const read = (rel: string) => fs.readFileSync(path.join(PUBLIC, rel), 'utf8');
+
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string };
+const [maj, min, pat] = pkg.version.split('.').map(Number);
+const GUIDE_TAG = `v${maj}.${String(min).padStart(2, '0')}.${String(pat).padStart(2, '0')}`;
+
+/** Every prose guide that must carry the shared version string. */
+const PROSE_GUIDES = [
+  'llms.txt',
+  'llms-full.txt',
+  'docs/m2m-core-guide.txt',
+  'docs/m2m-small-model-guide.txt',
+  'docs/m2m-overview.txt',
+  'docs/m2m-project-json-spec.txt',
+  'docs/m2m-design-rules.txt',
+  'docs/m2m-art-director.txt',
+  'docs/m2m-taste-extractor.txt',
+  'docs/m2m-prompt-recipes.txt',
+  'docs/m2m-import-guide.txt',
+  'docs/m2m-capability-map.txt',
+  'docs/m2m-create-a-skill-guide.md',
+];
+
+/** JSON templates are version-excluded but SHA-covered via the manifest. */
+const JSON_TEMPLATES = ['docs/m2m-sample-project.txt', 'docs/m2m-schema-skeleton.txt'];
+
+describe('Phase 1 Gate 6 — zero doc-drift (Part 9 lockstep)', () => {
+  it(`stamps Guide version ${GUIDE_TAG} in every prose guide`, () => {
+    expect(GUIDE_TAG).toBe('v0.13.00'); // Phase 1 ships v0.13.0
+    for (const rel of PROSE_GUIDES) {
+      const text = read(rel);
+      expect(text, `${rel} missing shared version`).toContain(GUIDE_TAG);
+    }
+    // JSON templates stay pure JSON (no version line) — covered by manifest SHAs.
+    for (const rel of JSON_TEMPLATES) {
+      expect(() => JSON.parse(read(rel)), `${rel} must remain valid JSON`).not.toThrow();
+    }
+  });
+
+  it('version.json matches package.json and every manifest SHA/byte count is fresh', () => {
+    const manifest = JSON.parse(read('version.json')) as {
+      appVersion: string;
+      guideVersion: string;
+      files: Array<{ path: string; bytes: number; sha256: string }>;
+    };
+    expect(manifest.appVersion).toBe(pkg.version);
+    expect(manifest.guideVersion).toBe(GUIDE_TAG);
+    expect(manifest.files.length).toBeGreaterThanOrEqual(30);
+    for (const entry of manifest.files) {
+      const abs = path.join(PUBLIC, entry.path.replace(/^\//, ''));
+      expect(fs.existsSync(abs), entry.path).toBe(true);
+      const buf = fs.readFileSync(abs);
+      const sha = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
+      expect(buf.length, `${entry.path} bytes`).toBe(entry.bytes);
+      expect(sha, `${entry.path} sha`).toBe(entry.sha256);
+    }
+    // The new skill guide ships alongside the pack.
+    expect(fs.existsSync(path.join(PUBLIC, 'docs/m2m-create-a-skill-guide.md'))).toBe(true);
+  });
+
+  it('documents every registered agent tool in llms.txt and llms-full.txt (PHASE1_TOOLS = 10)', () => {
+    expect(PHASE1_TOOLS).toBe(9); // 10 registered − generateBeatLookDevStudies (Phase 2)
+    expect(CANONICAL_AGENT_TOOLS).toHaveLength(10);
+    const index = read('llms.txt');
+    const full = read('llms-full.txt');
+    for (const tool of CANONICAL_AGENT_TOOLS) {
+      expect(index, `llms.txt missing ${tool.name}`).toContain(tool.name);
+      expect(full, `llms-full.txt missing ${tool.name}`).toContain(tool.name);
+      expect(full.length).toBeGreaterThan(1000);
+    }
+    // Tool contracts stay in lockstep with the registry description text.
+    expect(full).toContain('composeBeatFromSceneTree');
+    expect(full).toContain('runVisionStoryboardCritic');
+    expect(full).toContain('reflowFilmOrientation');
+  });
+
+  it('llms-full.txt carries the v0.13 schema fields, enums and sanitizer guarantees', () => {
+    const full = read('llms-full.txt');
+    // SceneTree + HeroCanvas authoring spec
+    expect(full).toContain('sceneTree');
+    expect(full).toContain('StageRoot');
+    expect(full).toContain('HeroCanvas');
+    expect(full).toContain('autoSplitToStack');
+    expect(full).toContain('0..1000');
+    expect(full).toContain('hero:<beatId>:<canvasId>');
+    // Optical typography
+    for (const label of ['display', 'headline', 'title', 'subtitle', 'body', 'mono', 'caption']) {
+      expect(full, `typeScale ${label}`).toContain(label);
+    }
+    expect(full).toContain('maxLines');
+    expect(full).toContain('1.4mu');
+    // Skill v2.1 fields
+    expect(full).toContain('skillVersion'); // JSON or TS style both acceptable
+    expect(full).toMatch(/skillVersion["']?\s*[:=]?\s*["']2\.1["']/);
+    expect(full).toContain('Skill v2.1');
+    expect(full).toContain('byAspectRatio');
+    expect(full).toContain('responsive');
+    expect(full).toContain('visualCriticRubric');
+    expect(full).toContain('maxHeadlineWordsByAspectRatio');
+    // Lossless sanitizer guarantees
+    expect(full).toContain('radiusPx');
+    expect(full).toContain('circle');
+    expect(full).toMatch(/never a rounded|NEVER `roundedRectangle`|never `roundedRectangle`/i);
+    expect(full).toContain('APPROVE TO BUILD');
+    // Camera-safe + critic + ratchet
+    expect(full).toContain('3–97%');
+    expect(full.toLowerCase()).toContain('contact sheet');
+    expect(full).toContain('replaceBeatAtomic');
+  });
+
+  it('create-a-skill-guide.md teaches orientation-polymorphic Skill v2.1 with canonical enums', async () => {
+    const guide = read('docs/m2m-create-a-skill-guide.md');
+    expect(guide).toContain(GUIDE_TAG);
+    expect(guide).toContain('skillVersion: "2.1"');
+    expect(guide).toContain('skillVersion: "2.0"'); // legacy template retained
+    expect(guide).toContain('grid.byAspectRatio');
+    expect(guide).toContain('plates[].flow');
+    expect(guide).toContain('autoSplitToStack');
+    expect(guide).toContain('minWidthPx');
+    expect(guide).toContain('maxWidthPctByAspectRatio');
+    expect(guide).toContain('visualCriticRubric');
+    expect(guide).toContain('maxHeadlineWordsByAspectRatio');
+    expect(guide).toContain('upgradeSkillToV21');
+    // Zero legacy enum traps: no easeOutExpo template values, no widescreen-only widths.
+    expect(guide).not.toContain('easing: easeOutExpo');
+    expect(guide).toContain('easing: easeOut');
+    // In-app downloadable guide constant stays in lockstep with the file.
+    const { M2M_CREATE_SKILL_GUIDE_MD } = await import('../marketplace/skillAuthoringGuide');
+    expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('Skill v2.1 — Orientation-Polymorphic');
+    expect(M2M_CREATE_SKILL_GUIDE_MD).toContain('skillVersion: "2.1"');
+  });
+
+  it('bundled reference skills ship as live v2.1 exemplars (swiss + every 2d+3d package)', () => {
+    const index = JSON.parse(read('docs/skills/index.json')) as {
+      guideVersion: string;
+      skills: Array<{ id: string; dimensionProfile?: string }>;
+    };
+    expect(index.guideVersion).toBe(GUIDE_TAG);
+    expect(index.skills.length).toBeGreaterThanOrEqual(10);
+
+    const upgraded = ['swiss-brutalist-grid', 'editorial-daylight-glass', 'obsidian-macro-hardware', 'organic-bioluminescence-sheet3d'];
+    for (const id of upgraded) {
+      const md = read(`docs/skills/${id}/SKILL.md`);
+      expect(md, `${id} SKILL.md`).toContain('skillVersion: "2.1"');
+      expect(md, `${id} v2.1 section`).toContain('Skill v2.1');
+      expect(md).toContain('visualCriticRubric');
+      expect(md).toContain('byAspectRatio');
+      expect(md).toContain('responsive');
+    }
+    const swiss = JSON.parse(read('docs/skills/swiss-brutalist-grid/skill.json')) as Record<string, unknown> & {
+      grid: { byAspectRatio?: Record<string, unknown> };
+      visualCriticRubric?: string[];
+      copyRules: { maxHeadlineWordsByAspectRatio?: Record<string, number> };
+      components: Array<{ responsive?: { sizing: string } }>;
+      plates: Array<{ flow?: string; byAspectRatio?: Record<string, unknown> }>;
+    };
+    expect(swiss.skillVersion).toBe('2.1');
+    expect(swiss.grid.byAspectRatio?.['9:16']).toBeDefined();
+    expect(swiss.grid.byAspectRatio?.['16:9']).toBeDefined();
+    expect(swiss.visualCriticRubric?.length).toBeGreaterThanOrEqual(3);
+    expect(swiss.copyRules.maxHeadlineWordsByAspectRatio?.['9:16']).toBe(6);
+    expect(swiss.components.every((component) => component.responsive?.sizing)).toBe(true);
+    expect(swiss.plates.every((plate) => plate.flow && plate.byAspectRatio)).toBe(true);
+    // Remaining bundled packages stay importable (v2.0-compatible either way).
+    for (const skill of index.skills) {
+      const md = read(`docs/skills/${skill.id}/SKILL.md`);
+      if (md.includes('skillVersion:')) {
+        expect(md, skill.id).toMatch(/skillVersion:\s*"2\.[01]"/);
+      }
+    }
+  });
+
+  it('build-llm-pack --check is green (fresh manifest, enum index, twins)', () => {
+    const result = spawnSync('node', ['scripts/build-llm-pack.mjs', '--check'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toContain('[docs:check] OK');
+    expect(`${result.stdout}${result.stderr}`).toContain(GUIDE_TAG);
+  });
+
+  it('in-app prompts stay in lockstep with the Part 9 contract', async () => {
+    const { buildCoDirectorSystemPrompt } = await import('../ai/coDirectorBrain');
+    const prompt = buildCoDirectorSystemPrompt({
+      project: {
+        doc: { beats: [], globalLayers: [], format: { aspectRatio: '16:9' }, brandKit: {} },
+        intentLedger: { beats: [], decisions: [], openQuestions: [] },
+        aiFlightLog: [],
+      } as never,
+      selectedBeatId: null,
+      selectedLayerId: null,
+    });
+    for (const tool of ['inspectSkillCatalog', 'composeBeatFromSceneTree', 'renderStoryboardContactSheet', 'runVisionStoryboardCritic', 'replaceBeatAtomic']) {
+      expect(prompt, `prompt missing ${tool}`).toContain(tool);
+    }
+    expect(prompt).toContain('never a text-Judge retry loop');
+    expect(prompt).toContain('must never appear in film copy');
+  });
+});

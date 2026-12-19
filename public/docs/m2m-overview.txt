@@ -1,6 +1,6 @@
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -89,6 +89,14 @@ the spec). Rules:
 If you cannot fetch the URLs above, the human can paste you the files
 (`llms-full.txt` contains everything, including the sample project). Work from
 whatever you were given; never guess field names you have not seen.
+
+## 3b. What's new in v0.13 (Phase 1)
+
+- **Semantic Layout Compiler:** optional `beat.sceneTree` (declarative `StageRoot` AST with `Column`/`Row`/`Grid`/`Stack`/`Text`/`Metric`/`Widget`/`SkillComponent`/`HeroCanvas`) compiles to native layers for the active orientation — `typeScale` + `maxLines` run through an optical fitter (binary search, `1.4mu` floor) so text never breaks mid-word.
+- **1-Click Reflow:** flip the whole film `16:9 ↔ 9:16 ↔ 1:1 ↔ 4:5` from Style/Format without re-running AI generation; SceneTree-backed beats recompile deterministically with ids preserved.
+- **Camera-Safe Framing Lock:** reading text always stays inside `3–97% × 4–96%` after `camera.zoom`/moves/path stops are applied.
+- **Lossless Sanitizer + Single-Shot Vision Critic:** zero silent layer deletions, circular intent preserved as circles, Plan-UI copy blocked; visual review = one contact-sheet pass with ≤3 findings repaired through `replaceBeatAtomic` (single-Undo + auto-rollback) — no blind text-only per-beat Judge loops.
+- **Skill v2.1:** orientation-polymorphic packages (`grid.byAspectRatio`, `plates[].flow`, `responsive` component sizing, `visualCriticRubric`, `maxHeadlineWordsByAspectRatio`); v2.0 stays fully compatible.
 
 ## 4. How the human uses your JSON
 

@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Art Director &amp; Anti-Slop Taste Guide — M2M Studio</title>
-<meta name="description" content="M2M Studio — Art Director &amp; Anti-Slop Taste Guide — part of the M2M Studio guide for AI assistants (Guide v0.12.14). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.12.14" />
+<meta name="description" content="M2M Studio — Art Director &amp; Anti-Slop Taste Guide — part of the M2M Studio guide for AI assistants (Guide v0.13.00). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.13.00" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-art-director.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Art Director &amp; Anti-Slop Taste Guide</h1>
-<p><strong>M2M AI Guide v0.12.14</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-art-director.txt">/docs/m2m-art-director.txt</a></p>
+<p><strong>M2M AI Guide v0.13.00</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-art-director.txt">/docs/m2m-art-director.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Art Director &amp; Anti-Slop Taste Guide
 
-&gt; **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -95,6 +95,18 @@ When an active Taste Skill (`public/docs/skills/&lt;id&gt;/SKILL.md` + `componen
 ```
 
 ---
+
+## 3b. Semantic Layout Compiler workflow (v0.13)
+
+Replace manual `x/y` pixel-guessing with the compiler pipeline:
+
+1. **Compose intent** as a `SceneTree`: `StageRoot` flow (`autoSplitToStack` for responsive split/stack), `Column`/`Row`/`Grid` for structure, `Text` nodes with `typeScale` + `maxLines` (never raw `fontSizeMu`), one `HeroCanvas` per beat for bespoke art/3D (`0..1000` local artboard, groupId `hero:&lt;beat&gt;:&lt;canvas&gt;`).
+2. **Compile** (`composeBeatFromSceneTree`): safe-chrome insets from skill grid bands + `globalLayers` + watermark → flex layout with measured text heights → optical fitter (binary search, no mid-word breaks) → native layers.
+3. **Lock the camera:** `enforceCameraSafe` re-projects reading text under every frame and clamps zoom/pan so nothing clips `3–97% × 4–96%`.
+4. **Sanitize losslessly:** circles stay circles, numbers clamp, copy leaks scrub, duplicate ids rename — zero deletions.
+5. **Reflow** any time: `reflowFilmOrientation` recompiles SceneTree beats for the new aspect in one Undo.
+
+Orientation laws: portrait = vertical stack (≤2 grid columns), landscape = split Row, square = compact stack. Headlines budget words tighter on `9:16` (`copyRules.maxHeadlineWordsByAspectRatio`).
 
 ## 4. Skill v2 Compiled Package Contract (`skill.json`)
 

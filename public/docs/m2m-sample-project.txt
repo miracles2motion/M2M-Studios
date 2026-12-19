@@ -53,7 +53,20 @@
   },
   "beats": [
     {
-      "id": "beat-1",
+      "sceneTree": {
+      "node": "StageRoot",
+      "flow": "autoSplitToStack",
+      "gap": "normal",
+      "children": [
+        { "node": "Column", "gap": "normal", "children": [
+          { "node": "Text", "id": "s1-headline", "typeScale": "headline", "text": "A tiny film you can copy", "maxLines": 3 },
+          { "node": "Text", "id": "s1-body", "typeScale": "body", "text": "This beat's layout recompiles cleanly for 16:9 and 9:16." }
+        ] },
+        { "node": "HeroCanvas", "id": "s1-hero", "minHeightPct": 24,
+          "artLayers": [ { "id": "s1-glyph", "kind": "vector", "vectorPrimitive": "path", "vectorPathData": "M20 100 L180 100 L100 20", "vectorViewBox": "0 0 200 200", "x": 500, "y": 500, "width": 480, "z": 1 } ] }
+      ]
+    },
+    "id": "beat-1",
       "role": "hook",
       "displayName": "Hook — the promise",
       "durationSec": 3.5,

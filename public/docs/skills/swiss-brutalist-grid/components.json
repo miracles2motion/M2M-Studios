@@ -86,7 +86,10 @@
         "z": 3,
         "widthPct": 35
       }
-    ]
+    ],
+    "responsive": {
+      "sizing": "fill"
+    }
   },
   {
     "id": "swiss-vermilion-stamp",
@@ -128,7 +131,10 @@
         "z": 2,
         "widthPct": 22
       }
-    ]
+    ],
+    "responsive": {
+      "sizing": "fill"
+    }
   },
   {
     "id": "swiss-kpi-cell",
@@ -200,7 +206,10 @@
         "z": 3,
         "widthPct": 24
       }
-    ]
+    ],
+    "responsive": {
+      "sizing": "fill"
+    }
   },
   {
     "id": "swiss-masthead-strip",
@@ -266,7 +275,10 @@
         "widthPct": 84,
         "heightScale": 0.1
       }
-    ]
+    ],
+    "responsive": {
+      "sizing": "fill"
+    }
   },
   {
     "id": "swiss-statement-block",
@@ -315,7 +327,10 @@
         "z": 2,
         "widthPct": 41
       }
-    ]
+    ],
+    "responsive": {
+      "sizing": "fill"
+    }
   },
   {
     "id": "swiss-cta-bar",
@@ -357,6 +372,9 @@
         "z": 2,
         "widthPct": 32
       }
-    ]
+    ],
+    "responsive": {
+      "sizing": "fill"
+    }
   }
 ]

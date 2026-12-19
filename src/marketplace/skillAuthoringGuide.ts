@@ -52,6 +52,88 @@ Every M2M Taste Skill must define **6 parts**:
 
 ---
 
+## Skill v2.1 — Orientation-Polymorphic Authoring (M2M v0.13)
+
+**Skill v2.1 is strictly additive.** Every v2.0 field keeps its meaning; v2.1 only adds orientation-aware overrides so ONE package compiles cleanly to **9:16, 16:9, 1:1 and 4:5** without widescreen-only width traps. Set \`skillVersion: "2.1"\` when you use any field below; \`skillVersion: "2.0"\` remains valid for packages that do not.
+
+### What v2.1 adds
+
+1. **\`grid.byAspectRatio\`** — per-orientation grid overrides keyed by \`"9:16" | "16:9" | "1:1" | "4:5"\`. Each entry may override \`columns\`, \`marginPct\`, \`gutterPct\`, \`columnStartsPct\`, \`spanWidthsPct\` and \`bands\` (\`headerY\` / \`bodyY\` / \`footerY\`). Omitted aspects fall back to the authored v2.0 grid. Portrait rule of thumb: **≤2 columns on 9:16** (the compiler also clamps Grid density to ≤2 on 9:16).
+2. **\`plates[].flow\`** — the StageRoot flow the Semantic Layout Compiler uses when this plate composes a beat: \`"autoSplitToStack" | "column" | "row" | "heroBackdrop" | "centeredStatement"\`. \`autoSplitToStack\` compiles to a 2-column Row on landscape and a vertical Header → Hero/Body → Footer stack on portrait.
+3. **\`plates[].byAspectRatio\`** — per-orientation plate behavior: \`headerAlign\` (\`"left" | "center" | "right"\`), \`heroPlacement\` (\`"aboveHeader" | "belowHeader" | "inline" | "rightColumn"\`), \`maxHeadlineWords\`.
+4. **\`components[].responsive\`** — orientation-aware stamp sizing:
+   \`\`\`json
+   "responsive": {
+     "sizing": "fill",
+     "minWidthPx": 280,
+     "maxWidthPctByAspectRatio": { "9:16": 84, "16:9": 38, "1:1": 68 },
+     "preserveTiltDeg": true
+   }
+   \`\`\`
+   \`sizing\` is \`"hug" | "fill" | "fixed"\`. Never author a single hardcoded widescreen width as the only budget — give \`maxWidthPctByAspectRatio\` so portrait fills its Flex slot (legacy v2.0 cards without \`responsive\` are auto-adapted: \`widthPct × 1.75\` clamped to \`84%\` on 9:16).
+5. **\`copyRules.maxHeadlineWordsByAspectRatio\`** — per-orientation headline word budgets, e.g. \`{"9:16": 6, "16:9": 10}\`. Portrait headlines are tighter by design.
+6. **\`visualCriticRubric\`** — **3–5 concise visual checkpoints** consumed by the single-shot Vision Storyboard Critic (one contact-sheet pass, ≤3 findings). Write observable rules, not taste prose: e.g. \`"Zero duplicated labels, zero mid-word breaks, and zero camera-sliced headlines."\`
+
+### v2.1 copy-paste template (output as a \`.md\` file)
+
+\`\`\`markdown
+---
+id: your-skill-slug
+skillVersion: "2.1"
+name: Your Skill Name
+dimensionProfile: 2d
+category: editorial
+autoinvoke: true
+tagline: One crisp sentence defining the aesthetic and pacing.
+motionSignature:
+  entrance: editorialMaskSlide
+  easing: easeOut
+  transitionOut: baselineMaskWipe
+  staggerSec: 0.08
+---
+
+# Your Skill Name (Skill v2.1)
+
+grid:
+  columns: 6
+  marginPct: 8
+  gutterPct: 2
+  bands: { headerY: [8, 20], bodyY: [22, 82], footerY: [84, 92] }
+  byAspectRatio:
+    "9:16": { columns: 2, marginPct: 8, bands: { headerY: [8, 20], bodyY: [22, 82], footerY: [84, 92] } }
+    "16:9": { columns: 6, marginPct: 8, bands: { headerY: [8, 20], bodyY: [22, 82], footerY: [84, 92] } }
+
+plates:
+  - id: cover
+    flow: autoSplitToStack
+    byAspectRatio:
+      "9:16": { headerAlign: left, heroPlacement: belowHeader, maxHeadlineWords: 6 }
+      "16:9": { headerAlign: left, heroPlacement: inline, maxHeadlineWords: 10 }
+
+components:
+  - id: your-hero-card
+    responsive: { sizing: fill, minWidthPx: 280, maxWidthPctByAspectRatio: { "9:16": 84, "16:9": 38 } }
+
+copyRules:
+  maxHeadlineWordsByAspectRatio: { "9:16": 6, "16:9": 10 }
+
+visualCriticRubric:
+  - Headline fits its column with no mid-word breaks.
+  - No reading text inside the grid margins; global chrome never overlaps beat text.
+  - One dominant focal hero per beat — never plain stacked generic boxes.
+\`\`\`
+
+### Canonical enums (v0.13) — zero legacy traps
+
+- \`motionSignature.easing\`: \`auto | linear | easeIn | easeOut | easeInOut | expoOut | expoInOut | quintOut | quintInOut | springGentle | springBouncy | overshootSnap | elasticBounce\`. **Never author \`easeOutExpo\`** — the importer maps it to \`easeOut\` with a notice; native canonical values are preserved.
+- \`plates[].flow\` and \`grid.byAspectRatio\` keys above are exhaustive — do not invent flows or aspect keys.
+- \`responsive.sizing\`: \`hug | fill | fixed\` only.
+- \`skillVersion\`: \`"2.0" | "2.1"\` only.
+
+### Legacy v2.0 → v2.1 auto-adapter
+
+Importing a \`skillVersion: "2.0"\` package stays lossless: \`upgradeSkillToV21\` adds \`grid.byAspectRatio\` (portrait content band ×1.75 clamped ≤84%, ≤2 portrait columns), \`plates[].flow\` + \`byAspectRatio\` presets, \`components[].responsive\` hints, \`copyRules.maxHeadlineWordsByAspectRatio\` and a default \`visualCriticRubric\` — identity, palette, bands, component layers and copy rules are preserved byte-for-byte, and re-running the upgrade is a deep-equal no-op.
+
 ## Copy-Paste Template (Output as a \`.md\` File)
 
 \`\`\`markdown

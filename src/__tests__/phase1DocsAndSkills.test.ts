@@ -147,7 +147,7 @@ describe('Phase 1 — 3-Layer Anti-Slop Docs, 11 Taste Skills & Component Hydrat
       goldenExemplar: { slopSummary: string; skillBeatJson: Record<string, unknown> };
       components: SkillComponentRecipe[];
     };
-    expect(pkg.skillVersion).toBe('2.0');
+    expect(pkg.skillVersion).toBe('2.1'); // Phase 1 (Part 9): bundled reference package upgraded to Skill v2.1
     expect(pkg.docPatch.renderMode).toBe('2dMinimal');
     expect(pkg.docPatch.background.stageMood).toBe('warmPaper');
     expect(pkg.docPatch.background.lightingRig).toBe('flatCatalog');

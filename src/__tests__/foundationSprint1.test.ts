@@ -83,6 +83,6 @@ describe('Foundation Sprint 1 — speed discipline (audit §4)', () => {
     // v0.12.12: the MotionStage prompt now documents the document-root
     // operations (patchDocument / upsertDefinition / global-layer IDs) that
     // the agent must be able to use. Still flags runaway per-round growth.
-    expect(system.length).toBeLessThanOrEqual(34_000);
+    expect(system.length).toBeLessThanOrEqual(34_500); // re-baselined 34k→34.5k for v0.13.0 Part 9 tool-routing contract
   });
 });

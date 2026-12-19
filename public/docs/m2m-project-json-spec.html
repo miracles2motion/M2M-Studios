@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.12.14). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.12.14" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.13.00). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.13.00" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.12.14</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.13.00</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -181,6 +181,33 @@ Studio's Plan / Agreements labels are assigned from beat order, starting at 1 (m
 - **OneTake continuous spline (C1 Catmull-Rom)**: per-beat `camera.splinePoints` (2–8 `{ x, y, z }`) rides a C1 spline across the beat; optional `camera.splineLookAt` (2–8 `{ x, y, z }`) and `camera.splineFocalMm` (2–8 numbers 16–200) ride with the same progress. A doc-level `camera3dPath` film spline overrides both. Stage preview and MP4 export sample the same spline math; without any path the frame is exactly the legacy move.
 
 ---
+
+### 2b. `sceneTree` — declarative layout AST (optional, v0.13)
+
+`beat.sceneTree` is an optional, reversible layout AST. When present, the Semantic Layout Compiler re-derives `beat.layers` for the active orientation (used by 1-Click Reflow and `composeBeatFromSceneTree`); without it, beats stay raw/manual and are never mutated by reflow.
+
+```json
+&quot;sceneTree&quot;: {
+  &quot;node&quot;: &quot;StageRoot&quot;,
+  &quot;flow&quot;: &quot;autoSplitToStack&quot;,
+  &quot;gap&quot;: &quot;normal&quot;,
+  &quot;safeChromeMargin&quot;: true,
+  &quot;children&quot;: [
+    { &quot;node&quot;: &quot;Column&quot;, &quot;gap&quot;: &quot;normal&quot;, &quot;children&quot;: [
+      { &quot;node&quot;: &quot;Text&quot;, &quot;id&quot;: &quot;b1-kicker&quot;, &quot;typeScale&quot;: &quot;caption&quot;, &quot;text&quot;: &quot;CHAPTER ONE&quot;, &quot;align&quot;: &quot;left&quot; },
+      { &quot;node&quot;: &quot;Text&quot;, &quot;id&quot;: &quot;b1-headline&quot;, &quot;typeScale&quot;: &quot;display&quot;, &quot;text&quot;: &quot;One honest headline&quot;, &quot;align&quot;: &quot;left&quot;, &quot;maxLines&quot;: 3 },
+      { &quot;node&quot;: &quot;Text&quot;, &quot;id&quot;: &quot;b1-body&quot;, &quot;typeScale&quot;: &quot;body&quot;, &quot;text&quot;: &quot;Body copy measured to fit.&quot;, &quot;align&quot;: &quot;left&quot; }
+    ] },
+    { &quot;node&quot;: &quot;HeroCanvas&quot;, &quot;id&quot;: &quot;b1-hero&quot;, &quot;minHeightPct&quot;: 26,
+      &quot;artLayers&quot;: [ { &quot;id&quot;: &quot;glyph&quot;, &quot;kind&quot;: &quot;vector&quot;, &quot;vectorPrimitive&quot;: &quot;path&quot;, &quot;vectorPathData&quot;: &quot;M20 100 L180 100&quot;, &quot;vectorViewBox&quot;: &quot;0 0 200 200&quot;, &quot;x&quot;: 500, &quot;y&quot;: 500, &quot;width&quot;: 520, &quot;z&quot;: 1 } ] }
+  ]
+}
+```
+
+- **Node kinds:** `StageRoot` (`flow`: `autoSplitToStack | column | row | heroBackdrop | centeredStatement`; `gap`: `none | tight | normal | relaxed | airy`; `padding`; `align`; `justify`; `safeChromeMargin`), `Column`, `Row`, `Grid` (`columns`, `gap`), `Stack`, `Text` (`typeScale`: `display | headline | title | subtitle | body | mono | caption`; `maxLines`; `align`: `left | center | right`; `boxStyle`), `Metric`, `Widget`, `SkillComponent` (`componentRef` resolved against the active skill catalog — unknown refs surface explicit valid-ID errors), `HeroCanvas`.
+- **`HeroCanvas` local artboard:** `artLayers` positions/sizes live in `0..1000` local coordinates (`(500,500)` = center; `width` in local units) and project aspect-preserving into the compiler-allocated rectangle. All emitted hero layers share `groupId: &quot;hero:&lt;beatId&gt;:&lt;canvasId&gt;&quot;`; compiled text layers share `groupId: &quot;scene:&lt;beatId&gt;&quot;`.
+- **Optical typography:** `typeScale` maps to `fontSizeMu` (portrait display sizes step down); `measureTextBox` binary-searches down to a `1.4mu` floor until `lineCount ≤ maxLines` and no mid-word break. Text height is always measured — never stretched (`heightScale` distortion is forbidden on text/metric).
+- **Sanitizer guarantees (always runs, never destructive):** `boxStyle.radiusPx &gt;= 500` or `vectorCornerRadius &gt;= 50` on a square box normalizes to `vectorPrimitive: &quot;circle&quot;`/`&quot;ellipse&quot;` — never `roundedRectangle`; `heightScale` clamps to `0.1..3`, `vectorCornerRadius` to `≤50`, `inSec` below duration; duplicate layer ids are renamed (`-dup2`) so both survive; Plan-UI phrases are scrubbed from copy while the layer is kept.
 
 ## 3. Layer (one stage element)
 

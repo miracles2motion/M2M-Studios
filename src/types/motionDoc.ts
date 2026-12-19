@@ -1940,6 +1940,10 @@ export const beatNodeObjectSchema = z.object({
   durationBeats: z.number().min(0.25).max(128).optional(),
   // Freeform spatial layers (primary M2+ representation)
   layers: z.array(stageLayerSchema).default([]),
+  // Phase 1 (v0.13): declarative SceneTree AST — compiled to `layers` per
+  // orientation by the Semantic Layout Compiler. Additive + optional: legacy
+  // MotionDocs (no sceneTree) are untouched.
+  sceneTree: z.unknown().optional(),
   foregroundSplitZ: z.number().min(-240).max(240).optional(),
   // Blueprint R3: component instances, expanded into layers by normalizeMotionDoc.
   componentInstances: z.array(componentInstanceSchema).max(24).optional(),

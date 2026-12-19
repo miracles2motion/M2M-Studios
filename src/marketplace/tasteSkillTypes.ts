@@ -45,6 +45,19 @@ export interface SkillComponentRecipe {
   colorRoles?: Record<string, 'surface' | 'card' | 'ink' | 'mutedInk' | 'border' | 'accent' | 'secondary' | 'contrastInk'>;
   slots?: string[];
   layers: SkillRecipeLayer[];
+  /** Skill v2.1 — orientation-aware stamp sizing (legacy recipes omit it). */
+  responsive?: {
+    sizing: 'hug' | 'fill' | 'fixed';
+    /** Spec (Part 7): hard floor for the stamped root box. */
+    minWidthPx?: number;
+    /** Spec (Part 7): per-orientation width ceilings (e.g. {"9:16": 84, "16:9": 38}). */
+    maxWidthPctByAspectRatio?: Record<string, number>;
+    /** Keep the authored tilt when the stamp is re-flowed. */
+    preserveTiltDeg?: boolean;
+    /** Convenience width (percent) when a single budget fits all orientations. */
+    widthPct?: number;
+    minHeightPct?: number;
+  };
 }
 
 export interface SkillDocPatch {
@@ -78,6 +91,20 @@ export type SkillChromeLayer = SkillRecipeLayer & { placement?: 'belowBeat' | 'a
 // The array-compatible view keeps existing callers typed while `globalLayers` remains available.
 export type SkillChrome = (SkillChromeLayer[] & { globalLayers?: SkillChromeLayer[] }) | { globalLayers: SkillChromeLayer[]; length?: undefined; some?: undefined; [key: string]: unknown };
 
+/** Skill v2.1 — orientation-polymorphic grid overrides keyed by "16:9" | "9:16" | "1:1" | "4:5". */
+export interface SkillGridByAspectRatio {
+  columns?: number;
+  marginPct?: number;
+  gutterPct?: number;
+  columnStartsPct?: number[];
+  spanWidthsPct?: Record<string, number>;
+  bands?: {
+    headerY: [number, number];
+    bodyY: [number, number];
+    footerY: [number, number];
+  };
+}
+
 export interface SkillGridSpec {
   columns: number;
   marginPct: number;
@@ -89,6 +116,8 @@ export interface SkillGridSpec {
     bodyY: [number, number];
     footerY: [number, number];
   };
+  /** Skill v2.1 — per-orientation overrides (legacy v2.0 grids omit this). */
+  byAspectRatio?: Partial<Record<string, SkillGridByAspectRatio>>;
 }
 
 export interface SkillPlateSlot {
@@ -102,6 +131,13 @@ export interface SkillPlateSlot {
   componentId?: string;
 }
 
+/** Skill v2.1 — per-orientation plate behavior. */
+export interface SkillPlateByAspectRatio {
+  headerAlign?: 'left' | 'center' | 'right';
+  heroPlacement?: 'aboveHeader' | 'belowHeader' | 'inline';
+  maxHeadlineWords?: number;
+}
+
 export interface SkillPlateSpec {
   id: string;
   name: string;
@@ -110,6 +146,10 @@ export interface SkillPlateSpec {
   camera?: SkillBeatDefaults['camera'];
   colorMode?: 'dark' | 'light' | 'accent';
   backgroundOverride?: Record<string, unknown>;
+  /** Skill v2.1 — StageRoot flow used when this plate composes a beat. */
+  flow?: 'autoSplitToStack' | 'column' | 'row' | 'heroBackdrop' | 'centeredStatement';
+  /** Skill v2.1 — per-orientation overrides (legacy plates omit this). */
+  byAspectRatio?: Partial<Record<string, SkillPlateByAspectRatio>>;
 }
 
 export interface SkillRulesSpec {
@@ -137,6 +177,8 @@ export interface SkillCopyRules {
   maxBodyChars: number;
   bannedPhrases: string[];
   requireBriefNumbersOnly: boolean;
+  /** Skill v2.1 — orientation-aware headline word budgets (e.g. "9:16": 6). */
+  maxHeadlineWordsByAspectRatio?: Partial<Record<string, number>>;
 }
 
 export interface SkillVariationKnobs {
@@ -229,6 +271,8 @@ export interface TasteSkillSpec {
   thingDefinitions?: MotionDoc['thingDefinitions'];
   grid?: SkillGridSpec;
   plates?: SkillPlateSpec[];
+  /** Skill v2.1 — single-shot vision critic rubric (prompt lines for runVisionStoryboardCritic). */
+  visualCriticRubric?: string[];
   rules?: SkillRulesSpec;
   copyRules?: SkillCopyRules;
   goldenExemplar?: { slopSummary: string; skillBeatJson: Record<string, unknown> };

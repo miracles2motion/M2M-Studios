@@ -1,6 +1,6 @@
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -45,6 +45,13 @@ You can also import from **Settings → Import Project JSON**.
   narration or music-only, brand colours, the exact numbers to show.
 - Ask the AI to confirm: *"Did you lock a Taste Skill, keep camera motion
   restrained, keep narration as spoken words only, and run the self-check list?"*
+
+## Reflow, Vector Trace v2 & MCP (v0.13)
+
+- **1-Click Orientation Reflow:** after import, flip the whole film with Style / Format → **Reflow Film to Orientation** (`16:9 ↔ 9:16 ↔ 1:1 ↔ 4:5`). SceneTree-backed beats recompile deterministically (ids preserved, single Undo); raw beats stay untouched until they carry a `sceneTree`.
+- **Vector Trace Engine v2:** trace uploaded art/logos in place with `traceImageToVectors` (`celArt | logo | silhouette`) — grouped cubic-Bezier layers, source raster hidden.
+- **Agent tools:** connecting Claude/Cursor/Gemini to a live Studio session exposes the canonical tools (`inspectSkillCatalog`, `composeBeatFromSceneTree`, `measureSceneLayout`, `renderStoryboardContactSheet`, `runVisionStoryboardCritic`, `replaceBeatAtomic`, `reflowFilmOrientation`, `traceImageToVectors`, `upgradeSkillToV21`) — the same deterministic operations the in-app Co-Director uses. MCP Server endpoint/CLI details ship with the Phase 3 (v0.13.2) release; the tool contracts above are final today.
+- **Vision review instead of import QA roulette:** films are reviewed from one Settled contact sheet pass with ≤3 findings — repairs apply as single-Undo atomic beat replacements.
 
 ## After import
 
