@@ -100,7 +100,7 @@ describe('Co-Director Taste Skill Wiring & Live Production Fixes', () => {
     for (const comp of skill!.components.slice(0, 3)) {
       expect(prompt).toContain(comp.id);
     }
-    expect(prompt.length).toBeLessThan(36_000); // re-baselined 35k→36k for v0.12.12 document-root op docs
+    expect(prompt.length).toBeLessThan(36_500); // re-baselined 35k→36k→36.5k (v0.13.0 Part 9 tool-routing + copy-hygiene contract)
   });
 
   it('silences layoutGuard entrance-repetition nag when tasteSkillId or motionSignature is set', () => {

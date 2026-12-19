@@ -1,6 +1,6 @@
 # M2M Studio — Taste Extractor (Reference → Reusable Skill)
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Use this workflow to reverse-engineer **any reference video, storyboard, design system, or existing `.project.json`** into a standardized M2M Taste Skill (`SKILL.md` + `components.json`) that any AI assistant can reuse deterministically.
 
@@ -91,6 +91,17 @@ Follow the frontmatter with:
 Marketplace accepts `SKILL.md` alone, `skill.json` plus `components.json`, or a Markdown file with labeled `json skill-components` and `json skill-doc-patch` fences. Authored recipe IDs and nested layer data win over Cheat-Sheet synthesis. Every authored recipe must include an ID; only Cheat-Sheet entries whose IDs have no authored recipe are synthesized and explicitly reported. Import diagnostics show parsed tokens, authored/synthesized counts, WCAG ratios in both modes, and collisions. Re-importing an existing ID offers **Save copy** (`id-2`, `id-3`, …) or **Update existing**; it never overwrites silently. Export provides Markdown plus both package JSON files and preserves `skillId` when distinct from `id`. Compiler errors stay visible and require an explicit save choice; companion IDs and versions must match. OpenUI imports stay on the OpenUI compiler and may use a compact, lossless recipe block in their lean Markdown.
 
 ---
+
+## 2b. Extract Skill v2.1 orientation data (v0.13)
+
+When reverse-engineering a reference system for M2M v0.13, also extract:
+
+- **`grid.byAspectRatio`** — measure the system's margins/band positions at `9:16` and `16:9` (portrait bands sit lower/tighter; ≤2 columns on `9:16`). Emit both keys; keep the authored v2.0 grid as fallback.
+- **`plates[].flow`** — does the system split side-by-side on desktop (`autoSplitToStack`) or stack vertically? Set `flow` plus per-orientation `headerAlign` / `heroPlacement` / `maxHeadlineWords`.
+- **Component `responsive` sizing** — for each stampable component record `{ "sizing": "fill|hug|fixed", "minWidthPx": N, "maxWidthPctByAspectRatio": { "9:16": A, "16:9": B } }`. Never emit a single widescreen-only width as the only budget.
+- **`copyRules.maxHeadlineWordsByAspectRatio`** — count headline words in portrait vs landscape captures (e.g. `{"9:16": 6, "16:9": 10}`).
+- **`visualCriticRubric`** — write 3–5 CONCRETE, observable visual checkpoints the Vision Storyboard Critic can verify from a contact sheet (e.g. "Zero duplicated labels, zero mid-word breaks, and zero camera-sliced headlines."). No vague taste prose.
+- Set `skillVersion: "2.1"` on the package; v2.0-only packages remain importable and upgrade via `upgradeSkillToV21`.
 
 ## 3. Extract 6–10 Reusable Components (`components.json`)
 

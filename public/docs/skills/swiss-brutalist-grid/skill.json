@@ -1,5 +1,5 @@
 {
-  "skillVersion": "2.0",
+  "skillVersion": "2.1",
   "id": "swiss-brutalist-grid",
   "name": "Swiss Brutalist Grid",
   "tagline": "International Typographic Style on warm grid paper with 6-column hairlines, zero glass, and disciplined masked reveals.",
@@ -89,7 +89,14 @@
     "columns": 6,
     "marginPct": 8,
     "gutterPct": 2,
-    "columnStartsPct": [8, 22.3, 36.7, 51, 65.3, 79.7],
+    "columnStartsPct": [
+      8,
+      22.3,
+      36.7,
+      51,
+      65.3,
+      79.7
+    ],
     "spanWidthsPct": {
       "1": 12.3,
       "2": 26.7,
@@ -99,9 +106,90 @@
       "6": 84
     },
     "bands": {
-      "headerY": [8, 20],
-      "bodyY": [22, 82],
-      "footerY": [84, 92]
+      "headerY": [
+        8,
+        20
+      ],
+      "bodyY": [
+        22,
+        82
+      ],
+      "footerY": [
+        84,
+        92
+      ]
+    },
+    "byAspectRatio": {
+      "9:16": {
+        "columns": 2,
+        "marginPct": 8,
+        "gutterPct": 2,
+        "columnStartsPct": [
+          8,
+          22.3,
+          36.7,
+          51,
+          65.3,
+          79.7
+        ],
+        "spanWidthsPct": {
+          "1": 12.3,
+          "2": 26.7,
+          "3": 41,
+          "4": 55.3,
+          "5": 69.7,
+          "6": 84
+        },
+        "bands": {
+          "headerY": [
+            8,
+            20
+          ],
+          "bodyY": [
+            22,
+            82
+          ],
+          "footerY": [
+            84,
+            92
+          ]
+        }
+      },
+      "16:9": {
+        "columns": 6,
+        "marginPct": 8,
+        "gutterPct": 2,
+        "columnStartsPct": [
+          8,
+          22.3,
+          36.7,
+          51,
+          65.3,
+          79.7
+        ],
+        "spanWidthsPct": {
+          "1": 12.3,
+          "2": 26.7,
+          "3": 41,
+          "4": 55.3,
+          "5": 69.7,
+          "6": 84
+        },
+        "bands": {
+          "headerY": [
+            8,
+            20
+          ],
+          "bodyY": [
+            22,
+            82
+          ],
+          "footerY": [
+            84,
+            92
+          ]
+        }
+      }
     }
   },
   "plates": [
@@ -110,59 +198,268 @@
       "name": "Cover Plate",
       "description": "Asymmetric flush-left masthead with vermilion folio tag and oversized grotesque headline.",
       "slots": [
-        { "slot": "folioTag", "kind": "text", "x": 19, "y": 14, "widthPct": 22, "fontSizeMu": 2.8, "align": "center", "componentId": "swiss-vermilion-stamp" },
-        { "slot": "headline", "kind": "text", "x": 43, "y": 44, "widthPct": 69.7, "fontSizeMu": 10.5, "align": "left" },
-        { "slot": "subtitle", "kind": "text", "x": 36, "y": 72, "widthPct": 55.3, "fontSizeMu": 4.2, "align": "left" }
-      ]
+        {
+          "slot": "folioTag",
+          "kind": "text",
+          "x": 19,
+          "y": 14,
+          "widthPct": 22,
+          "fontSizeMu": 2.8,
+          "align": "center",
+          "componentId": "swiss-vermilion-stamp"
+        },
+        {
+          "slot": "headline",
+          "kind": "text",
+          "x": 43,
+          "y": 44,
+          "widthPct": 69.7,
+          "fontSizeMu": 10.5,
+          "align": "left"
+        },
+        {
+          "slot": "subtitle",
+          "kind": "text",
+          "x": 36,
+          "y": 72,
+          "widthPct": 55.3,
+          "fontSizeMu": 4.2,
+          "align": "left"
+        }
+      ],
+      "flow": "column",
+      "byAspectRatio": {
+        "9:16": {
+          "headerAlign": "left",
+          "heroPlacement": "belowHeader",
+          "maxHeadlineWords": 6
+        },
+        "16:9": {
+          "headerAlign": "left",
+          "heroPlacement": "inline",
+          "maxHeadlineWords": 10
+        }
+      }
     },
     {
       "id": "index",
       "name": "Index Plate",
       "description": "Two-column structured index grid for chapter previews or feature taxonomy.",
       "slots": [
-        { "slot": "masthead", "kind": "text", "x": 50, "y": 14, "widthPct": 84, "fontSizeMu": 2.8, "align": "left", "componentId": "swiss-masthead-strip" },
-        { "slot": "cardLeft", "kind": "shape", "x": 28.5, "y": 54, "widthPct": 41, "componentId": "swiss-index-card" },
-        { "slot": "cardRight", "kind": "shape", "x": 71.5, "y": 54, "widthPct": 41, "componentId": "swiss-index-card" }
-      ]
+        {
+          "slot": "masthead",
+          "kind": "text",
+          "x": 50,
+          "y": 14,
+          "widthPct": 84,
+          "fontSizeMu": 2.8,
+          "align": "left",
+          "componentId": "swiss-masthead-strip"
+        },
+        {
+          "slot": "cardLeft",
+          "kind": "shape",
+          "x": 28.5,
+          "y": 54,
+          "widthPct": 41,
+          "componentId": "swiss-index-card"
+        },
+        {
+          "slot": "cardRight",
+          "kind": "shape",
+          "x": 71.5,
+          "y": 54,
+          "widthPct": 41,
+          "componentId": "swiss-index-card"
+        }
+      ],
+      "flow": "column",
+      "byAspectRatio": {
+        "9:16": {
+          "headerAlign": "left",
+          "heroPlacement": "belowHeader",
+          "maxHeadlineWords": 6
+        },
+        "16:9": {
+          "headerAlign": "left",
+          "heroPlacement": "inline",
+          "maxHeadlineWords": 10
+        }
+      }
     },
     {
       "id": "specSheet",
       "name": "Spec Sheet Plate",
       "description": "Asymmetric 2:4 split pairing a left-rail cobalt spec header with structured right-column details.",
       "slots": [
-        { "slot": "specLabel", "kind": "text", "x": 21.3, "y": 28, "widthPct": 26.7, "fontSizeMu": 2.8, "align": "left" },
-        { "slot": "specTitle", "kind": "text", "x": 21.3, "y": 44, "widthPct": 26.7, "fontSizeMu": 6.6, "align": "left" },
-        { "slot": "specBody", "kind": "text", "x": 64.3, "y": 48, "widthPct": 55.3, "fontSizeMu": 4.2, "align": "left" }
-      ]
+        {
+          "slot": "specLabel",
+          "kind": "text",
+          "x": 21.3,
+          "y": 28,
+          "widthPct": 26.7,
+          "fontSizeMu": 2.8,
+          "align": "left"
+        },
+        {
+          "slot": "specTitle",
+          "kind": "text",
+          "x": 21.3,
+          "y": 44,
+          "widthPct": 26.7,
+          "fontSizeMu": 6.6,
+          "align": "left"
+        },
+        {
+          "slot": "specBody",
+          "kind": "text",
+          "x": 64.3,
+          "y": 48,
+          "widthPct": 55.3,
+          "fontSizeMu": 4.2,
+          "align": "left"
+        }
+      ],
+      "flow": "column",
+      "byAspectRatio": {
+        "9:16": {
+          "headerAlign": "left",
+          "heroPlacement": "belowHeader",
+          "maxHeadlineWords": 6
+        },
+        "16:9": {
+          "headerAlign": "left",
+          "heroPlacement": "inline",
+          "maxHeadlineWords": 10
+        }
+      }
     },
     {
       "id": "dataPlate",
       "name": "Data Plate",
       "description": "Three-column tabular KPI ledger band with zero-radius borders and brief-bound metrics.",
       "slots": [
-        { "slot": "plateTitle", "kind": "text", "x": 43, "y": 22, "widthPct": 69.7, "fontSizeMu": 6.6, "align": "left" },
-        { "slot": "kpiLeft", "kind": "shape", "x": 21.3, "y": 58, "widthPct": 26.7, "componentId": "swiss-kpi-cell" },
-        { "slot": "kpiCenter", "kind": "shape", "x": 50, "y": 58, "widthPct": 26.7, "componentId": "swiss-kpi-cell" },
-        { "slot": "kpiRight", "kind": "shape", "x": 78.7, "y": 58, "widthPct": 26.7, "componentId": "swiss-kpi-cell" }
-      ]
+        {
+          "slot": "plateTitle",
+          "kind": "text",
+          "x": 43,
+          "y": 22,
+          "widthPct": 69.7,
+          "fontSizeMu": 6.6,
+          "align": "left"
+        },
+        {
+          "slot": "kpiLeft",
+          "kind": "shape",
+          "x": 21.3,
+          "y": 58,
+          "widthPct": 26.7,
+          "componentId": "swiss-kpi-cell"
+        },
+        {
+          "slot": "kpiCenter",
+          "kind": "shape",
+          "x": 50,
+          "y": 58,
+          "widthPct": 26.7,
+          "componentId": "swiss-kpi-cell"
+        },
+        {
+          "slot": "kpiRight",
+          "kind": "shape",
+          "x": 78.7,
+          "y": 58,
+          "widthPct": 26.7,
+          "componentId": "swiss-kpi-cell"
+        }
+      ],
+      "flow": "column",
+      "byAspectRatio": {
+        "9:16": {
+          "headerAlign": "left",
+          "heroPlacement": "belowHeader",
+          "maxHeadlineWords": 6
+        },
+        "16:9": {
+          "headerAlign": "left",
+          "heroPlacement": "inline",
+          "maxHeadlineWords": 10
+        }
+      }
     },
     {
       "id": "statement",
       "name": "Statement Plate",
       "description": "Single manifesto thesis anchored by a vertical vermilion margin rule and generous negative space.",
       "slots": [
-        { "slot": "statement", "kind": "shape", "x": 42, "y": 50, "widthPct": 55.3, "componentId": "swiss-statement-block" }
-      ]
+        {
+          "slot": "statement",
+          "kind": "shape",
+          "x": 42,
+          "y": 50,
+          "widthPct": 55.3,
+          "componentId": "swiss-statement-block"
+        }
+      ],
+      "flow": "column",
+      "byAspectRatio": {
+        "9:16": {
+          "headerAlign": "left",
+          "heroPlacement": "belowHeader",
+          "maxHeadlineWords": 6
+        },
+        "16:9": {
+          "headerAlign": "left",
+          "heroPlacement": "inline",
+          "maxHeadlineWords": 10
+        }
+      }
     },
     {
       "id": "colophon",
       "name": "Colophon Plate",
       "description": "Closing action plate pairing a crisp headline, solid black CTA bar, and bottom hairline folio.",
       "slots": [
-        { "slot": "closingHeadline", "kind": "text", "x": 43, "y": 36, "widthPct": 69.7, "fontSizeMu": 6.6, "align": "left" },
-        { "slot": "cta", "kind": "shape", "x": 24, "y": 62, "widthPct": 32, "componentId": "swiss-cta-bar" },
-        { "slot": "colophonMeta", "kind": "text", "x": 50, "y": 86, "widthPct": 84, "fontSizeMu": 2.8, "align": "left" }
-      ]
+        {
+          "slot": "closingHeadline",
+          "kind": "text",
+          "x": 43,
+          "y": 36,
+          "widthPct": 69.7,
+          "fontSizeMu": 6.6,
+          "align": "left"
+        },
+        {
+          "slot": "cta",
+          "kind": "shape",
+          "x": 24,
+          "y": 62,
+          "widthPct": 32,
+          "componentId": "swiss-cta-bar"
+        },
+        {
+          "slot": "colophonMeta",
+          "kind": "text",
+          "x": 50,
+          "y": 86,
+          "widthPct": 84,
+          "fontSizeMu": 2.8,
+          "align": "left"
+        }
+      ],
+      "flow": "column",
+      "byAspectRatio": {
+        "9:16": {
+          "headerAlign": "left",
+          "heroPlacement": "belowHeader",
+          "maxHeadlineWords": 6
+        },
+        "16:9": {
+          "headerAlign": "left",
+          "heroPlacement": "inline",
+          "maxHeadlineWords": 10
+        }
+      }
     }
   ],
   "rules": {
@@ -186,7 +483,12 @@
     "maxAccentLayersPerBeat": 2,
     "maxDistinctLeftEdgesPerBeat": 3,
     "maxLayersPerBeat": 8,
-    "fontSizeMuScale": [2.8, 4.2, 6.6, 10.5],
+    "fontSizeMuScale": [
+      2.8,
+      4.2,
+      6.6,
+      10.5
+    ],
     "accentTextMinFontSizeMu": 2.8,
     "minContrast": {
       "smallText": 4.5,
@@ -212,7 +514,11 @@
       "Next-generation",
       "Seamless experience"
     ],
-    "requireBriefNumbersOnly": true
+    "requireBriefNumbersOnly": true,
+    "maxHeadlineWordsByAspectRatio": {
+      "9:16": 6,
+      "16:9": 10
+    }
   },
   "goldenExemplar": {
     "slopSummary": "SLOP BEAT (FORBIDDEN): Centered frosted-glass card (fillMode: glass, radiusPx: 24), orbitLeft camera on a 2D beat, mixed dropBounce + elasticPop entrances, neon cyan/purple gradient pill, and fabricated '98.4% Verified fidelity' stat.",
@@ -392,7 +698,10 @@
           "z": 3,
           "widthPct": 35
         }
-      ]
+      ],
+      "responsive": {
+        "sizing": "fill"
+      }
     },
     {
       "id": "swiss-vermilion-stamp",
@@ -434,7 +743,10 @@
           "z": 2,
           "widthPct": 22
         }
-      ]
+      ],
+      "responsive": {
+        "sizing": "fill"
+      }
     },
     {
       "id": "swiss-kpi-cell",
@@ -506,7 +818,10 @@
           "z": 3,
           "widthPct": 24
         }
-      ]
+      ],
+      "responsive": {
+        "sizing": "fill"
+      }
     },
     {
       "id": "swiss-masthead-strip",
@@ -572,7 +887,10 @@
           "widthPct": 84,
           "heightScale": 0.1
         }
-      ]
+      ],
+      "responsive": {
+        "sizing": "fill"
+      }
     },
     {
       "id": "swiss-statement-block",
@@ -621,7 +939,10 @@
           "z": 2,
           "widthPct": 41
         }
-      ]
+      ],
+      "responsive": {
+        "sizing": "fill"
+      }
     },
     {
       "id": "swiss-cta-bar",
@@ -663,7 +984,17 @@
           "z": 2,
           "widthPct": 32
         }
-      ]
+      ],
+      "responsive": {
+        "sizing": "fill"
+      }
     }
+  ],
+  "visualCriticRubric": [
+    "Grid margins respected — no reading text inside the 8% margin bands.",
+    "Headlines fit their column with no mid-word breaks.",
+    "Global chrome (folio/telemetry) never overlaps beat text.",
+    "Reading text keeps ≥4.5:1 contrast against its surface.",
+    "At most one hero focal point per beat — no floating loose primitives."
   ]
 }

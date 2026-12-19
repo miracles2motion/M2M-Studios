@@ -1,6 +1,6 @@
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -81,6 +81,18 @@ When an active Taste Skill (`public/docs/skills/<id>/SKILL.md` + `components.jso
 ```
 
 ---
+
+## 3b. Semantic Layout Compiler workflow (v0.13)
+
+Replace manual `x/y` pixel-guessing with the compiler pipeline:
+
+1. **Compose intent** as a `SceneTree`: `StageRoot` flow (`autoSplitToStack` for responsive split/stack), `Column`/`Row`/`Grid` for structure, `Text` nodes with `typeScale` + `maxLines` (never raw `fontSizeMu`), one `HeroCanvas` per beat for bespoke art/3D (`0..1000` local artboard, groupId `hero:<beat>:<canvas>`).
+2. **Compile** (`composeBeatFromSceneTree`): safe-chrome insets from skill grid bands + `globalLayers` + watermark → flex layout with measured text heights → optical fitter (binary search, no mid-word breaks) → native layers.
+3. **Lock the camera:** `enforceCameraSafe` re-projects reading text under every frame and clamps zoom/pan so nothing clips `3–97% × 4–96%`.
+4. **Sanitize losslessly:** circles stay circles, numbers clamp, copy leaks scrub, duplicate ids rename — zero deletions.
+5. **Reflow** any time: `reflowFilmOrientation` recompiles SceneTree beats for the new aspect in one Undo.
+
+Orientation laws: portrait = vertical stack (≤2 grid columns), landscape = split Row, square = compact stack. Headlines budget words tighter on `9:16` (`copyRules.maxHeadlineWordsByAspectRatio`).
 
 ## 4. Skill v2 Compiled Package Contract (`skill.json`)
 

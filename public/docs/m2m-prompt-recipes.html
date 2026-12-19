@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Prompt Recipes (for humans working with any AI) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Prompt Recipes (for humans working with any AI) — part of the M2M Studio guide for AI assistants (Guide v0.12.14). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.12.14" />
+<meta name="description" content="M2M Studio — Prompt Recipes (for humans working with any AI) — part of the M2M Studio guide for AI assistants (Guide v0.13.00). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.13.00" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Prompt Recipes (for humans working with any AI)</h1>
-<p><strong>M2M AI Guide v0.12.14</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt">/docs/m2m-prompt-recipes.txt</a></p>
+<p><strong>M2M AI Guide v0.13.00</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt">/docs/m2m-prompt-recipes.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Prompt Recipes (for humans working with any AI)
 
-&gt; **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -65,6 +65,45 @@ then use a recipe.
 &gt; beat before the CTA. Return one JSON file only.
 
 ---
+
+## Recipe 6 — Responsive SceneTree + HeroCanvas film (compiles to both 16:9 and 9:16)
+
+```
+Build a 6-beat film about &quot;How elevators work&quot; as a SceneTree film:
+each beat is a `sceneTree` StageRoot with `flow: &quot;autoSplitToStack&quot;`:
+a Column of Text nodes (typeScale: display/headline/body, maxLines 3 —
+NEVER raw fontSizeMu) on the left, and a HeroCanvas on the right whose
+artLayers use the 0..1000 local artboard (vector glyph + one model3d
+specimen), groupId hero:&lt;beatId&gt;:&lt;canvasId&gt;. Include one Metric beat and
+one Widget (OdometerStat) beat. After building, run reflowFilmOrientation
+to 9:16 and confirm every text id survives — then reflow back to 16:9.
+```
+
+## Recipe 7 — Skill v2.1 responsive card recipe
+
+```
+Author a Skill v2.1 package (skillVersion: &quot;2.1&quot;) named &quot;field-lab-notes&quot;:
+grid.byAspectRatio with 9:16 (columns 2, marginPct 8) and 16:9
+(columns 6, marginPct 8) bands; plates[0].flow = autoSplitToStack with
+per-orientation byAspectRatio (9:16 maxHeadlineWords 6, 16:9 10);
+components sized with responsive { sizing: &quot;fill&quot;, minWidthPx: 280,
+maxWidthPctByAspectRatio: { &quot;9:16&quot;: 84, &quot;16:9&quot;: 38 } }; a4-line
+visualCriticRubric of observable checks; copyRules
+.maxHeadlineWordsByAspectRatio {&quot;9:16&quot;: 6, &quot;16:9&quot;: 10}. Use canonical
+enums only (easing: easeOut — never easeOutExpo).
+```
+
+## Recipe 8 — traceImageToVectors cel-art workflow
+
+```
+Take the uploaded ink drawing on layer &quot;concept-sketch&quot; and run
+traceImageToVectors with mode &quot;celArt&quot; (auto background isolation,
+maxColors 6, fidelity 85). Emit grouped cubic-Bezier vector layers with
+the traced palette, hide the source raster (opacity 0), and keep the
+outer silhouette intact — no specks &lt; 15px², ≤12 layers. Then place the
+traced group inside the beat's HeroCanvas (0..1000 artboard) so reflow
+keeps it aspect-locked.
+```
 
 ## Tips that measurably improve results
 

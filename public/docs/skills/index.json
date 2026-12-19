@@ -1,5 +1,5 @@
 {
-  "guideVersion": "v0.12.14",
+  "guideVersion": "v0.13.00",
   "count": 10,
   "skills": [
     {
@@ -107,6 +107,7 @@
     },
     {
       "id": "editorial-daylight-glass",
+      "skillVersion": "2.1",
       "name": "Editorial Daylight Glass",
       "description": "Architectural sunlit studio pairing frosted glassmorphic UI surfaces with physical `frostedGlass` / `fresnelGlass` 3D hero forms.",
       "autoinvoke": true,
@@ -262,6 +263,7 @@
     },
     {
       "id": "obsidian-macro-hardware",
+      "skillVersion": "2.1",
       "name": "Obsidian Macro Hardware",
       "description": "Industrial luxury hardware reveal on anodized obsidian with brushed-titanium 3D geometry, macro rim lighting, and precision engineering HUDs.",
       "autoinvoke": true,
@@ -314,6 +316,7 @@
     },
     {
       "id": "organic-bioluminescence-sheet3d",
+      "skillVersion": "2.1",
       "name": "Organic Bioluminescence Sheet3D",
       "description": "Living botanical & deep-ocean cinema powered by zero-thickness `Sheet3D` membranes, `surfaceMap` vein textures, and iridescent PBR sheen.",
       "autoinvoke": true,
@@ -366,7 +369,7 @@
     },
     {
       "id": "swiss-brutalist-grid",
-      "skillVersion": "2.0",
+      "skillVersion": "2.1",
       "name": "Swiss Brutalist Grid",
       "description": "High-contrast International Typographic Style on warm grid paper with 6-column hairlines, zero glass, and disciplined masked reveals.",
       "autoinvoke": true,

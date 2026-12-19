@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -167,6 +167,33 @@ Studio's Plan / Agreements labels are assigned from beat order, starting at 1 (m
 - **OneTake continuous spline (C1 Catmull-Rom)**: per-beat `camera.splinePoints` (2–8 `{ x, y, z }`) rides a C1 spline across the beat; optional `camera.splineLookAt` (2–8 `{ x, y, z }`) and `camera.splineFocalMm` (2–8 numbers 16–200) ride with the same progress. A doc-level `camera3dPath` film spline overrides both. Stage preview and MP4 export sample the same spline math; without any path the frame is exactly the legacy move.
 
 ---
+
+### 2b. `sceneTree` — declarative layout AST (optional, v0.13)
+
+`beat.sceneTree` is an optional, reversible layout AST. When present, the Semantic Layout Compiler re-derives `beat.layers` for the active orientation (used by 1-Click Reflow and `composeBeatFromSceneTree`); without it, beats stay raw/manual and are never mutated by reflow.
+
+```json
+"sceneTree": {
+  "node": "StageRoot",
+  "flow": "autoSplitToStack",
+  "gap": "normal",
+  "safeChromeMargin": true,
+  "children": [
+    { "node": "Column", "gap": "normal", "children": [
+      { "node": "Text", "id": "b1-kicker", "typeScale": "caption", "text": "CHAPTER ONE", "align": "left" },
+      { "node": "Text", "id": "b1-headline", "typeScale": "display", "text": "One honest headline", "align": "left", "maxLines": 3 },
+      { "node": "Text", "id": "b1-body", "typeScale": "body", "text": "Body copy measured to fit.", "align": "left" }
+    ] },
+    { "node": "HeroCanvas", "id": "b1-hero", "minHeightPct": 26,
+      "artLayers": [ { "id": "glyph", "kind": "vector", "vectorPrimitive": "path", "vectorPathData": "M20 100 L180 100", "vectorViewBox": "0 0 200 200", "x": 500, "y": 500, "width": 520, "z": 1 } ] }
+  ]
+}
+```
+
+- **Node kinds:** `StageRoot` (`flow`: `autoSplitToStack | column | row | heroBackdrop | centeredStatement`; `gap`: `none | tight | normal | relaxed | airy`; `padding`; `align`; `justify`; `safeChromeMargin`), `Column`, `Row`, `Grid` (`columns`, `gap`), `Stack`, `Text` (`typeScale`: `display | headline | title | subtitle | body | mono | caption`; `maxLines`; `align`: `left | center | right`; `boxStyle`), `Metric`, `Widget`, `SkillComponent` (`componentRef` resolved against the active skill catalog — unknown refs surface explicit valid-ID errors), `HeroCanvas`.
+- **`HeroCanvas` local artboard:** `artLayers` positions/sizes live in `0..1000` local coordinates (`(500,500)` = center; `width` in local units) and project aspect-preserving into the compiler-allocated rectangle. All emitted hero layers share `groupId: "hero:<beatId>:<canvasId>"`; compiled text layers share `groupId: "scene:<beatId>"`.
+- **Optical typography:** `typeScale` maps to `fontSizeMu` (portrait display sizes step down); `measureTextBox` binary-searches down to a `1.4mu` floor until `lineCount ≤ maxLines` and no mid-word break. Text height is always measured — never stretched (`heightScale` distortion is forbidden on text/metric).
+- **Sanitizer guarantees (always runs, never destructive):** `boxStyle.radiusPx >= 500` or `vectorCornerRadius >= 50` on a square box normalizes to `vectorPrimitive: "circle"`/`"ellipse"` — never `roundedRectangle`; `heightScale` clamps to `0.1..3`, `vectorCornerRadius` to `≤50`, `inSec` below duration; duplicate layer ids are renamed (`-dup2`) so both survive; Plan-UI phrases are scrubbed from copy while the layer is kept.
 
 ## 3. Layer (one stage element)
 

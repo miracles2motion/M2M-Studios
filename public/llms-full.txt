@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.12.14 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.13.00 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -10,7 +10,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -100,6 +100,14 @@ If you cannot fetch the URLs above, the human can paste you the files
 (`llms-full.txt` contains everything, including the sample project). Work from
 whatever you were given; never guess field names you have not seen.
 
+## 3b. What's new in v0.13 (Phase 1)
+
+- **Semantic Layout Compiler:** optional `beat.sceneTree` (declarative `StageRoot` AST with `Column`/`Row`/`Grid`/`Stack`/`Text`/`Metric`/`Widget`/`SkillComponent`/`HeroCanvas`) compiles to native layers for the active orientation — `typeScale` + `maxLines` run through an optical fitter (binary search, `1.4mu` floor) so text never breaks mid-word.
+- **1-Click Reflow:** flip the whole film `16:9 ↔ 9:16 ↔ 1:1 ↔ 4:5` from Style/Format without re-running AI generation; SceneTree-backed beats recompile deterministically with ids preserved.
+- **Camera-Safe Framing Lock:** reading text always stays inside `3–97% × 4–96%` after `camera.zoom`/moves/path stops are applied.
+- **Lossless Sanitizer + Single-Shot Vision Critic:** zero silent layer deletions, circular intent preserved as circles, Plan-UI copy blocked; visual review = one contact-sheet pass with ≤3 findings repaired through `replaceBeatAtomic` (single-Undo + auto-rollback) — no blind text-only per-beat Judge loops.
+- **Skill v2.1:** orientation-polymorphic packages (`grid.byAspectRatio`, `plates[].flow`, `responsive` component sizing, `visualCriticRubric`, `maxHeadlineWordsByAspectRatio`); v2.0 stays fully compatible.
+
 ## 4. How the human uses your JSON
 
 1. They save your output as `my-film.json` (or copy it).
@@ -127,7 +135,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -294,6 +302,33 @@ Studio's Plan / Agreements labels are assigned from beat order, starting at 1 (m
 - **OneTake continuous spline (C1 Catmull-Rom)**: per-beat `camera.splinePoints` (2–8 `{ x, y, z }`) rides a C1 spline across the beat; optional `camera.splineLookAt` (2–8 `{ x, y, z }`) and `camera.splineFocalMm` (2–8 numbers 16–200) ride with the same progress. A doc-level `camera3dPath` film spline overrides both. Stage preview and MP4 export sample the same spline math; without any path the frame is exactly the legacy move.
 
 ---
+
+### 2b. `sceneTree` — declarative layout AST (optional, v0.13)
+
+`beat.sceneTree` is an optional, reversible layout AST. When present, the Semantic Layout Compiler re-derives `beat.layers` for the active orientation (used by 1-Click Reflow and `composeBeatFromSceneTree`); without it, beats stay raw/manual and are never mutated by reflow.
+
+```json
+"sceneTree": {
+  "node": "StageRoot",
+  "flow": "autoSplitToStack",
+  "gap": "normal",
+  "safeChromeMargin": true,
+  "children": [
+    { "node": "Column", "gap": "normal", "children": [
+      { "node": "Text", "id": "b1-kicker", "typeScale": "caption", "text": "CHAPTER ONE", "align": "left" },
+      { "node": "Text", "id": "b1-headline", "typeScale": "display", "text": "One honest headline", "align": "left", "maxLines": 3 },
+      { "node": "Text", "id": "b1-body", "typeScale": "body", "text": "Body copy measured to fit.", "align": "left" }
+    ] },
+    { "node": "HeroCanvas", "id": "b1-hero", "minHeightPct": 26,
+      "artLayers": [ { "id": "glyph", "kind": "vector", "vectorPrimitive": "path", "vectorPathData": "M20 100 L180 100", "vectorViewBox": "0 0 200 200", "x": 500, "y": 500, "width": 520, "z": 1 } ] }
+  ]
+}
+```
+
+- **Node kinds:** `StageRoot` (`flow`: `autoSplitToStack | column | row | heroBackdrop | centeredStatement`; `gap`: `none | tight | normal | relaxed | airy`; `padding`; `align`; `justify`; `safeChromeMargin`), `Column`, `Row`, `Grid` (`columns`, `gap`), `Stack`, `Text` (`typeScale`: `display | headline | title | subtitle | body | mono | caption`; `maxLines`; `align`: `left | center | right`; `boxStyle`), `Metric`, `Widget`, `SkillComponent` (`componentRef` resolved against the active skill catalog — unknown refs surface explicit valid-ID errors), `HeroCanvas`.
+- **`HeroCanvas` local artboard:** `artLayers` positions/sizes live in `0..1000` local coordinates (`(500,500)` = center; `width` in local units) and project aspect-preserving into the compiler-allocated rectangle. All emitted hero layers share `groupId: "hero:<beatId>:<canvasId>"`; compiled text layers share `groupId: "scene:<beatId>"`.
+- **Optical typography:** `typeScale` maps to `fontSizeMu` (portrait display sizes step down); `measureTextBox` binary-searches down to a `1.4mu` floor until `lineCount ≤ maxLines` and no mid-word break. Text height is always measured — never stretched (`heightScale` distortion is forbidden on text/metric).
+- **Sanitizer guarantees (always runs, never destructive):** `boxStyle.radiusPx >= 500` or `vectorCornerRadius >= 50` on a square box normalizes to `vectorPrimitive: "circle"`/`"ellipse"` — never `roundedRectangle`; `heightScale` clamps to `0.1..3`, `vectorCornerRadius` to `≤50`, `inSec` below duration; duplicate layer ids are renamed (`-dup2`) so both survive; Plan-UI phrases are scrubbed from copy while the layer is kept.
 
 ## 3. Layer (one stage element)
 
@@ -803,7 +838,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -1004,6 +1039,15 @@ See the single canonical list in the Project JSON spec, section 5c (slash line-b
 - Leave layer `soundCue: "auto"` unless a moment deserves a named cue
   (`successChime` on the win, `counterTicks` under a counting metric).
 
+## 9b. Semantic layout, orientation & review laws (v0.13)
+
+- **Author intent, not pixels:** when the project carries `beat.sceneTree`, edit the tree (`Column`/`Row`/`Grid`/`Text` with `typeScale`/`maxLines`, `HeroCanvas` with `0..1000` artLayers) and let the Semantic Layout Compiler emit native `x/y/widthPct/heightScale`. Never hand-guess `fontSizeMu` per aspect — the optical fitter measures and shrinks to fit (floor `1.4mu`) instead of breaking words.
+- **Orientation composition laws:** `16:9` prefers a 2-column split (text | hero) via `flow: "autoSplitToStack"`; `9:16` stacks Header → Hero/Body → Footer; `Grid.columns` clamps to ≤2 on `9:16`. Reflip with 1-Click Reflow (`reflowFilmOrientation`) — ids and structure survive both directions.
+- **Camera-Safe Framing:** keep reading text inside `3–97% × 4–96%` after zoom/moves. The lock clamps `camera.zoom` (floored, never rounded up) before any residual clip can slice a headline.
+- **Plan-UI copy ban:** `APPROVE TO BUILD`, `END OF PLAN`, `Reject to revise`, `Approve this plan` are workflow chrome — they must never appear in titles, on-screen text or `voiceoverLine`. The sanitizer blocks them deterministically.
+- **Review = one vision pass:** render the Settled contact sheet (≤1400px), run the Vision Storyboard Critic once (≤3 findings), repair via `replaceBeatAtomic` (single-Undo, auto-rollback on regression). Never loop a blind text-only Judge per beat.
+- **Lossless edits only:** sanitize clamps and converts with notices — it never silently deletes a layer; unknown `componentRef`s return explicit valid-ID errors.
+
 ## 10. Self-check before returning the JSON
 
 1. Valid JSON, one object, no fences/comments inside the file.
@@ -1028,7 +1072,7 @@ PART 4 — ART DIRECTOR, ANTI-SLOP LAWS & SKILL V2 CONTRACT
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -1110,6 +1154,18 @@ When an active Taste Skill (`public/docs/skills/<id>/SKILL.md` + `components.jso
 
 ---
 
+## 3b. Semantic Layout Compiler workflow (v0.13)
+
+Replace manual `x/y` pixel-guessing with the compiler pipeline:
+
+1. **Compose intent** as a `SceneTree`: `StageRoot` flow (`autoSplitToStack` for responsive split/stack), `Column`/`Row`/`Grid` for structure, `Text` nodes with `typeScale` + `maxLines` (never raw `fontSizeMu`), one `HeroCanvas` per beat for bespoke art/3D (`0..1000` local artboard, groupId `hero:<beat>:<canvas>`).
+2. **Compile** (`composeBeatFromSceneTree`): safe-chrome insets from skill grid bands + `globalLayers` + watermark → flex layout with measured text heights → optical fitter (binary search, no mid-word breaks) → native layers.
+3. **Lock the camera:** `enforceCameraSafe` re-projects reading text under every frame and clamps zoom/pan so nothing clips `3–97% × 4–96%`.
+4. **Sanitize losslessly:** circles stay circles, numbers clamp, copy leaks scrub, duplicate ids rename — zero deletions.
+5. **Reflow** any time: `reflowFilmOrientation` recompiles SceneTree beats for the new aspect in one Undo.
+
+Orientation laws: portrait = vertical stack (≤2 grid columns), landscape = split Row, square = compact stack. Headlines budget words tighter on `9:16` (`copyRules.maxHeadlineWordsByAspectRatio`).
+
 ## 4. Skill v2 Compiled Package Contract (`skill.json`)
 
 Standardized Taste Skills live in `public/docs/skills/<id>/` with `SKILL.md`, `components.json`, and an optional compiled **`skill.json`** (`skillVersion: "2.0"` — reference package: `public/docs/skills/swiss-brutalist-grid/skill.json`):
@@ -1130,7 +1186,7 @@ PART 5 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -1182,6 +1238,45 @@ then use a recipe.
 
 ---
 
+## Recipe 6 — Responsive SceneTree + HeroCanvas film (compiles to both 16:9 and 9:16)
+
+```
+Build a 6-beat film about "How elevators work" as a SceneTree film:
+each beat is a `sceneTree` StageRoot with `flow: "autoSplitToStack"`:
+a Column of Text nodes (typeScale: display/headline/body, maxLines 3 —
+NEVER raw fontSizeMu) on the left, and a HeroCanvas on the right whose
+artLayers use the 0..1000 local artboard (vector glyph + one model3d
+specimen), groupId hero:<beatId>:<canvasId>. Include one Metric beat and
+one Widget (OdometerStat) beat. After building, run reflowFilmOrientation
+to 9:16 and confirm every text id survives — then reflow back to 16:9.
+```
+
+## Recipe 7 — Skill v2.1 responsive card recipe
+
+```
+Author a Skill v2.1 package (skillVersion: "2.1") named "field-lab-notes":
+grid.byAspectRatio with 9:16 (columns 2, marginPct 8) and 16:9
+(columns 6, marginPct 8) bands; plates[0].flow = autoSplitToStack with
+per-orientation byAspectRatio (9:16 maxHeadlineWords 6, 16:9 10);
+components sized with responsive { sizing: "fill", minWidthPx: 280,
+maxWidthPctByAspectRatio: { "9:16": 84, "16:9": 38 } }; a4-line
+visualCriticRubric of observable checks; copyRules
+.maxHeadlineWordsByAspectRatio {"9:16": 6, "16:9": 10}. Use canonical
+enums only (easing: easeOut — never easeOutExpo).
+```
+
+## Recipe 8 — traceImageToVectors cel-art workflow
+
+```
+Take the uploaded ink drawing on layer "concept-sketch" and run
+traceImageToVectors with mode "celArt" (auto background isolation,
+maxColors 6, fidelity 85). Emit grouped cubic-Bezier vector layers with
+the traced palette, hide the source raster (opacity 0), and keep the
+outer silhouette intact — no specks < 15px², ≤12 layers. Then place the
+traced group inside the beat's HeroCanvas (0..1000 artboard) so reflow
+keeps it aspect-locked.
+```
+
 ## Tips that measurably improve results
 
 - **Attach the sample project** (`m2m-sample-project.txt`) — AIs imitate
@@ -1201,7 +1296,7 @@ PART 6 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -1246,6 +1341,13 @@ You can also import from **Settings → Import Project JSON**.
   narration or music-only, brand colours, the exact numbers to show.
 - Ask the AI to confirm: *"Did you lock a Taste Skill, keep camera motion
   restrained, keep narration as spoken words only, and run the self-check list?"*
+
+## Reflow, Vector Trace v2 & MCP (v0.13)
+
+- **1-Click Orientation Reflow:** after import, flip the whole film with Style / Format → **Reflow Film to Orientation** (`16:9 ↔ 9:16 ↔ 1:1 ↔ 4:5`). SceneTree-backed beats recompile deterministically (ids preserved, single Undo); raw beats stay untouched until they carry a `sceneTree`.
+- **Vector Trace Engine v2:** trace uploaded art/logos in place with `traceImageToVectors` (`celArt | logo | silhouette`) — grouped cubic-Bezier layers, source raster hidden.
+- **Agent tools:** connecting Claude/Cursor/Gemini to a live Studio session exposes the canonical tools (`inspectSkillCatalog`, `composeBeatFromSceneTree`, `measureSceneLayout`, `renderStoryboardContactSheet`, `runVisionStoryboardCritic`, `replaceBeatAtomic`, `reflowFilmOrientation`, `traceImageToVectors`, `upgradeSkillToV21`) — the same deterministic operations the in-app Co-Director uses. MCP Server endpoint/CLI details ship with the Phase 3 (v0.13.2) release; the tool contracts above are final today.
+- **Vision review instead of import QA roulette:** films are reviewed from one Settled contact sheet pass with ≤3 findings — repairs apply as single-Undo atomic beat replacements.
 
 ## After import
 
@@ -1314,7 +1416,20 @@ PART 7 — SAMPLE PROJECT (imitate this structure; JSON as plain text)
   },
   "beats": [
     {
-      "id": "beat-1",
+      "sceneTree": {
+      "node": "StageRoot",
+      "flow": "autoSplitToStack",
+      "gap": "normal",
+      "children": [
+        { "node": "Column", "gap": "normal", "children": [
+          { "node": "Text", "id": "s1-headline", "typeScale": "headline", "text": "A tiny film you can copy", "maxLines": 3 },
+          { "node": "Text", "id": "s1-body", "typeScale": "body", "text": "This beat's layout recompiles cleanly for 16:9 and 9:16." }
+        ] },
+        { "node": "HeroCanvas", "id": "s1-hero", "minHeightPct": 24,
+          "artLayers": [ { "id": "s1-glyph", "kind": "vector", "vectorPrimitive": "path", "vectorPathData": "M20 100 L180 100 L100 20", "vectorViewBox": "0 0 200 200", "x": 500, "y": 500, "width": 480, "z": 1 } ] }
+      ]
+    },
+    "id": "beat-1",
       "role": "hook",
       "displayName": "Hook — the promise",
       "durationSec": 3.5,
@@ -1681,7 +1796,7 @@ PART 8 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -1801,6 +1916,20 @@ never emit keys · Backup/restore = the same project JSON (**JSON**) ·
 Trash (HUMAN).
 
 ---
+
+## v0.13 Phase 1 capabilities (AI-reachable)
+
+- **Semantic Layout Compiler** — `beat.sceneTree` → native layers (`composeBeatFromSceneTree`, `measureSceneLayout` dry-run with exact bounds/line counts/collision flags).
+- **HeroCanvas sandbox** — `0..1000` aspect-locked art/3D slots, groupId `hero:<beat>:<canvas>`, zone-isolated from text.
+- **Optical Typography Fitter** — `typeScale`/`maxLines` → measured `fontSizeMu` (1.4mu floor, zero mid-word breaks, zero height distortion).
+- **1-Click Orientation Reflow** — `reflowFilmOrientation` recompiles SceneTree beats across `16:9/9:16/1:1/4:5` in one Undo.
+- **Camera-Safe Framing Lock** — post-zoom projection keeps reading text in `3–97% × 4–96%`.
+- **Lossless Sanitizer** — circle preservation, clamp-never-delete, Plan-UI copy filter, fuzzy `componentRef` resolution, group-aware advisory audit + ≤4% micro-nudge.
+- **Single-Shot Vision Storyboard Critic** — `renderStoryboardContactSheet` (≤1400px) + `runVisionStoryboardCritic` (1 pass, ≤3 findings) + `replaceBeatAtomic` (single-Undo, auto-rollback).
+- **Skill v2.1** — orientation-polymorphic packages + `upgradeSkillToV21` legacy adapter.
+- **Vector Trace Engine v2** — `traceImageToVectors` cel-art/logo/silhouette tracing (Worker-side).
+- **Beat-1 Look-Dev Studies** — `generateBeatLookDevStudies` (ships Phase 2, v0.13.1).
+- **Role-Based Model Routing + M2M Studio MCP Server** — Planner/Builder/Vision-Critic roles and `stdio`/Streamable-HTTP parity (ship Phase 3, v0.13.2).
 
 ## The honest "cannot" list (do not fake these)
 

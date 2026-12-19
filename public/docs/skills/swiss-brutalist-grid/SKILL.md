@@ -1,7 +1,7 @@
 ---
 name: Swiss Brutalist Grid
 id: swiss-brutalist-grid
-skillVersion: "2.0"
+skillVersion: "2.1"
 description: High-contrast International Typographic Style on warm grid paper with 6-column hairlines, zero glass, and disciplined masked reveals.
 autoinvoke: true
 dimensionProfile: 2d
@@ -33,9 +33,47 @@ tokens:
   border: "#111111"
 ---
 
-# Swiss Brutalist Grid (Skill v2.0)
+# Swiss Brutalist Grid (Skill v2.1)
 
 > **Dimension Profile:** `2d` (`renderMode: "2dMinimal"`, `stageMood: "warmPaper"`, `lightingRig: "flatCatalog"`) · **Motion Signature:** `editorialMaskSlide` / `easeOut` / `splitColumnShutter` (`staggerMode: "staggerCascade"`, `staggerStepSec: 0.06`) · **Fonts:** Space Grotesk + Inter + JetBrains Mono · **Compiled Package:** `skill.json`
+
+## Skill v2.1 — Orientation-Polymorphic Additions
+
+This package is **`skillVersion: "2.1"`** — strictly additive over v2.0; every v2.0 field keeps its meaning.
+
+```json
+{
+  "skillVersion": "2.1",
+  "grid": {
+    "marginPct": 8,
+    "bands": { "headerY": [8, 20], "bodyY": [22, 82], "footerY": [84, 92] },
+    "byAspectRatio": {
+      "9:16":  { "columns": 2, "marginPct": 8, "bands": { "headerY": [8, 20], "bodyY": [22, 82], "footerY": [84, 92] } },
+      "16:9":  { "columns": 6, "marginPct": 8, "bands": { "headerY": [8, 20], "bodyY": [22, 82], "footerY": [84, 92] } }
+    }
+  },
+  "plates": [
+    { "id": "cover", "flow": "autoSplitToStack",
+      "byAspectRatio": { "9:16": { "headerAlign": "left", "heroPlacement": "belowHeader", "maxHeadlineWords": 6 },
+                          "16:9": { "headerAlign": "left", "heroPlacement": "inline", "maxHeadlineWords": 10 } } }
+  ],
+  "components": [ { "id": "swiss-hero-title", "responsive": { "sizing": "fill" } } ],
+  "copyRules": { "maxHeadlineWordsByAspectRatio": { "9:16": 6, "16:9": 10 } },
+  "visualCriticRubric": [
+    "Grid margins respected — no reading text inside the 8% margin bands.",
+    "Headlines fit their column with no mid-word breaks.",
+    "Global chrome (folio/telemetry) never overlaps beat text.",
+    "Reading text keeps ≥4.5:1 contrast against its surface.",
+    "At most one hero focal point per beat — no floating loose primitives."
+  ]
+}
+```
+
+- `grid.byAspectRatio` overrides `marginPct`/`bands`/`columns` per orientation; omitted aspects fall back to the v2.0 grid.
+- `plates[].flow` selects the StageRoot flow the Semantic Layout Compiler uses (`autoSplitToStack`, `column`, `row`, `heroBackdrop`, `centeredStatement`).
+- `components[].responsive` carries `{ sizing: "hug" | "fill" | "fixed", widthPct?, minHeightPct? }` for stamp sizing in both orientations.
+- `copyRules.maxHeadlineWordsByAspectRatio` budgets headline words per orientation (9:16 is tighter).
+- `visualCriticRubric` (3–5 checkpoints) feeds the single-shot Vision Storyboard Critic pass.
 
 ## Visual Thesis & 60-30-10 Discipline
 

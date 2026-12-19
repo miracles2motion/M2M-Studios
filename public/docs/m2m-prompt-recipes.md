@@ -1,6 +1,6 @@
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -51,6 +51,45 @@ then use a recipe.
 > beat before the CTA. Return one JSON file only.
 
 ---
+
+## Recipe 6 — Responsive SceneTree + HeroCanvas film (compiles to both 16:9 and 9:16)
+
+```
+Build a 6-beat film about "How elevators work" as a SceneTree film:
+each beat is a `sceneTree` StageRoot with `flow: "autoSplitToStack"`:
+a Column of Text nodes (typeScale: display/headline/body, maxLines 3 —
+NEVER raw fontSizeMu) on the left, and a HeroCanvas on the right whose
+artLayers use the 0..1000 local artboard (vector glyph + one model3d
+specimen), groupId hero:<beatId>:<canvasId>. Include one Metric beat and
+one Widget (OdometerStat) beat. After building, run reflowFilmOrientation
+to 9:16 and confirm every text id survives — then reflow back to 16:9.
+```
+
+## Recipe 7 — Skill v2.1 responsive card recipe
+
+```
+Author a Skill v2.1 package (skillVersion: "2.1") named "field-lab-notes":
+grid.byAspectRatio with 9:16 (columns 2, marginPct 8) and 16:9
+(columns 6, marginPct 8) bands; plates[0].flow = autoSplitToStack with
+per-orientation byAspectRatio (9:16 maxHeadlineWords 6, 16:9 10);
+components sized with responsive { sizing: "fill", minWidthPx: 280,
+maxWidthPctByAspectRatio: { "9:16": 84, "16:9": 38 } }; a4-line
+visualCriticRubric of observable checks; copyRules
+.maxHeadlineWordsByAspectRatio {"9:16": 6, "16:9": 10}. Use canonical
+enums only (easing: easeOut — never easeOutExpo).
+```
+
+## Recipe 8 — traceImageToVectors cel-art workflow
+
+```
+Take the uploaded ink drawing on layer "concept-sketch" and run
+traceImageToVectors with mode "celArt" (auto background isolation,
+maxColors 6, fidelity 85). Emit grouped cubic-Bezier vector layers with
+the traced palette, hide the source raster (opacity 0), and keep the
+outer silhouette intact — no specks < 15px², ≤12 layers. Then place the
+traced group inside the beat's HeroCanvas (0..1000 artboard) so reflow
+keeps it aspect-locked.
+```
 
 ## Tips that measurably improve results
 

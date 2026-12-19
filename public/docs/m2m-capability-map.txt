@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -120,6 +120,20 @@ never emit keys · Backup/restore = the same project JSON (**JSON**) ·
 Trash (HUMAN).
 
 ---
+
+## v0.13 Phase 1 capabilities (AI-reachable)
+
+- **Semantic Layout Compiler** — `beat.sceneTree` → native layers (`composeBeatFromSceneTree`, `measureSceneLayout` dry-run with exact bounds/line counts/collision flags).
+- **HeroCanvas sandbox** — `0..1000` aspect-locked art/3D slots, groupId `hero:<beat>:<canvas>`, zone-isolated from text.
+- **Optical Typography Fitter** — `typeScale`/`maxLines` → measured `fontSizeMu` (1.4mu floor, zero mid-word breaks, zero height distortion).
+- **1-Click Orientation Reflow** — `reflowFilmOrientation` recompiles SceneTree beats across `16:9/9:16/1:1/4:5` in one Undo.
+- **Camera-Safe Framing Lock** — post-zoom projection keeps reading text in `3–97% × 4–96%`.
+- **Lossless Sanitizer** — circle preservation, clamp-never-delete, Plan-UI copy filter, fuzzy `componentRef` resolution, group-aware advisory audit + ≤4% micro-nudge.
+- **Single-Shot Vision Storyboard Critic** — `renderStoryboardContactSheet` (≤1400px) + `runVisionStoryboardCritic` (1 pass, ≤3 findings) + `replaceBeatAtomic` (single-Undo, auto-rollback).
+- **Skill v2.1** — orientation-polymorphic packages + `upgradeSkillToV21` legacy adapter.
+- **Vector Trace Engine v2** — `traceImageToVectors` cel-art/logo/silhouette tracing (Worker-side).
+- **Beat-1 Look-Dev Studies** — `generateBeatLookDevStudies` (ships Phase 2, v0.13.1).
+- **Role-Based Model Routing + M2M Studio MCP Server** — Planner/Builder/Vision-Critic roles and `stdio`/Streamable-HTTP parity (ship Phase 3, v0.13.2).
 
 ## The honest "cannot" list (do not fake these)
 

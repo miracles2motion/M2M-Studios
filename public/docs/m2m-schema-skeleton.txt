@@ -49,6 +49,16 @@
   },
   "beats": [
     {
+      "sceneTree": {
+        "node": "StageRoot",
+        "flow": "autoSplitToStack",
+        "gap": "normal",
+        "children": [
+          { "node": "Text", "id": "b1-headline", "typeScale": "display", "text": "Headline", "maxLines": 3 },
+          { "node": "HeroCanvas", "id": "b1-hero", "minHeightPct": 26,
+            "artLayers": [ { "id": "glyph", "kind": "vector", "vectorPrimitive": "path", "vectorPathData": "M20 100 L180 100", "vectorViewBox": "0 0 200 200", "x": 500, "y": 500, "width": 520, "z": 1 } ] }
+        ]
+      },
       "id": "beat-1",
       "role": "hook",
       "displayName": "Opening Thesis",

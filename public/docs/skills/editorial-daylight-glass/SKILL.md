@@ -1,6 +1,7 @@
 ---
 name: Editorial Daylight Glass
 id: editorial-daylight-glass
+skillVersion: "2.1"
 description: Architectural sunlit studio pairing frosted glassmorphic UI surfaces with physical `frostedGlass` / `fresnelGlass` 3D hero forms.
 autoinvoke: true
 dimensionProfile: 2d+3d
@@ -35,6 +36,20 @@ tokens:
 # Editorial Daylight Glass
 
 > **Dimension Profile:** `2d+3d` · **Motion Signature:** `focusPull` / `easeInOut` / `focusRackDissolve` (stagger `0.09s`) · **Fonts:** Instrument Serif + Inter + JetBrains Mono
+
+
+## Skill v2.1 — Orientation-Polymorphic Additions
+
+`skillVersion: "2.1"` (additive over v2.0): `grid.byAspectRatio` (`9:16` / `16:9` margin+bands+columns overrides), `plates[].flow` (`autoSplitToStack` | `column` | `row` | `heroBackdrop` | `centeredStatement`) with per-orientation `byAspectRatio` presets, component `responsive: { sizing: "hug" | "fill" | "fixed", widthPct?, minHeightPct? }`, `copyRules.maxHeadlineWordsByAspectRatio` (e.g. `{"9:16": 6, "16:9": 10}`), and `visualCriticRubric` — 3–5 concrete visual checkpoints consumed by the single-shot Vision Storyboard Critic. Legacy v2.0 packages upgrade non-destructively via `upgradeSkillToV21`.
+
+```json
+{ "skillVersion": "2.1",
+  "grid": { "byAspectRatio": { "9:16": { "columns": 2 }, "16:9": { "columns": 6 } } },
+  "plates": [ { "flow": "autoSplitToStack", "byAspectRatio": { "9:16": { "maxHeadlineWords": 6 }, "16:9": { "maxHeadlineWords": 10 } } } ],
+  "components": [ { "responsive": { "sizing": "fill" } } ],
+  "copyRules": { "maxHeadlineWordsByAspectRatio": { "9:16": 6, "16:9": 10 } },
+  "visualCriticRubric": ["Headline fits its column without mid-word breaks.", "No reading text inside the margins.", "Chrome never overlaps beat text."] }
+```
 
 ## Visual Thesis & 60-30-10 Discipline
 

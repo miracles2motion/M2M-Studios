@@ -1,6 +1,6 @@
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.12.14** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.00** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -200,6 +200,15 @@ See the single canonical list in the Project JSON spec, section 5c (slash line-b
   product), `cleanGlass` (tech), `editorialAnalog` (print/editorial).
 - Leave layer `soundCue: "auto"` unless a moment deserves a named cue
   (`successChime` on the win, `counterTicks` under a counting metric).
+
+## 9b. Semantic layout, orientation & review laws (v0.13)
+
+- **Author intent, not pixels:** when the project carries `beat.sceneTree`, edit the tree (`Column`/`Row`/`Grid`/`Text` with `typeScale`/`maxLines`, `HeroCanvas` with `0..1000` artLayers) and let the Semantic Layout Compiler emit native `x/y/widthPct/heightScale`. Never hand-guess `fontSizeMu` per aspect — the optical fitter measures and shrinks to fit (floor `1.4mu`) instead of breaking words.
+- **Orientation composition laws:** `16:9` prefers a 2-column split (text | hero) via `flow: "autoSplitToStack"`; `9:16` stacks Header → Hero/Body → Footer; `Grid.columns` clamps to ≤2 on `9:16`. Reflip with 1-Click Reflow (`reflowFilmOrientation`) — ids and structure survive both directions.
+- **Camera-Safe Framing:** keep reading text inside `3–97% × 4–96%` after zoom/moves. The lock clamps `camera.zoom` (floored, never rounded up) before any residual clip can slice a headline.
+- **Plan-UI copy ban:** `APPROVE TO BUILD`, `END OF PLAN`, `Reject to revise`, `Approve this plan` are workflow chrome — they must never appear in titles, on-screen text or `voiceoverLine`. The sanitizer blocks them deterministically.
+- **Review = one vision pass:** render the Settled contact sheet (≤1400px), run the Vision Storyboard Critic once (≤3 findings), repair via `replaceBeatAtomic` (single-Undo, auto-rollback on regression). Never loop a blind text-only Judge per beat.
+- **Lossless edits only:** sanitize clamps and converts with notices — it never silently deletes a layer; unknown `componentRef`s return explicit valid-ID errors.
 
 ## 10. Self-check before returning the JSON
 
