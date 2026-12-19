@@ -39,6 +39,7 @@ import { beatNodeObjectSchema, type BeatNode, type MotionDoc, type StageLayer } 
 export type AgentToolName =
   | 'inspectSkillCatalog'
   | 'composeBeatFromSceneTree'
+  | 'composeBeatsFromSceneTrees'
   | 'measureSceneLayout'
   | 'generateBeatLookDevStudies'
   | 'renderStoryboardContactSheet'
@@ -69,6 +70,12 @@ export const CANONICAL_AGENT_TOOLS: readonly AgentToolSpec[] = [
     name: 'composeBeatFromSceneTree',
     description: 'Compiles a declarative SceneTree + HeroCanvas through the Semantic Layout Compiler, Optical Type Fitter, WCAG Auto-Picker, and Camera-Safe Framing Lock into native editable M2M layers.',
     args: 'beatId, sceneTree, meta?',
+    phase: 1,
+  },
+  {
+    name: 'composeBeatsFromSceneTrees',
+    description: 'Batch-compiles 3–5 declarative SceneTree beats in one pass (Multi-Beat Batch Build / Quota-Saver), returning per-beat layers + diagnostics with partial results — one bad entry never discards the valid beats.',
+    args: 'beats: [{beatId, sceneTree, meta?}] (max 5), aspectRatio?',
     phase: 1,
   },
   {
@@ -247,6 +254,68 @@ function toolComposeBeatFromSceneTree(args: ComposeBeatArgs, ctx: AgentToolConte
   } catch (error) {
     return fail('composeBeatFromSceneTree', error instanceof Error ? error.message : String(error));
   }
+}
+
+interface ComposeBatchEntry {
+  beatId?: string;
+  sceneTree: unknown;
+  meta?: Record<string, unknown>;
+}
+
+interface ComposeBatchArgs {
+  beats: ComposeBatchEntry[];
+  aspectRatio?: string;
+}
+
+/**
+ * Multi-Beat Batch Build compiler (proposal 0.5.2): the same
+ * SceneTree → compiler → Camera-Safe → Lossless Sanitizer pipeline as the
+ * single-beat tool, run per entry with PARTIAL results — valid beats are
+ * returned even when another entry fails, so the host commits them atomically
+ * and scopes its retry to exactly the failed beats.
+ */
+function toolComposeBeatsFromSceneTrees(args: ComposeBatchArgs, ctx: AgentToolContext): AgentToolResult {
+  if (!Array.isArray(args.beats) || args.beats.length === 0) return fail('composeBeatsFromSceneTrees', 'beats must be a non-empty array of {beatId, sceneTree} entries.');
+  if (args.beats.length > 5) return fail('composeBeatsFromSceneTrees', 'Batch limit is 5 beats per request — split larger films into multiple batches.');
+  const aspectRatio = args.aspectRatio ? String(args.aspectRatio) : aspectOf(ctx);
+  const skill = skillOf(ctx);
+  const composed: Array<Record<string, unknown>> = [];
+  const failed: Array<{ index: number; beatId?: string; error: string }> = [];
+  for (let index = 0; index < args.beats.length; index++) {
+    const entry = args.beats[index];
+    const beatId = typeof entry?.beatId === 'string' && entry.beatId ? entry.beatId : `batch-${index + 1}`;
+    if (!entry?.sceneTree) {
+      failed.push({ index, beatId: entry?.beatId, error: 'sceneTree is required (declarative StageRoot AST).' });
+      continue;
+    }
+    try {
+      const compiled = compileSceneTree(entry.sceneTree, { aspectRatio, doc: ctx.doc, beatId, skill });
+      if (!compiled.layers.length) {
+        failed.push({ index, beatId, error: 'sceneTree compiled to zero layers.' });
+        continue;
+      }
+      const existingBeat = ctx.doc.beats.find((beat) => beat.id === beatId);
+      let candidate: BeatNode = { ...(existingBeat ?? beatNodeObjectSchema.parse({ id: beatId, sceneTree: entry.sceneTree })), layers: compiled.layers };
+      const locked = enforceCameraSafe(candidate, { aspectRatio });
+      candidate = locked.beat;
+      const sanitized = losslessSanitizeDoc({ ...ctx.doc, beats: [{ ...candidate }] }, { skill });
+      const finalBeat = sanitized.doc.beats[0];
+      composed.push({
+        beatId,
+        layers: finalBeat.layers,
+        diagnostics: [...compiled.diagnostics, ...locked.notes, ...locked.residual],
+        notices: sanitized.notices,
+        cameraLocked: locked.clamped,
+        sceneTree: entry.sceneTree,
+      });
+    } catch (error) {
+      failed.push({ index, beatId, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  if (!composed.length) {
+    return fail('composeBeatsFromSceneTrees', `Every batch entry failed: ${failed.map((item) => `#${item.index + 1} ${item.error}`).join('; ')}`);
+  }
+  return ok('composeBeatsFromSceneTrees', { composed, failed, partial: failed.length > 0 });
 }
 
 interface MeasureSceneArgs {
@@ -522,6 +591,8 @@ export async function callAgentTool(name: string, args: Record<string, unknown>,
       return toolInspectSkillCatalog(args as unknown as InspectSkillArgs, ctx);
     case 'composeBeatFromSceneTree':
       return toolComposeBeatFromSceneTree(args as unknown as ComposeBeatArgs, ctx);
+    case 'composeBeatsFromSceneTrees':
+      return toolComposeBeatsFromSceneTrees(args as unknown as ComposeBatchArgs, ctx);
     case 'measureSceneLayout':
       return toolMeasureSceneLayout(args as unknown as MeasureSceneArgs, ctx);
     case 'generateBeatLookDevStudies':

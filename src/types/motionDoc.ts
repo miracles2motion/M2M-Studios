@@ -3106,6 +3106,8 @@ export const aiFlightEntrySchema = z.object({
     .object({
       promptTokens: z.number().optional(),
       completionTokens: z.number().optional(),
+      /** Prompt-cache read tokens actually served by the provider (honest telemetry, proposal 0.5.4). */
+      cachedTokens: z.number().optional(),
       reasoningCharsStripped: z.number().optional(),
     })
     .optional(),

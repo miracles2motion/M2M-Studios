@@ -11,6 +11,9 @@ import { compileNativeSvgLayer, staleSvgContourIds } from '../vector/nativeSvgCo
 import { effectiveDimensionProfile, inheritSkill3dDna, mediumForSubject, recipeUses3d, threeDForbidden } from './subject3d';
 import { globalChromeRole } from '../stage/globalLayers';
 import { isBeatTimingFixed, synthesizedBeatDuration } from '../audio/voiceoverState';
+import { compileSceneTree } from '../layout/compiler';
+import { enforceCameraSafe } from '../layout/cameraSafe';
+import { losslessSanitizeDoc, preSanitizeRawBeat, type SanitizeNotice } from '../layout/sanitizer';
 
 const object = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 
@@ -37,9 +40,15 @@ export function extractNativeBeat(raw: string): { payload?: Record<string, unkno
 export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targetId?: string; beatIndex: number; assetLibrary?: unknown; revision?: boolean; rebuild?: boolean; planBeat?: ImplementationPlanBeat; nextPlanBeat?: ImplementationPlanBeat }): OpenUICompileResult | null {
   const extracted = extractNativeBeat(raw);
   if (!extracted) return null;
-  const fail = (message: string): OpenUICompileResult => ({ ok: false, mergedSource: '', doc: null, qa: null, parseResult: createParser(motionStageLibrary.toJSONSchema(), 'MotionVideo').parse(''), telemetry: { validStatements: 0, recoveredStatements: 0, syntaxWarnings: [message], unknownComponents: [], autoHealed: [], rejectedOps: [message], reasoningCharsStripped: 0 } });
-  if (extracted.error || !extracted.payload) return fail(extracted.error ?? 'Missing beat object.');
-  const payload = extracted.payload;
+  if (extracted.error || !extracted.payload) return nativeBeatFail(extracted.error ?? 'Missing beat object.');
+  return compileNativeBeatPayload(extracted.payload, opts);
+}
+
+const nativeBeatFail = (message: string): OpenUICompileResult => ({ ok: false, mergedSource: '', doc: null, qa: null, parseResult: createParser(motionStageLibrary.toJSONSchema(), 'MotionVideo').parse(''), telemetry: { validStatements: 0, recoveredStatements: 0, syntaxWarnings: [message], unknownComponents: [], autoHealed: [], rejectedOps: [message], reasoningCharsStripped: 0 } });
+
+/** Payload-level native beat compile — shared by the single-beat and batched SceneTree build paths. */
+export function compileNativeBeatPayload(payload: Record<string, unknown>, opts: { baseDoc: MotionDoc; targetId?: string; beatIndex: number; assetLibrary?: unknown; revision?: boolean; rebuild?: boolean; planBeat?: ImplementationPlanBeat; nextPlanBeat?: ImplementationPlanBeat }): OpenUICompileResult | null {
+  const fail = nativeBeatFail;
   const beat = object(payload.beat);
   if (!beat) return fail('Native beat JSON must include a beat object.');
   const suppliedId = typeof beat.id === 'string' ? beat.id : undefined;
@@ -57,12 +66,43 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
   if (opts.beatIndex === 0 && !opts.revision && payload.projectPatch !== undefined && !object(payload.projectPatch)) return fail('projectPatch must be an object.');
   if (beat.projectPatch !== undefined) healed.push('Auto-healed: stripped a stray beat.projectPatch; project settings were not changed.');
   if (beat.layers !== undefined && !Array.isArray(beat.layers)) return fail('beat.layers must be an array.');
-  const rebuild = Boolean(opts.rebuild || beat.replaceLayers === true);
-  if (rebuild && existing?.layers.length && !Array.isArray(beat.layers)) return fail('A retry replacement requires a complete layers array; the saved beat was kept.');
+  // ── v0.13 P0 cutover ────────────────────────────────────────────────
+  // 1) PRE-PARSE lossless repair: clampables (fontSizeMu < 1.4, heightScale,
+  //    vectorCornerRadius, lifetimes, unknown layout, one bad keyframe
+  //    channel) are repaired here so Zod never rejects the whole beat.
+  const preNotices: SanitizeNotice[] = [];
+  const preBeat = preSanitizeRawBeat(beat, preNotices);
+  for (const key of Object.keys(beat)) if (!(key in preBeat)) delete beat[key];
+  Object.assign(beat, preBeat);
+  for (const notice of preNotices) healed.push(`Auto-healed: ${notice.message}`);
+  // 2) SceneTree authoring (preferred Build path): compile the compact
+  //    semantic tree through the Semantic Layout Compiler (Optical Fitter
+  //    included) — raw layers stay an explicit fallback.
+  const rawSceneTree = object(beat.sceneTree);
+  let sceneTreeLayers: Record<string, unknown>[] | undefined;
+  if (rawSceneTree) {
+    try {
+      const treeSkill = opts.baseDoc.tasteSkillId ? getSkillById(opts.baseDoc.tasteSkillId) : undefined;
+      const compiledTree = compileSceneTree(rawSceneTree, {
+        aspectRatio: opts.baseDoc.format.aspectRatio,
+        doc: opts.baseDoc,
+        beatId: id,
+        beatNumber: opts.beatIndex + 1,
+        skill: treeSkill,
+      });
+      sceneTreeLayers = compiledTree.layers as unknown as Record<string, unknown>[];
+      for (const line of compiledTree.diagnostics) healed.push(`SceneTree: ${line}`);
+      if (!sceneTreeLayers.length) return fail('sceneTree compiled to zero layers — author a StageRoot with content children.');
+    } catch (error) {
+      return fail(`sceneTree: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const rebuild = Boolean(opts.rebuild || beat.replaceLayers === true || sceneTreeLayers !== undefined);
+  if (rebuild && existing?.layers.length && !sceneTreeLayers && !Array.isArray(beat.layers)) return fail('A retry replacement requires a complete layers array; the saved beat was kept.');
   if (rebuild && existing?.layers.length && Array.isArray(beat.layers) && beat.layers.length === 0) return fail('A retry replacement must include complete artwork; an empty layer array would destroy the saved beat.');
   const svgStale = new Set<string>();
-  let layers: Record<string, unknown>[] | undefined;
-  try { layers = Array.isArray(beat.layers) ? beat.layers.flatMap((raw, index) => {
+  let layers: Record<string, unknown>[] | undefined = sceneTreeLayers;
+  try { layers = layers ?? (Array.isArray(beat.layers) ? beat.layers.flatMap((raw, index) => {
     const layer = object(raw);
     if (!layer) throw new Error(`Layer ${index + 1} must be an object.`);
     const prior = typeof layer.id === 'string' ? existing?.layers.find((item) => item.id === layer.id) : undefined;
@@ -87,7 +127,7 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
     if (kind === 'model3d' && threeDForbidden(effectiveDimensionProfile(opts.baseDoc, skill), opts.baseDoc.threeDMode)) throw new Error('3D is forbidden for this film (2d profile or 2d-only mode). Use editable vectors or 2.5D UI.');
     if (kind === 'model3d' && opts.planBeat?.heroMedium && !opts.planBeat.heroMedium.startsWith('3d-')) healed.push('Auto-healed: explicit 3D artwork was kept, but it must directly serve this beat; the approved hero medium remains unchanged.');
     return [inheritSkill3dDna(out, skill)];
-  }) : undefined; } catch (error) { return fail(error instanceof Error ? error.message : 'Invalid native beat layer.'); }
+  }) : undefined); } catch (error) { return fail(error instanceof Error ? error.message : 'Invalid native beat layer.'); }
   const { layers: _layers, projectPatch: _project, id: _beatId, deleteLayerIds, removedLayerIds, replaceLayers: explicitReplace, ...fields } = beat;
   const replaceLayers = rebuild && Array.isArray(layers) ? true : explicitReplace;
   const requestedDeletes = deleteLayerIds ?? removedLayerIds;
@@ -220,6 +260,141 @@ export function compileNativeBeat(raw: string, opts: { baseDoc: MotionDoc; targe
   const refs = edits.map((line) => line.split(' = ')[0]);
   const code = [...edits, `root = EditBatch([${refs.join(', ')}], 1)`].join('\n');
   const result = compileOpenUILangToDoc({ rawModelOutput: code, baseDoc: opts.baseDoc, isPatch: true, assetLibrary: opts.assetLibrary, beatScope: { currentBeatId: existing?.id, allowCreateBeat: !existing, beatIndex: opts.beatIndex } });
+  // ── v0.13 P0: Camera-Safe Framing Lock + Lossless Sanitizer on EVERY live
+  // build/repair commit. Clampables are repaired with notices; a beat is never
+  // rejected for a field we can clamp (FLIGHT[06] whole-beat reject fix).
+  if (result.ok && result.doc) {
+    const postSkill = opts.baseDoc.tasteSkillId ? getSkillById(opts.baseDoc.tasteSkillId) : undefined;
+    const target = result.doc.beats.find((entry) => entry.id === id);
+    if (target) {
+      let safeBeat = target;
+      try {
+        safeBeat = enforceCameraSafe(target, { aspectRatio: opts.baseDoc.format.aspectRatio }).beat;
+      } catch { /* advisory — keep the compiled beat if the lock cannot run */ }
+      const sanitized = losslessSanitizeDoc({ ...result.doc, beats: [{ ...safeBeat }] }, { skill: postSkill });
+      const finalBeat = sanitized.doc.beats[0];
+      result.doc = { ...result.doc, beats: result.doc.beats.map((entry) => (entry.id === id ? finalBeat : entry)) };
+      for (const notice of sanitized.notices) healed.push(`Auto-healed: ${notice.message}`);
+    }
+  }
   if (healed.length) result.telemetry = { ...result.telemetry, autoHealed: [...result.telemetry.autoHealed, ...healed] };
+  return result;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+ * Multi-Beat Batch Building — "Quota-Saver / Batch Mode" (proposal 0.5.2).
+ * One model response carries 3–5 plan beats as {"beats":[{…},…]}; each entry
+ * compiles through the exact same native path (SceneTree → compiler →
+ * camera-safe → lossless sanitizer). Valid beats commit atomically; only the
+ * missing/truncated entries come back as scoped failures — completed work is
+ * never thrown away.
+ * ───────────────────────────────────────────────────────────────────────── */
+
+export interface NativeBeatsPayload {
+  beats: Record<string, unknown>[];
+  projectPatch?: unknown;
+}
+
+/** Extract a batched native build response. `null` = not our JSON shape (caller falls back to reply parsing). */
+export function extractNativeBeats(raw: string): { payload?: NativeBeatsPayload; error?: string } | null {
+  if (!raw.trim()) return null;
+  const clean = raw.trim().replace(/<think[\s\S]*?<\/think>/gi, '').trim();
+  const fence = /```(?:json|jsonc)?\s*\n([\s\S]*?)```/i.exec(clean);
+  const body = fence?.[1] ?? clean;
+  if (!/^\s*\{/.test(body) && !/^[\s\S]*\{\s*"(?:beats|projectPatch|beat|id)"/.test(body)) return null;
+  try {
+    const start = body.indexOf('{');
+    const end = body.lastIndexOf('}');
+    const candidate = JSON.parse(start >= 0 && end >= start ? body.slice(start, end + 1) : body);
+    if (!object(candidate)) return { error: 'Expected one JSON object with a "beats" array.' };
+    const withPatch = (beats: Record<string, unknown>[]): NativeBeatsPayload =>
+      candidate.projectPatch !== undefined ? { beats, projectPatch: candidate.projectPatch } : { beats };
+    if (Array.isArray(candidate.beats)) {
+      if (!candidate.beats.length) return { error: 'The "beats" array was empty — return every requested plan beat.' };
+      const entries = candidate.beats.map((entry: unknown) => object(entry));
+      if (entries.some((entry: Record<string, unknown> | undefined) => !entry)) return { error: 'Every entry in "beats" must be a beat object.' };
+      return { payload: withPatch(entries as Record<string, unknown>[]) };
+    }
+    const single = object(candidate.beat) ?? (candidate.id || Array.isArray(candidate.layers) ? candidate : undefined);
+    if (single) return { payload: withPatch([single]) };
+    return { error: 'Batch build expects {"beats":[…]} with one native beat object per requested plan beat.' };
+  } catch (error) {
+    return { error: `Invalid native beats JSON: ${error instanceof Error ? error.message : 'parse error'}` };
+  }
+}
+
+export interface NativeBatchFailure {
+  n: number;
+  reason: string;
+}
+
+export interface NativeBatchResult {
+  /** Doc after every successfully compiled beat in this batch (partial commits are real). */
+  doc: MotionDoc;
+  ok: { n: number; id: string }[];
+  failed: NativeBatchFailure[];
+  healed: string[];
+}
+
+/**
+ * Compile a batched response against the plan. Matches each payload entry by
+ * explicit beat `id`/`n` (positional only when neither is given — a mismatched
+ * id fails cleanly inside the single-beat validator instead of mis-committing).
+ */
+export function compileNativeBeats(
+  raw: string,
+  opts: { baseDoc: MotionDoc; planBeats: ImplementationPlanBeat[]; assetLibrary?: unknown; rebuildNs?: number[] },
+): NativeBatchResult | null {
+  const extracted = extractNativeBeats(raw);
+  if (!extracted) return null;
+  const result: NativeBatchResult = { doc: opts.baseDoc, ok: [], failed: [], healed: [] };
+  if (extracted.error || !extracted.payload) {
+    result.failed.push({ n: 0, reason: extracted.error ?? 'Missing beats array.' });
+    return result;
+  }
+  const payloads = extracted.payload.beats;
+  const used = new Set<number>();
+  for (let index = 0; index < payloads.length; index++) {
+    const payload = payloads[index];
+    const explicitId = typeof payload.id === 'string' ? payload.id : typeof payload.beatId === 'string' ? payload.beatId : undefined;
+    const explicitN = typeof payload.n === 'number' && Number.isInteger(payload.n) ? payload.n : undefined;
+    const planBeat =
+      (explicitId ? opts.planBeats.find((row) => row.beatId === explicitId || `beat-${row.n}` === explicitId) : undefined) ??
+      (explicitN !== undefined ? opts.planBeats.find((row) => row.n === explicitN) : undefined) ??
+      (explicitId === undefined && explicitN === undefined ? opts.planBeats[index] : undefined);
+    if (!planBeat) {
+      result.failed.push({ n: explicitN ?? index + 1, reason: `Response entry ${index + 1} ("${explicitId ?? `#${index + 1}`}") does not match a requested plan beat.` });
+      continue;
+    }
+    if (used.has(planBeat.n)) {
+      result.failed.push({ n: planBeat.n, reason: `Plan beat ${planBeat.n} was returned twice in this batch.` });
+      continue;
+    }
+    used.add(planBeat.n);
+    const targetId = planBeat.beatId ?? result.doc.beats.find((entry) => entry.id === `beat-${planBeat.n}`)?.id ?? result.doc.beats[planBeat.n - 1]?.id;
+    // Entries arrive FLAT ({id, sceneTree, …}); the single-beat validator
+    // consumes the {"beat":{…}} envelope (extractNativeBeat normalizes the
+    // same way for single responses).
+    const normalized = object(payload.beat) ? payload : { beat: payload };
+    const compiled = compileNativeBeatPayload(normalized, {
+      baseDoc: result.doc,
+      targetId,
+      beatIndex: planBeat.n - 1,
+      assetLibrary: opts.assetLibrary,
+      planBeat,
+      nextPlanBeat: opts.planBeats.find((row) => row.n === planBeat.n + 1),
+      rebuild: opts.rebuildNs?.includes(planBeat.n),
+    });
+    if (compiled?.ok && compiled.doc) {
+      result.doc = compiled.doc;
+      result.ok.push({ n: planBeat.n, id: targetId ?? `beat-${planBeat.n}` });
+      result.healed.push(...compiled.telemetry.autoHealed);
+    } else {
+      const reason = compiled
+        ? (compiled.telemetry.syntaxWarnings[0] ?? compiled.telemetry.rejectedOps[0] ?? 'unreadable beat JSON')
+        : 'no native beat JSON for this entry';
+      result.failed.push({ n: planBeat.n, reason });
+    }
+  }
   return result;
 }

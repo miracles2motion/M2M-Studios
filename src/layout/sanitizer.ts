@@ -14,6 +14,7 @@
  *   - Advisory group-aware geometry audit + ≤4% micro-nudge on RAW beats only.
  */
 import type { BeatNode, MotionDoc, StageLayer } from '../types/motionDoc';
+import { motionChannelSchema } from '../types/motionDoc';
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { auditBeatGeometry, type GeometryFinding } from './geometryAudit';
 import { findPlanUiCopyLeaks, PLAN_UI_LEAK_PHRASES, scrubPlanUiCopy } from './planUiLeak';
@@ -337,4 +338,112 @@ export function losslessSanitizeDoc(candidate: MotionDoc, options: SanitizeOptio
   });
 
   return { doc: { ...candidate, beats }, notices, findings };
+}
+
+/** Beat `layout` values the schema accepts (beatLayoutSchema). */
+const BEAT_LAYOUTS = new Set(['autoReflow', 'solo', 'stack', 'split', 'warning', 'cta']);
+
+/**
+ * PRE-PARSE lossless repair on raw model-authored beat JSON (v0.13 P0 cutover,
+ * proposal 0.5.1). Runs BEFORE Zod validation so a single clampable field can
+ * never reject the whole beat:
+ *   - `fontSizeMu < 1.4` (or > 18)  → clamp (Optical Fitter solves exact size)
+ *   - `heightScale` outside 0.1..3  → clamp
+ *   - `vectorCornerRadius > 50`     → clamp to 50 (layer kept)
+ *   - unknown `layout` string       → mapped to "autoReflow" (plateRef wins if set)
+ *   - `inSec >= duration` / `outSec <= inSec` / `outSec > duration` → clamped inside [0, duration]
+ *   - invalid `motionKeyframes[].channel` → ONLY that keyframe is dropped (with a
+ *     notice) — never the layer, never the beat.
+ * Never deletes a layer. Post-parse, `losslessSanitizeDoc` still runs (copy-leak
+ * scrub, circle intent, dedupe, geometry audit).
+ */
+export function preSanitizeRawBeat(
+  rawBeat: Record<string, unknown>,
+  notices: SanitizeNotice[],
+): Record<string, unknown> {
+  const beat = { ...rawBeat };
+  const beatId = typeof beat.id === 'string' ? beat.id : undefined;
+  const duration = typeof beat.durationSec === 'number' && Number.isFinite(beat.durationSec) && beat.durationSec > 0
+    ? beat.durationSec
+    : undefined;
+
+  if (typeof beat.layout === 'string' && !BEAT_LAYOUTS.has(beat.layout)) {
+    const unknownLayout = beat.layout;
+    if (beat.plateRef === undefined) beat.layout = 'autoReflow';
+    else delete beat.layout;
+    notices.push({
+      kind: 'clamp',
+      beatId,
+      message: `Unknown layout "${unknownLayout}" mapped to ${beat.plateRef !== undefined ? 'the Skill plateRef' : '"autoReflow"'} (beat kept).`,
+    });
+  }
+
+  if (Array.isArray(beat.layers)) {
+    beat.layers = beat.layers.map((rawLayer) => {
+      const layer = rawLayer && typeof rawLayer === 'object' && !Array.isArray(rawLayer) ? { ...(rawLayer as Record<string, unknown>) } : rawLayer;
+      if (!layer || typeof layer !== 'object') return rawLayer;
+      const layerId = typeof layer.id === 'string' ? layer.id : undefined;
+
+      if (typeof layer.fontSizeMu === 'number' && Number.isFinite(layer.fontSizeMu) && (layer.fontSizeMu < 1.4 || layer.fontSizeMu > 18)) {
+        const next = round3(clampNumber(layer.fontSizeMu, 1.4, 18));
+        layer.fontSizeMu = next;
+        notices.push({ kind: 'clamp', beatId, layerId, message: `"${layerId ?? '?'}": fontSizeMu clamped to ${next} (allowed 1.4–18; the Optical Fitter solves exact sizing).` });
+      }
+      if (typeof layer.heightScale === 'number' && Number.isFinite(layer.heightScale) && (layer.heightScale < 0.1 || layer.heightScale > 3)) {
+        const next = round3(clampNumber(layer.heightScale, 0.1, 3));
+        layer.heightScale = next;
+        notices.push({ kind: 'clamp', beatId, layerId, message: `"${layerId ?? '?'}": heightScale clamped to ${next} (allowed 0.1–3).` });
+      }
+      if (typeof layer.vectorCornerRadius === 'number' && Number.isFinite(layer.vectorCornerRadius) && layer.vectorCornerRadius > 50) {
+        layer.vectorCornerRadius = 50;
+        notices.push({ kind: 'clamp', beatId, layerId, message: `"${layerId ?? '?'}": vectorCornerRadius clamped to 50 (schema max; layer kept).` });
+      }
+
+      // Lifetime clamps: keep every layer inside [0, durationSec], never drop it.
+      if (duration !== undefined) {
+        if (typeof layer.inSec === 'number' && Number.isFinite(layer.inSec) && (layer.inSec < 0 || layer.inSec >= duration)) {
+          const next = round3(clampNumber(layer.inSec, 0, Math.max(0, duration - 0.1)));
+          layer.inSec = next;
+          notices.push({ kind: 'clamp', beatId, layerId, message: `"${layerId ?? '?'}": inSec clamped to ${next} (inside [0, ${duration}s]).` });
+        }
+        const inSec = typeof layer.inSec === 'number' && Number.isFinite(layer.inSec) ? layer.inSec : 0;
+        if (typeof layer.outSec === 'number' && Number.isFinite(layer.outSec) && (layer.outSec > duration || layer.outSec <= inSec)) {
+          const next = round3(Math.min(duration, Math.max(inSec + 0.05, layer.outSec > duration ? duration : inSec + 0.05)));
+          layer.outSec = next;
+          notices.push({ kind: 'clamp', beatId, layerId, message: `"${layerId ?? '?'}": outSec clamped to ${next} (after inSec, inside the beat).` });
+        }
+      }
+
+      // Drop ONLY invalid keyframes — never the layer (b3-order-slip fix).
+      if (Array.isArray(layer.motionKeyframes)) {
+        const validChannels = new Set<string>(motionChannelSchema.options);
+        const kept: unknown[] = [];
+        const dropped: string[] = [];
+        for (const key of layer.motionKeyframes) {
+          const kf = key && typeof key === 'object' && !Array.isArray(key) ? key as Record<string, unknown> : undefined;
+          if (!kf || typeof kf.channel !== 'string' || !validChannels.has(kf.channel)) {
+            dropped.push(kf && typeof kf.channel === 'string' ? kf.channel : String(kf?.channel ?? '?'));
+            continue;
+          }
+          if (typeof kf.timeSec === 'number' && Number.isFinite(kf.timeSec) && (kf.timeSec < 0 || kf.timeSec > 30)) {
+            kf.timeSec = round3(clampNumber(kf.timeSec, 0, 30));
+          }
+          kept.push(kf);
+        }
+        if (dropped.length) {
+          layer.motionKeyframes = kept;
+          notices.push({
+            kind: 'clamp',
+            beatId,
+            layerId,
+            message: `"${layerId ?? '?'}": dropped ${dropped.length} keyframe(s) with invalid channel (${dropped.join(', ')}) — the layer and beat were kept.`,
+          });
+        }
+      }
+
+      return layer;
+    });
+  }
+
+  return beat;
 }

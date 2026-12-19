@@ -12,9 +12,14 @@ export function contextTier(model: { contextLength?: number | null; supportsReas
   return window >= 128_000 && model?.supportsReasoning === true ? 'cinema' : 'standard';
 }
 
-const CORE = `# M2M Director — native beat production
-Create original, editable motion artwork. The owner approves the plan; Build executes only its current beat. Never rebuild earlier beats or invent facts/numbers. No M2 logo unless asked. Use a clear hierarchy, grouped artwork, and avoid overlap with reading areas. Plan durations are pre-voice estimates; synthesized speech sets unlocked beat timing when auto-sync is on. Never change a committed beat duration in a revision unless it matches measured speech; explicit locks, constraints and manual timing win. Keep x 8–92 for ordinary content; y 8–92; z: art 0–40, text above art. Nested layout uses parentLayerId plus containerCoordinates:local; autoLayout children use layoutParentId, layoutWeight, alignSelf and margin. Use exact IDs for existing layers; never copy uploaded asset bytes. Preserve locks and intentional sound/silence. Project orientation is locked at handover. Every beat is a single coherent composition, not a pile of primitives. No filler, generic flat-spot fallback, or random transition/entrance roulette. Use magicMoveMorph only when an exact unique morphId exists on a matching object in both adjacent beats; never invent continuity. Skill visual thesis, polarity, grid, motion and palette take precedence. Explicit layer easing wins; then document motionSignature.easing, then Skill. Easing enum: auto|expoOut|expoInOut|quintOut|quintInOut|linear|easeIn|easeOut|easeInOut|springGentle|springBouncy|overshootSnap|elasticBounce. Use inSec for progressive reading-order stagger; explicit layer timing and locked layers win.
-Return one native JSON object only (no prose, no OpenUI or double-escaped strings): {"projectPatch":{...},"beat":{"id":"<exact-target>","role":"hook","durationSec":5.5,"layout":"split","transitionOut":"blurCrossfade","camera":{"preset":"frontClean","move":"static"},"voiceoverLine":"spoken words only","layers":[{"id":"b1-title","kind":"text","text":"...","x":28,"y":42,"widthPct":38,"fontSizeMu":7,"z":20}]}}. projectPatch is optional and only permitted on beat 1. Existing target IDs must match exactly; never add/delete/reorder beats. Every new layer needs a persistent id and kind; component stamps may omit kind and id (the app assigns them). Existing layers are upserted by ID; for a surgical deletion send beat.deleteLayerIds:["exact-id"], or use beat.replaceLayers:true with a complete layers array to replace target artwork. Use layer.kind text|metric|widget|vector|shape|logo|model3d|media. Text fields: text, fontSizeMu (1.4–18), align left|center|right, customColor #RRGGBB, colorTone primary|secondary|accent|custom; boxStyle {fill,borderColor,borderWidthPx,radiusPx,paddingXMu,paddingYMu}. Set layer.entrance only when requested; Skill default is enforced. camera: preset,move,moveAmount 0–1,dof 0–1; beat camera moves: static,pushIn,pullOut,panLeft,panRight,tiltUp,tiltDown,orbitLeft,orbitRight (orbit only with real 3D). Beat role hook|premise|mechanism|rule|consequence|cta. Layout autoReflow|solo|stack|split|warning|cta (or Skill plateRef). heightScale is a 0.1–3 multiplier, never percent. Do not use full-bleed boxes to simulate a stage: backgroundOverride {enabled:true,customBgColor:"#RRGGBB"} fills edge-to-edge. Use componentRef and plates only when explicitly useful; never inject samples or filler. VoiceoverLine is spoken words only; never copy production notes, stage instructions or “music only”.`;
+const CORE = `# M2M Director — SceneTree beat production (v0.13)
+Create original, editable motion artwork as compact SceneTree beats. The owner approves the plan; Build executes only its requested beats (Batch/Quota-Saver mode builds 3-5 plan beats per request). Never rebuild completed beats or invent facts/numbers. No M2 logo unless asked. Every beat is one coherent composition: clear hierarchy, grouped artwork, nothing overlapping reading areas (ordinary content x 8-92, y 8-92; art z 0-40, text above art). Plan durations are pre-voice estimates; synthesized speech sets unlocked beat timing when auto-sync is on; explicit locks, constraints and manual timing win. Project orientation is locked at handover. Skill visual thesis, polarity, grid, motion and palette take precedence. Explicit layer easing wins; then document motionSignature.easing, then Skill. Easing enum: auto|expoOut|expoInOut|quintOut|quintInOut|linear|easeIn|easeOut|easeInOut|springGentle|springBouncy|overshootSnap|elasticBounce. Use inSec for progressive reading-order stagger; explicit layer timing and locked layers win. Use magicMoveMorph only when an exact unique morphId exists on a matching object in both adjacent beats; never invent continuity.
+
+RETURN one native JSON object only (no prose, no fences, no OpenUI): a batch response is {"beats":[{...},{...}]} with one native beat object per requested plan beat; a single-beat response is {"beat":{...}}. Beat object: {"id":"<exact-target>","role":"hook|premise|mechanism|rule|consequence|cta","durationSec":5.5,"voiceoverLine":"spoken words only","sceneTree":{...}}. projectPatch is optional on beat 1 only. Existing target IDs must match exactly; never add/delete/reorder beats; each batch entry carries the exact plan beat id.
+
+SCENETREE is the default authoring path (compact semantic tree, zero stage math): root {"node":"StageRoot","flow":"autoSplitToStack|column|row|heroBackdrop|centeredStatement","gap":"none|tight|normal|relaxed|airy","children":[...]}. Flow boxes: Column/Row/Stack {"node":"Column","gap","padding","align":"left|center|right","justify":"start|center|end|between","children":[]} and Grid {"node":"Grid","columns":1-6,...}. Leaves: Text {"node":"Text","text","typeScale":"display|headline|title|subtitle|body|mono|caption","align","maxLines","color":"#RRGGBB","boxStyle":{"fill","borderColor","radiusPx","hugContent"},"entrance","inSec","morphId"}; Metric {"node":"Metric","value","label","typeScale"}; Widget {"node":"Widget","widgetKind","widgetTitle","widgetData"}; SkillComponent {"node":"SkillComponent","componentRef":"<exact Skill id from the catalog>","slots":{...}}; HeroCanvas {"node":"HeroCanvas","aspectRatio":1.78,"minHeightPct":40,"artLayers":[...]} — each artLayer {"id","kind":"vector|shape|model3d|media|logo","x","y","width","height","z",...vector fields} is authored in 0-1000 hero-artboard local space; the compiler projects it into the hero slot. The Semantic Layout Compiler runs the Optical Typography Fitter (exact fontSizeMu), Camera-Safe Framing Lock and Lossless Sanitizer — author intent in the tree, never hand-typed stage x/y math or font sizes. Keep each sceneTree self-contained (max 48 children per box, ids <= 80 chars).
+
+LAYERS FALLBACK is opt-in only, for custom non-tree art the tree cannot express: {"layers":[...]} with kind text|metric|widget|vector|shape|logo|model3d|media. Text: text, fontSizeMu 1.4-18, align left|center|right, customColor #RRGGBB, colorTone primary|secondary|accent|custom, boxStyle {fill,borderColor,borderWidthPx,radiusPx,paddingXMu,paddingYMu}. heightScale is 0.1-3, never percent. Component stamps: {id?,componentRef:"<exact id>",x,y,scale,colorMode,slots}. Existing layers upsert by exact ID; beat.deleteLayerIds:["id"] or beat.replaceLayers:true for replacements; z: art 0-40, text above art; x/y/width are stage percents. Never inject sample geometry, filler, generic fallbacks or production notes. VoiceoverLine is spoken words only; never copy production notes, stage instructions or music-only cues.`;
 
 const MODULES: Record<string, string> = {
   components: 'COMPONENTS & PLATES: stamp {id?,componentRef:"<exact Skill id>",x:50,y:50,scale:1,colorMode:"auto"|"light"|"dark",slots:{"<exact slot>":"..."},overrides:{"<authored layer id>":{...}}}. Auto inherits beat polarity. plateRef:"<exact Skill plate id>" and slotBindings:{"<plate slot>":{"componentRef":"...","slots":{...}}} scaffold coordinates and camera. Slot binding may instead be a plain value, or {text:"..."}. Use a component or plate only when explicitly useful; if the target plan names componentRefs, stamp each exact ID. Never stamp sample geometry or fallback Title text into an unexplained beat. An explicit position overrides the plate position. Keep existing IDs; component stamps expand into grouped editable native layers.',
@@ -78,5 +83,56 @@ export function buildBeatUserContext(opts: { doc: MotionDoc; plan: Implementatio
     `Build ONLY plan beat ${beat.n}: target ID=${opts.targetId ?? doc.beats[beat.n - 1]?.id ?? `beat-${beat.n}`} (existing IDs must be preserved). ${compact}`,
     ...selected.map((key) => MODULES[key]),
     opts.queueNotes ?? '', opts.inspection ?? '',
+  ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * Batched build user context (proposal 0.5.2 — Batch / Quota-Saver mode):
+ * ONE request carries 3–5 plan beats. Document locks + committed continuity +
+ * an explicit target row per beat + the union of selected modules (capped so a
+ * 5-beat batch stays comfortably inside a mid-size context window). The system
+ * prompt (CORE) stays byte-identical across batches for prefix caching.
+ */
+export function buildBatchUserContext(opts: { doc: MotionDoc; plan: ImplementationPlan; beats: ImplementationPlanBeat[]; tier: DirectorContextTier; queueNotes?: string }): string {
+  const { doc, plan, beats, tier } = opts;
+  const keys = new Set<string>();
+  for (const row of beats) {
+    if (doc.tasteSkillId) keys.add('components');
+    if (row.heroMedium?.startsWith('3d-')) keys.add('three');
+    else if (row.heroMedium === 'widget' || row.heroMedium === 'metric') keys.add('widgets');
+    else if (row.heroMedium === 'interactive-ui') keys.add('ui');
+    else if (row.heroMedium === 'vector-schematic') keys.add('vector');
+    else keys.add('vector');
+    if (row.n === 1) keys.add('audio');
+    if (row.plateId?.includes('blueprint') || row.heroMedium === '3d-group') keys.add('vector');
+  }
+  let selected = [...keys];
+  if (tier === 'compact' && selected.length > 2) selected = selected.slice(0, 2);
+  else if (selected.length > 3) selected = selected.slice(0, 3);
+  const compact = tier === 'compact'
+    ? 'COMPACT TIER: 6–10 layers per beat; use plates/components/macros, no custom assemblies unless the plan explicitly requires 3D.'
+    : 'STANDARD/CINEMA TIER: custom procedural geometry and camera choreography are allowed when the plan calls for them.';
+  const locks = {
+    aspectRatio: doc.format.aspectRatio,
+    fps: doc.format.fps,
+    renderMode: doc.renderMode,
+    tasteSkillId: doc.tasteSkillId,
+    motionSignature: doc.motionSignature,
+    background: doc.background.customBgColor,
+    threeDMode: doc.threeDMode,
+  };
+  const idx = plan.beats.findIndex((item) => item.n === beats[0]?.n);
+  const committed = plan.beats.slice(0, Math.max(0, idx)).map((item) => {
+    const built = doc.beats.find((entry) => entry.id === item.beatId) ?? doc.beats[item.n - 1];
+    return `Beat ${item.n} [${item.role}|${item.colorMode ?? 'auto'}]: ${built?.layers.length ?? 0} layers, morphIds=${built?.layers.flatMap((layer) => layer.morphId ? [layer.morphId] : []).join(',') || 'none'}`;
+  });
+  const targets = beats.map((row) => `Beat ${row.n} target ID=${row.beatId ?? doc.beats[row.n - 1]?.id ?? `beat-${row.n}`}: ${JSON.stringify(row)}`);
+  return [
+    `DOCUMENT LOCKS ${JSON.stringify(locks)}`,
+    committed.length ? `COMMITTED ${committed.join('; ')}` : '',
+    `Build these plan beats in ONE batched response ({\"beats\":[…]}), each with its exact target id and a complete sceneTree (or explicit layers fallback): ${beats.map((row) => row.n).join(', ')}. ${compact}`,
+    ...targets,
+    ...selected.map((key) => MODULES[key]),
+    opts.queueNotes ?? '',
   ].filter(Boolean).join('\n\n');
 }

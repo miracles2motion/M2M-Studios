@@ -303,3 +303,47 @@ export function classifyProviderError(opts: {
         : 'The provider request failed.',
   };
 }
+
+// Daily request-per-day / billing quota exhaustion (proposal 0.5.4): these
+// will NOT clear on a short backoff — firing the next beat's request would be
+// doomed, so the build queue must halt immediately instead.
+const DAILY_QUOTA_PATTERNS: RegExp[] = [
+  /GenerateRequestsPerDay/i,
+  /free_tier_requests/i,
+  /requests?\s+per\s+day/i,
+  /daily\s+(?:request|quota|limit)/i,
+  /quota.*per\s+day/i,
+  /retry\s+in\s+\d+\s*h/i,
+  /retry in \d+:\d+:\d+/i,
+  /limit:\s*\d+\s*\/\s*1\s*day/i,
+  /provider_quota_exhausted/i,
+  /insufficient_quota/i,
+  /exceeded your current quota/i,
+  /billing.*hard limit/i,
+];
+
+/**
+ * Smart 429 classifier: returns a human reason when the provider reported
+ * DAILY (RPD/billing) quota exhaustion — halt the queue, preserve committed
+ * beats, never fire a doomed Beat N+1. Transient RPM/TPM limits return null
+ * (the normal backoff path owns those).
+ */
+export function isDailyQuotaFailure(opts: {
+  httpStatus?: number | null;
+  error?: { code?: string; message?: string; upstreamBody?: string } | null;
+}): string | null {
+  const combined = `${opts.error?.code ?? ''} ${opts.error?.message ?? ''} ${opts.error?.upstreamBody ?? ''}`;
+  if (!combined.trim()) return null;
+  if (!matchesAny(combined, DAILY_QUOTA_PATTERNS)) return null;
+  // Gemini-style reason extraction: surface the exact provider reason when present.
+  const reason =
+    /GenerateRequestsPerDay/i.test(combined)
+      ? 'Daily free-tier request limit reached (GenerateRequestsPerDay).'
+      : /free_tier_requests/i.test(combined)
+        ? 'Daily free-tier request quota exhausted (free_tier_requests).'
+        : /insufficient_quota|exceeded your current quota|billing/i.test(combined)
+          ? 'Provider quota/billing limit reached.'
+          : 'Daily request quota exhausted for this provider.';
+  const reset = /retry in ([^."']+)/i.exec(combined)?.[1];
+  return reset ? `${reason} Resets in ${reset}.` : `${reason} It resets after the provider's daily window.`;
+}

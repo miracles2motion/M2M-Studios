@@ -1,6 +1,6 @@
 # M2M Studio
 
-> **Guide version: v0.13.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > M2M Studio is a browser-based, cinema-grade motion graphics and explainer film studio at https://m2m-studios.vercel.app. A film is a structured JSON document (a "MotionDoc") of beats and animated layers. Any AI assistant can author a complete film as ONE JSON file, which the human imports via Projects → Import JSON and can then play, edit and export to MP4. To create a film: read the core guide (small, start there), imitate the sample project, run the self-check list, and return a single raw MotionDoc JSON object (no export envelope, no markdown fences inside the file). AI-facing links below use plain-text .txt first; .md sources and .html pages remain published as mirrors. If the AI cannot read a link, the human can upload llms-full.txt. The Guide version is printed in each text guide; /version.json is only an optional version/hash manifest, not a source needed to build a film.
 
@@ -32,7 +32,7 @@
 - **Lossless Sanitizer:** `radiusPx >= 500` → native `circle`/`ellipse` (NEVER `roundedRectangle`), clamp-never-delete (`heightScale` 0.1..3, `vectorCornerRadius` ≤ 50), fuzzy `componentRef` resolution with explicit valid-ID errors, Plan-UI copy-leak filter (`APPROVE TO BUILD`, `END OF PLAN`, `Reject to revise`, `Approve this plan` never ship as film copy).
 - **Single-Shot Vision Storyboard Critic:** one ≤1400px Settled contact sheet PNG → one multimodal pass → ≤3 surgical findings → repaired via `replaceBeatAtomic` (single-Undo, auto-rollback on regression). Never a text-Judge retry loop per beat.
 - **Skill v2.1 (`skillVersion: "2.1"`):** `grid.byAspectRatio`, `plates[].flow` + per-orientation presets, component `responsive { sizing, minWidthPx, maxWidthPctByAspectRatio }`, `visualCriticRubric` (3–5 checkpoints), `copyRules.maxHeadlineWordsByAspectRatio`. v2.0 packages upgrade losslessly (`upgradeSkillToV21`, ×1.75 portrait band clamped ≤84%).
-- **Canonical agent tools:** `inspectSkillCatalog`, `composeBeatFromSceneTree`, `measureSceneLayout`, `generateBeatLookDevStudies` (Phase 2), `renderStoryboardContactSheet`, `runVisionStoryboardCritic`, `replaceBeatAtomic`, `reflowFilmOrientation`, `traceImageToVectors`, `upgradeSkillToV21`.
+- **Canonical agent tools:** `inspectSkillCatalog`, `composeBeatFromSceneTree`, `composeBeatsFromSceneTrees`, `measureSceneLayout`, `generateBeatLookDevStudies` (Phase 2), `renderStoryboardContactSheet`, `runVisionStoryboardCritic`, `replaceBeatAtomic`, `reflowFilmOrientation`, `traceImageToVectors`, `upgradeSkillToV21`.
 - Skill authoring: [m2m-create-a-skill-guide.md](https://m2m-studios.vercel.app/docs/m2m-create-a-skill-guide.md) — orientation-polymorphic Skill v2.1 templates with canonical enums (never `easeOutExpo`, no widescreen-only widths).
 
 ## For humans

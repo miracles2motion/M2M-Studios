@@ -44,7 +44,7 @@ const JSON_TEMPLATES = ['docs/m2m-sample-project.txt', 'docs/m2m-schema-skeleton
 
 describe('Phase 1 Gate 6 — zero doc-drift (Part 9 lockstep)', () => {
   it(`stamps Guide version ${GUIDE_TAG} in every prose guide`, () => {
-    expect(GUIDE_TAG).toBe('v0.13.02'); // Phase 1 hotfix ships v0.13.2
+    expect(GUIDE_TAG).toBe('v0.13.03'); // v0.13 live-cutover ships v0.13.3
     for (const rel of PROSE_GUIDES) {
       const text = read(rel);
       expect(text, `${rel} missing shared version`).toContain(GUIDE_TAG);
@@ -77,8 +77,8 @@ describe('Phase 1 Gate 6 — zero doc-drift (Part 9 lockstep)', () => {
   });
 
   it('documents every registered agent tool in llms.txt and llms-full.txt (PHASE1_TOOLS = 10)', () => {
-    expect(PHASE1_TOOLS).toBe(9); // 10 registered − generateBeatLookDevStudies (Phase 2)
-    expect(CANONICAL_AGENT_TOOLS).toHaveLength(10);
+    expect(PHASE1_TOOLS).toBe(10); // 11 registered − generateBeatLookDevStudies (Phase 2)
+    expect(CANONICAL_AGENT_TOOLS).toHaveLength(11);
     const index = read('llms.txt');
     const full = read('llms-full.txt');
     for (const tool of CANONICAL_AGENT_TOOLS) {

@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type { StudioMode } from '../shell/StudioModeSwitch';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { advancePlanAfterCommit, reconcilePlanWithDoc } from '../ai/implementationPlan';
+import type { BuildMode } from '../ai/spendEstimate';
 
 import { draftCreativeBrief } from '../ai/creativeBrief';
 import { applySkillBeatDefaults, getSkillById } from '../marketplace/tasteSkillsRegistry';
@@ -456,6 +457,10 @@ export interface StudioState {
   buildPauseRequested: boolean;
   /** Phase 2: transient retry target beat for the build loop (never persisted; Phase 3 consumes it). */
   buildRetryRequestedBeatN: number | null;
+  /** Proposal 0.5.2 Quota-Saver build mode: 'batch' (default, 3–5 beats/request) | 'single' (1 beat/request). Distinct from the retired Manual/Auto schema field. */
+  quotaBuildMode: BuildMode;
+  /** Proposal 0.5.2/0.5.4: end-of-film Single-Shot Vision Storyboard Critic (Fast/Quota-Saver skips it). */
+  visionCriticEnabled: boolean;
   providerRetryIntent: ProviderRetryIntent | null;
   setProviderRetryIntent: (intent: ProviderRetryIntent | null) => void;
 
@@ -628,6 +633,8 @@ export interface StudioState {
   setBuildPauseRequested: (requested: boolean) => void;
   /** Phase 2: flag a beat for retry (Phase 3 consumes). */
   setBuildRetryRequestedBeatN: (beatN: number | null) => void;
+  setQuotaBuildMode: (mode: BuildMode) => void;
+  setVisionCriticEnabled: (enabled: boolean) => void;
   /**
    * Resume/stop requests from Build (which has no rail mounted): transient
    * timestamps only. The rail consumes them on mount — resume starts the
@@ -695,6 +702,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   agentActivity: { kind: 'idle' },
   buildPauseRequested: false,
   buildRetryRequestedBeatN: null,
+  quotaBuildMode: 'batch',
+  visionCriticEnabled: true,
   providerRetryIntent: null,
   setProviderRetryIntent: (intent) => set({ providerRetryIntent: intent }),
   resumeRequestedAt: null,
@@ -2761,6 +2770,14 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setBuildRetryRequestedBeatN: (beatN) => {
     set({ buildRetryRequestedBeatN: beatN });
+  },
+
+  setQuotaBuildMode: (mode) => {
+    set({ quotaBuildMode: mode });
+  },
+
+  setVisionCriticEnabled: (enabled) => {
+    set({ visionCriticEnabled: enabled });
   },
 
   // Resume/stop/mode requests: transient only, never in the project record.

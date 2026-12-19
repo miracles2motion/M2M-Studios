@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.13.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -123,7 +123,7 @@ Trash (HUMAN).
 
 ## v0.13 Phase 1 capabilities (AI-reachable)
 
-- **Semantic Layout Compiler** — `beat.sceneTree` → native layers (`composeBeatFromSceneTree`, `measureSceneLayout` dry-run with exact bounds/line counts/collision flags).
+- **Semantic Layout Compiler** — `beat.sceneTree` → native layers (`composeBeatFromSceneTree`, `composeBeatsFromSceneTrees` for Multi-Beat Batch Build / Quota-Saver (3–5 beats per request with partial results), `measureSceneLayout` dry-run with exact bounds/line counts/collision flags).
 - **HeroCanvas sandbox** — `0..1000` aspect-locked art/3D slots, groupId `hero:<beat>:<canvas>`, zone-isolated from text.
 - **Optical Typography Fitter** — `typeScale`/`maxLines` → measured `fontSizeMu` (1.4mu floor, zero mid-word breaks, zero height distortion).
 - **1-Click Orientation Reflow** — `reflowFilmOrientation` recompiles SceneTree beats across `16:9/9:16/1:1/4:5` in one Undo.

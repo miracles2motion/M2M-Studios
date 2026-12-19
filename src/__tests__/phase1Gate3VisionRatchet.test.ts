@@ -307,6 +307,7 @@ describe('Phase 1 Gate 3 — vision critic & atomic ratchet', () => {
     expect(CANONICAL_AGENT_TOOLS.map((tool) => tool.name)).toEqual([
       'inspectSkillCatalog',
       'composeBeatFromSceneTree',
+      'composeBeatsFromSceneTrees',
       'measureSceneLayout',
       'generateBeatLookDevStudies',
       'renderStoryboardContactSheet',

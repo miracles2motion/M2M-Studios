@@ -5,7 +5,7 @@
  * ≤3 surgical findings. NEVER loops, never retries — regression repair
  * routes through `replaceBeatAtomic`.
  */
-import { streamByokOpenUI } from '../ai/streamClient';
+import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
 import type { ByokConfig } from '../store/studioStore';
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { buildStoryboardContactSheet, type ContactSheetArtifact, type ContactSheetOptions } from './contactSheet';
@@ -118,6 +118,11 @@ export interface CriticRunInput {
   sheet?: ContactSheetArtifact;
   sheetOptions?: ContactSheetOptions;
   signal?: AbortSignal;
+  /**
+   * Honest telemetry hook (proposal 0.5.4): the critic is ONE real upstream
+   * request — the host folds its exact usage into `aiFlightLog`/spend HUD.
+   */
+  onOutcome?: (outcome: StreamOpenUIOutcome, system: string) => void;
 }
 
 export interface CriticRunResult {
@@ -151,6 +156,7 @@ export async function runVisionStoryboardCritic(input: CriticRunInput): Promise<
       maxOutputTokens: 2000,
       signal: input.signal,
     });
+    input.onOutcome?.(outcome, system);
     if (!outcome.ok) {
       return {
         pass: false,
