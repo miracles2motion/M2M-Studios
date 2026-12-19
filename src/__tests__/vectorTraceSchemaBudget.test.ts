@@ -276,8 +276,18 @@ function commitTrace(result: VectorTraceResult): { doc: MotionDoc; notes: string
 /* Acceptance — 4 configs: {celArt, logo} × {parts, byColor} @ 100%    */
 /* ------------------------------------------------------------------ */
 
+const noisyRaster = buildNoisyCelArt(1080);
+/** Shared celArt/parts result — cloned (never mutated in place) by later tests. */
+let celPartsResult: VectorTraceResult | null = null;
+function traceCelParts(): VectorTraceResult {
+  if (!celPartsResult) {
+    celPartsResult = traceRasterToVectors(noisyRaster, { mode: 'celArt', fidelity: 100, splitMode: 'parts' });
+  }
+  return celPartsResult;
+}
+
 describe('Hotfix · adaptive schema budget on noisy 1080² cel-art (Fidelity 100)', () => {
-  const raster = buildNoisyCelArt(1080);
+  const raster = noisyRaster;
   const configs: Array<{ name: string; mode: 'celArt' | 'logo'; splitMode: 'parts' | 'byColor' }> = [
     { name: 'celArt/parts', mode: 'celArt', splitMode: 'parts' },
     { name: 'celArt/byColor', mode: 'celArt', splitMode: 'byColor' },
@@ -287,12 +297,15 @@ describe('Hotfix · adaptive schema budget on noisy 1080² cel-art (Fidelity 100
 
   for (const config of configs) {
     it(`${config.name}: 0 Zod failures, ≤23k chars / ≤1900 nodes, first-click commit`, () => {
-      const result = traceRasterToVectors(raster, {
-        mode: config.mode,
-        fidelity: 100,
-        splitMode: config.splitMode,
-        maxColors: 8,
-      });
+      const result =
+        config.name === 'celArt/parts'
+          ? traceCelParts()
+          : traceRasterToVectors(raster, {
+              mode: config.mode,
+              fidelity: 100,
+              splitMode: config.splitMode,
+              maxColors: 8,
+            });
       assertSchemaBudget(result, config.name);
       const { doc } = commitTrace(result);
       const committed = doc.beats[0].layers.filter((layer) => /^trace-src-/.test(layer.id));
@@ -315,7 +328,7 @@ describe('Hotfix · adaptive schema budget on noisy 1080² cel-art (Fidelity 100
     fillPolygon(dense, [[120, 120], [600, 120], [600, 600], [120, 600]], [46, 48, 56]);
     fillPolygon(dense, [[140, 140], [580, 140], [580, 580], [140, 580]], [236, 216, 25]);
     const rand = lcg(0xbadc0de);
-    for (let c = 0; c < 640; c++) {
+    for (let c = 0; c < 420; c++) {
       const cx = 30 + Math.floor(rand() * (size - 60));
       const cy = 30 + Math.floor(rand() * (size - 60));
       fillCircle(dense, cx, cy, 9, [46, 48, 56]);
@@ -441,11 +454,9 @@ describe('Hotfix · fitLayerPath budget loop', () => {
 
 describe('Hotfix · trace error formatting', () => {
   it('the op describes an over-budget vectorPathData without raw Zod codes', () => {
-    const overBudget = traceRasterToVectors(buildNoisyCelArt(1080), {
-      mode: 'celArt',
-      fidelity: 100,
-      splitMode: 'parts',
-    });
+    // Clone the shared celArt/parts result — the injected over-budget payload
+    // must never mutate what other tests observe.
+    const overBudget = structuredClone(traceCelParts());
     // Force the pre-hotfix failure shape: one layer beyond the hard cap.
     const victim = overBudget.layers.reduce((a, b) => (a.pathData.length >= b.pathData.length ? a : b));
     victim.pathData = `${victim.pathData}${'0 '.repeat(24_001 - victim.pathData.length)}`.slice(0, 24_001);

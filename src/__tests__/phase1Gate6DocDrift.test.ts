@@ -44,7 +44,7 @@ const JSON_TEMPLATES = ['docs/m2m-sample-project.txt', 'docs/m2m-schema-skeleton
 
 describe('Phase 1 Gate 6 — zero doc-drift (Part 9 lockstep)', () => {
   it(`stamps Guide version ${GUIDE_TAG} in every prose guide`, () => {
-    expect(GUIDE_TAG).toBe('v0.13.01'); // Phase 1 hotfix ships v0.13.1
+    expect(GUIDE_TAG).toBe('v0.13.02'); // Phase 1 hotfix ships v0.13.2
     for (const rel of PROSE_GUIDES) {
       const text = read(rel);
       expect(text, `${rel} missing shared version`).toContain(GUIDE_TAG);
