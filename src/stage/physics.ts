@@ -177,6 +177,8 @@ export function evaluateLayerEasingCurve(
     | 'quintOut'
     | 'quintInOut'
     | 'hold'
+    | 'step'
+    | 'stepEnd'
     | undefined,
   tRel: number,
   durationSec = 0.55,
@@ -220,6 +222,12 @@ export function evaluateLayerEasingCurve(
       const c4 = (2 * Math.PI) / 3.1;
       return Math.pow(2, -9.5 * u) * Math.sin((u * 9.5 - 0.75) * c4) + 1;
     }
+    case 'step':
+      // Discrete hold-until-next: jumps at the segment start (t > 0).
+      return u > 0 ? 1 : 0;
+    case 'stepEnd':
+      // Discrete hold-until-end: stays at 0 until the segment completes.
+      return u >= 1 ? 1 : 0;
     case 'auto':
     default:
       return fallbackSpring

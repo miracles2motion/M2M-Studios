@@ -456,7 +456,7 @@ function poseFromPath(
  * `combineCameraFrames` exactly like the B2 cursor follow-zoom frame.
  */
 export function evaluateContinuousCameraFrame(
-  doc: { beats: BeatNode[]; camera3dPath?: { points: Array<{ x: number; y: number; z: number }>; lookAt?: Array<{ x: number; y: number; z: number }>; focalMm?: number[] } },
+  doc: { beats: BeatNode[]; camera3dPath?: { points?: Array<{ x: number; y: number; z: number }>; lookAt?: Array<{ x: number; y: number; z: number }>; focalMm?: number[] } },
   beat: BeatNode,
   localSec: number,
   filmTimeSec: number

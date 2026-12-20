@@ -8,7 +8,8 @@ import {
   type MotionDoc,
 } from '../types/motionDoc';
 import { posterizeTime } from './physics';
-import { evaluateCameraMove, focalToPerspectivePx, evaluateFocusDistance, cameraFocusBlur } from './cameraEvaluator';
+import { evaluateCameraMove, focalToPerspectivePx, cameraFocusBlur } from './cameraEvaluator';
+import { evaluateDynamicFocus } from './three/cameraStops3d';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from './stageContrast';
 import { bakeLayerPoseForMorph, PassiveStageLayerView } from './StageViewport';
@@ -179,9 +180,16 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
   const camRoll = currentBeat.camera.rollZ;
   const camZoom = currentBeat.camera.zoom + localProgress * 0.018;
   const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
+  const focusLive = evaluateDynamicFocus(currentBeat, localSec, {
+    fovDeg: 38 / Math.max(0.65, camZoom),
+    // Showcase chrome has no measured stage box here; the blur split is tolerant
+    // of aspect error (documented approximation for the data-only DOF feed).
+    aspect: 16 / 9,
+    localProgress,
+  });
   const camFocus = cameraFocusBlur({
     ...currentBeat,
-    camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) },
+    camera: { ...currentBeat.camera, focusDistance: focusLive.focusDistance, aperture: focusLive.aperture, dof: focusLive.dof },
   });
 
   const jumpToBeat = (idx: number) => {

@@ -38,6 +38,8 @@ function baseValue(layer: StageLayer, channel: MotionChannel): number {
     case 'vectorTrimEnd': return layer.vectorTrimEnd ?? 1;
     case 'vectorRepeaterCopies': return layer.vectorRepeaterCopies ?? 1;
     case 'vectorStrokeWidth': return layer.vectorStrokeWidth ?? 2;
+    case 'explodeProgress': return layer.explodeProgress ?? 0;
+    case 'glbClipProgress': return layer.glbClipProgress ?? 0;
     case 'morphProgress': return layer.pathMorph?.progress ?? 0;
     case 'rot3dX': return layer.rot3dX ?? 0;
     case 'rot3dY': return layer.rot3dY ?? 0;

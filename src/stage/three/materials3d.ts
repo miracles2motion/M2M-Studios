@@ -155,6 +155,24 @@ export function getProceduralStudioEnvMap(
         const magenta = Math.exp(-(((u - 0.25) / 0.08) ** 2)) * Math.exp(-(((v - 0.52) / 0.18) ** 2));
         const cyan = Math.exp(-(((u - 0.78) / 0.06) ** 2)) * Math.exp(-(((v - 0.6) / 0.24) ** 2));
         r += magenta * 4.5 + cyan * 0.2; g += magenta * 0.25 + cyan * 3.8; b += magenta * 3.2 + cyan * 4.5;
+      } else if (preset === 'luxuryStripStudio') {
+        // Macro 3D (v0.13.5): neutral luxury studio — broad even softbox strips
+        // with a satin floor bounce, tuned for anisotropic metal highlights.
+        const floorBounce = (1 - v) * 0.34;
+        r = 0.03 + v * 0.05 + floorBounce * 0.42;
+        g = 0.03 + v * 0.05 + floorBounce * 0.4;
+        b = 0.035 + v * 0.055 + floorBounce * 0.38;
+        const strip = (centerV: number, widthV: number, gain: number): number => {
+          const dv = (v - centerV) / widthV;
+          const along = 0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, Math.max(0, u)));
+          return Math.exp(-(dv * dv)) * gain * along;
+        };
+        const key = strip(0.74, 0.1, 4.6);
+        const fill = strip(0.56, 0.055, 2.1);
+        const rim = strip(0.38, 0.04, 1.2);
+        r += key + fill * 0.96 + rim * 0.9;
+        g += key + fill + rim * 0.97;
+        b += key * 1.02 + fill * 1.04 + rim * 1.06;
       } else if (preset === 'city') {
         // Cool urban overcast sky dome + concrete ground bounce
         r = 0.09 + v * 0.26 + (1 - v) * 0.08;
@@ -364,6 +382,14 @@ function applyPbrOverridesAndDarkCalibration(
   if (pbr.iridescenceIOR !== undefined) mat.iridescenceIOR = pbr.iridescenceIOR;
   if (pbr.envMapIntensity !== undefined) mat.envMapIntensity = pbr.envMapIntensity;
   if (pbr.specularIntensity !== undefined) mat.specularIntensity = pbr.specularIntensity;
+  // Macro 3D (v0.13.5): advanced PBR knobs (three MeshPhysicalMaterial).
+  if (pbr.anisotropy !== undefined) mat.anisotropy = pbr.anisotropy;
+  if (pbr.anisotropyRotation !== undefined) mat.anisotropyRotation = pbr.anisotropyRotation;
+  if (pbr.ior !== undefined) mat.ior = pbr.ior;
+  if (pbr.thickness !== undefined) mat.thickness = pbr.thickness;
+  if (pbr.attenuationColor !== undefined) mat.attenuationColor.set(pbr.attenuationColor);
+  if (pbr.attenuationDistance !== undefined) mat.attenuationDistance = pbr.attenuationDistance;
+  if (pbr.dispersion !== undefined) mat.dispersion = pbr.dispersion;
   return mat;
 }
 

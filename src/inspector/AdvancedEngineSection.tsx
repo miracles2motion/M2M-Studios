@@ -46,7 +46,7 @@ export interface AdvancedFieldSpec {
 /** Complete layer-easing enum (validated against layerEasingSchema in tests). */
 const EASING_OPTIONS = [
   'auto', 'expoOut', 'expoInOut', 'quintOut', 'quintInOut', 'linear',
-  'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce',
+  'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'step', 'stepEnd',
 ];
 
 /**

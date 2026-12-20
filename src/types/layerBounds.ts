@@ -31,6 +31,7 @@ export const MOTION_CHANNEL_BOUNDS = {
   zDepth: { min: -240, max: 240 }, perspectivePx: { min: 120, max: 4000 }, formationProgress: { min: 0, max: 1 },
   letterSpacingEm: { min: -0.2, max: 0.5 }, scrollX: { min: -10000, max: 10000 }, scrollY: { min: -10000, max: 10000 },
   heightPct: { min: 10, max: 300 }, cornerRadiusPx: { min: 0, max: 256 },
+  explodeProgress: { min: 0, max: 1 }, glbClipProgress: { min: 0, max: 1 },
 } satisfies Record<MotionChannel, { min: number; max: number; integer?: boolean }>;
 
 export function motionChannelValueIssue(channel: MotionChannel, value: number, layer?: BoundsLayer | null, beat?: BoundsBeat | null): string | undefined {

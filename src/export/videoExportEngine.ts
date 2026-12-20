@@ -88,7 +88,9 @@ import {
 } from '../stage/matteAdjustment';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { loadExportSafeImage, loadExportSafeVideo } from '../media/mediaUrlLoader';
-import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, evaluateFocusDistance, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from '../stage/cameraEvaluator';
+import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from '../stage/cameraEvaluator';
+import { cameraWantsMacroFrustum, resolveCameraPlanes } from '../stage/macroCamera3d';
+import { evaluateDynamicFocus, resolveCameraRefWorld, resolveCameraSpaceMatrix, resolveCameraStopList, resolveRefWorldData } from '../stage/three/cameraStops3d';
 import { evaluateParticles } from '../stage/particleEvaluator';
 import { resolveTextLayerColor } from '../stage/stageContrast';
 import { computeLayerEntranceTransform } from '../stage/StageViewport';
@@ -105,6 +107,7 @@ import { takeWasmFallbackWarnings } from '../stage/three/wasmFallback';
 import { rigPartWithContrastStroke } from '../stage/rigPartContrast';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
+import { EXPORT_VERTEX_BUDGET, withVertexBudget } from '../stage/three/proceduralGeometry3d';
 import { getDefaultWidgetData, widgetBorderColorWithOpacity } from '../stage/widgets/MotionWidgets';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../stage/numericMotion';
 import { sanitizeNarrationDoc } from '../ops/narrationIntegrity';
@@ -535,19 +538,46 @@ export class OffscreenThreeExportRig {
     const splitZ = foregroundSplitZ(doc, beat);
 
     const aspect = this.fgCamera.aspect;
-    const fov = 38 / Math.max(0.65, camZoom);
-    this.bgCamera.fov = fov;
-    this.bgCamera.updateProjectionMatrix();
-    this.fgCamera.fov = fov;
-    this.fgCamera.updateProjectionMatrix();
+    const filmProgress = filmProgressAt(doc.beats.map((b) => b.durationSec), timeSec);
+    // Macro 3D (v0.13.5): same stop/space/plane resolution as the Stage preview.
+    const filmStopsActive = (doc.camera3dPath?.stops?.length ?? 0) >= 2;
+    const spaceSource = filmStopsActive ? doc.camera3dPath : beat.camera;
+    const spaceMatrix = resolveCameraSpaceMatrix(this.layerCache, spaceSource);
+    const stopList = resolveCameraStopList({ doc, beat, filmProgress, localProgress, layerCache: this.layerCache, spaceMatrix });
+    const macroActive = cameraWantsMacroFrustum(beat.camera)
+      || (doc.camera3dPath?.stops?.some((stop) => stop.lookAtTarget || stop.focusTarget) ?? false)
+      || (doc.camera3dPath?.nearPlane !== undefined && doc.camera3dPath.nearPlane < 0.05);
 
-    // Shared with Stage preview (sceneRig3d): orbit pose, optional spline path, and lighting rig numbers.
     const pose = resolveCameraPose({
       camPitchDeg, camYawDeg, camRollDeg, splinePoints: beat.camera?.splinePoints, localProgress,
       filmSplinePoints: doc.camera3dPath?.points,
-      filmProgress: filmProgressAt(doc.beats.map((b) => b.durationSec), timeSec),
+      filmProgress,
+      stops: stopList?.stops,
+      stopProgress: stopList?.progress,
     });
-    const target = resolveCameraTarget(beat, fov, aspect, localSec);
+    const fov = pose.focalMm !== undefined ? focalVerticalFovDeg(pose.focalMm) : 38 / Math.max(0.65, camZoom);
+    const planes = resolveCameraPlanes(filmStopsActive ? doc.camera3dPath : beat.camera, macroActive);
+    this.bgCamera.fov = fov;
+    this.bgCamera.updateProjectionMatrix();
+    this.fgCamera.fov = fov;
+    this.fgCamera.near = planes.near;
+    this.fgCamera.far = planes.far;
+    this.fgCamera.updateProjectionMatrix();
+
+    const macroFrustumHalfH = Math.tan((fov * Math.PI) / 360) * ORBIT_RADIUS;
+    const macroFrustumHalfW = macroFrustumHalfH * aspect;
+    let lookAtTargetLive: { live: [number, number, number]; rest: [number, number, number]; lagSec?: number } | undefined;
+    if (beat.camera?.lookAtTarget) {
+      const livePt = resolveCameraRefWorld(this.layerCache, beat.camera.lookAtTarget);
+      const restPt = resolveRefWorldData(beat, beat.camera.lookAtTarget, macroFrustumHalfW, macroFrustumHalfH);
+      if (livePt) lookAtTargetLive = { live: livePt, rest: restPt ?? livePt, lagSec: beat.camera.lookAtTarget.lagSec };
+    }
+    const target = resolveCameraTarget(beat, fov, aspect, localSec, {
+      stopLookAt: pose.stopLookAt,
+      stopLookAtIsWorld: pose.stopLookAtIsWorld,
+      lookAtTarget: lookAtTargetLive,
+      spaceMatrix,
+    });
     this.fgCamera.position.set(pose.position[0], pose.position[1], pose.position[2]);
     this.fgCamera.up.set(pose.up[0], pose.up[1], pose.up[2]);
     this.fgCamera.lookAt(target[0], target[1], target[2]);
@@ -633,7 +663,7 @@ export class OffscreenThreeExportRig {
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
       const signature = isProcedural ? proceduralForegroundSignature(layer, silState, frame) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
-      const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d].join('|');
+      const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? 'keyframed', layer.glbClipSpeed ?? 1].join('|');
 
       let entry = this.layerCache.get(layer.id);
       if (!entry || entry.sig !== sig) {
@@ -642,7 +672,7 @@ export class OffscreenThreeExportRig {
           disposeObject3dResources(entry.group);
         }
         const built = isProcedural
-          ? buildProceduralForegroundGroup(layer, silState, frame)
+          ? withVertexBudget(EXPORT_VERTEX_BUDGET, () => buildProceduralForegroundGroup(layer, silState, frame))
           : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
         this.layersGroup.add(built);
         entry = { sig, group: built };
@@ -2939,7 +2969,12 @@ export function renderMotionDocSubframeToCtx(params: {
     // Milestone B item 5: OneTake spline overlay (identity without a path).
     evaluateContinuousCameraFrame(doc, currentBeat, localSec, evalTimeSec)
   );
-  const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
+  const focusLive = evaluateDynamicFocus(currentBeat, localSec, {
+    fovDeg: 38 / Math.max(0.65, camZoom),
+    aspect: aspectRatioValue(doc.format.aspectRatio),
+    localProgress,
+  });
+  const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: focusLive.focusDistance, aperture: focusLive.aperture, dof: focusLive.dof } });
 
   // 1. Background Pass (1:1 WYSIWYG shared with StageBackgroundRenderer).
   // Transparent-alpha exports skip the opaque stage fill entirely so the

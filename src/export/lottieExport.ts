@@ -101,6 +101,9 @@ const EASING_BEZIER: Record<MotionEasing, [number, number, number, number]> = {
   overshootSnap: [0.3, 1.4, 0.6, 1],
   elasticBounce: [0.3, 1.6, 0.6, 1],
   hold: [0, 0, 1, 1],
+  // Lottie keyframes are continuous; step/stepEnd flatten to a hold-style ramp (documented approximation).
+  step: [0, 0, 1, 1],
+  stepEnd: [0, 0, 1, 1],
   expoOut: [0.16, 1, 0.3, 1],
   expoInOut: [0.87, 0, 0.13, 1],
   quintOut: [0.22, 1, 0.36, 1],

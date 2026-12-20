@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BeatNode, LightingRig, MotionDoc } from '../../types/motionDoc';
+import { sampleCameraStops, type ResolvedCameraStop, type SampledStopPose } from '../macroCamera3d';
 
 /**
  * Shared 3D scene rig for Stage and MP4 export (alien-3D roadmap Phases 2 and 5).
@@ -103,12 +104,28 @@ export interface CameraPoseInput {
   filmSplinePoints?: ReadonlyArray<{ x: number; y: number; z: number }>;
   /** Film progress 0..1 on the nominal beat timeline (see `filmProgressAt`). */
   filmProgress?: number;
+  /**
+   * Macro 3D (v0.13.5): timed stops already resolved to world space (target
+   * refs resolved by the caller's layer cache). Highest precedence: stops >
+   * film spline > beat spline > orbit. `stopProgress` drives the sampling
+   * (beat-local for beat.camera.splineStops, film progress for camera3dPath.stops).
+   */
+  stops?: readonly ResolvedCameraStop[];
+  stopProgress?: number;
 }
 
 export interface CameraPose {
   position: [number, number, number];
   up: [number, number, number];
   backgroundPosition: [number, number, number];
+  /** Macro 3D extras from the sampled stops (absent on legacy paths). */
+  stopLookAt?: [number, number, number];
+  stopLookAtIsWorld?: boolean;
+  stopFocusWorld?: [number, number, number];
+  focalMm?: number;
+  aperture?: number;
+  dof?: number;
+  focusDistance?: number;
 }
 
 function sampleSpline(points: ReadonlyArray<{ x: number; y: number; z: number }>, progress: number): [number, number, number] {
@@ -129,13 +146,51 @@ export function filmProgressAt(beatDurationsSec: readonly number[], timeSec: num
   return Math.min(1, Math.max(0, (Number.isFinite(timeSec) ? timeSec : 0) / total));
 }
 
-/** Orbit pose (unchanged from the previous inline math) or a centripetal spline pose. */
+interface SampledStopExtras {
+  lookAt?: [number, number, number];
+  lookAtIsWorld: boolean;
+  focusWorld?: [number, number, number];
+  focalMm?: number;
+  rollDeg?: number;
+  aperture?: number;
+  dof?: number;
+  focusDistance?: number;
+}
+
+function sampleStopPose(
+  stops: readonly ResolvedCameraStop[] | undefined,
+  progress: number,
+): { position: [number, number, number]; extras: SampledStopExtras } | null {
+  if (!stops || stops.length < 2) return null;
+  const pose: SampledStopPose | null = sampleCameraStops(stops, progress);
+  if (!pose) return null;
+  const targetRefResolved = stops.some((stop) => Boolean(stop.lookAtTarget && stop.lookAtWorld));
+  return {
+    position: pose.position,
+    extras: {
+      lookAt: pose.lookAt,
+      lookAtIsWorld: targetRefResolved && pose.lookAt !== undefined,
+      focusWorld: pose.focusWorld,
+      focalMm: pose.focalMm,
+      rollDeg: pose.rollDeg,
+      aperture: pose.aperture,
+      dof: pose.dof,
+      focusDistance: pose.focusDistance,
+    },
+  };
+}
+
+/** Orbit pose (unchanged from the previous inline math), a centripetal spline pose, or macro stops. */
 export function resolveCameraPose(input: CameraPoseInput): CameraPose {
-  const rollRad = THREE.MathUtils.degToRad(input.camRollDeg);
+  const stopPose = sampleStopPose(input.stops, input.stopProgress ?? input.localProgress);
+  const rollDeg = stopPose?.extras.rollDeg ?? input.camRollDeg;
+  const rollRad = THREE.MathUtils.degToRad(rollDeg);
   const up: [number, number, number] = [Math.sin(rollRad), Math.cos(rollRad), 0];
 
   let position: [number, number, number];
-  if (input.filmSplinePoints && input.filmSplinePoints.length >= 2) {
+  if (stopPose) {
+    position = stopPose.position;
+  } else if (input.filmSplinePoints && input.filmSplinePoints.length >= 2) {
     position = sampleSpline(input.filmSplinePoints, input.filmProgress ?? 0);
   } else if (input.splinePoints && input.splinePoints.length >= 2) {
     position = sampleSpline(input.splinePoints, input.localProgress);
@@ -148,26 +203,69 @@ export function resolveCameraPose(input: CameraPoseInput): CameraPose {
       ORBIT_RADIUS * Math.cos(pitchRad) * Math.cos(yawRad),
     ];
   }
+  const extras = stopPose?.extras;
   return {
     position,
     up,
     backgroundPosition: [position[0] * 0.45, position[1] * 0.45, ORBIT_RADIUS],
+    stopLookAt: extras?.lookAt,
+    stopLookAtIsWorld: extras?.lookAtIsWorld ?? false,
+    stopFocusWorld: extras?.focusWorld,
+    focalMm: extras?.focalMm,
+    aperture: extras?.aperture,
+    dof: extras?.dof,
+    focusDistance: extras?.focusDistance,
   };
 }
 
+export interface CameraTargetLiveOpts {
+  /** Sampled stop look-at (world coords when `stopLookAtIsWorld`). */
+  stopLookAt?: [number, number, number] | undefined;
+  stopLookAtIsWorld?: boolean | undefined;
+  /**
+   * Beat-level lookAtTarget: `live` is the scene-resolved world point, `rest`
+   * the data-only rest pose (used for the deterministic lagSec acquire blend),
+   * `lagSec` 0..0.5 (absent/0 = immediate live).
+   */
+  lookAtTarget?: { live: [number, number, number]; rest: [number, number, number]; lagSec?: number | undefined } | undefined;
+  /** Authored-coordinate space transform (cameraSpace localToLayer), applied to authored points only. */
+  spaceMatrix?: THREE.Matrix4 | null | undefined;
+}
+
+function applySpace(point: [number, number, number], matrix: THREE.Matrix4 | null | undefined): [number, number, number] {
+  if (!matrix) return point;
+  const v = new THREE.Vector3(point[0], point[1], point[2]).applyMatrix4(matrix);
+  return [v.x, v.y, v.z];
+}
+
 /**
- * Resolves the 3D foreground camera lookAt target: explicit `camera.lookAt` if provided,
- * else smooth tracking between `focusAnchorA` and `focusAnchorB` 3D layers when both exist,
- * else `[0, 0, 0]`.
+ * Resolves the 3D foreground camera lookAt target. Precedence (macro first):
+ * beat-level `lookAtTarget` (lag-blended live) > sampled stop look-at >
+ * explicit `camera.lookAt` > smooth focusAnchorA/B rack > `[0, 0, 0]`.
  */
 export function resolveCameraTarget(
   beat: BeatNode,
   fovDeg: number,
   aspect: number,
-  localSec: number
+  localSec: number,
+  live?: CameraTargetLiveOpts
 ): [number, number, number] {
+  if (live?.lookAtTarget) {
+    const { live: livePt, rest, lagSec } = live.lookAtTarget;
+    if (!lagSec || lagSec <= 0) return livePt;
+    const u = Math.min(1, Math.max(0, localSec / lagSec));
+    const e = u * u * (3 - 2 * u);
+    return [
+      rest[0] + (livePt[0] - rest[0]) * e,
+      rest[1] + (livePt[1] - rest[1]) * e,
+      rest[2] + (livePt[2] - rest[2]) * e,
+    ];
+  }
+  if (live?.stopLookAt) {
+    return live.stopLookAtIsWorld ? live.stopLookAt : applySpace(live.stopLookAt, live.spaceMatrix);
+  }
   if (beat.camera?.lookAt) {
-    return [beat.camera.lookAt.x, beat.camera.lookAt.y, beat.camera.lookAt.z];
+    return applySpace([beat.camera.lookAt.x, beat.camera.lookAt.y, beat.camera.lookAt.z], live?.spaceMatrix);
   }
   const aId = beat.camera?.focusAnchorA;
   const bId = beat.camera?.focusAnchorB;

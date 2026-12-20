@@ -17,6 +17,9 @@ import { takeWasmFallbackWarnings } from './wasmFallback';
 import { showAppToast } from '../../shell/appToast';
 import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, type ReflectionEnvPreset } from './materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from './sceneRig3d';
+import { focalVerticalFovDeg } from '../cameraEvaluator';
+import { cameraWantsMacroFrustum, resolveCameraPlanes } from '../macroCamera3d';
+import { resolveCameraRefWorld, resolveCameraSpaceMatrix, resolveCameraStopList, resolveRefWorldData } from './cameraStops3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
 import { disposeSsao, renderForegroundPass } from './ssao3d';
@@ -383,7 +386,29 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     renderer.shadowMap.enabled = tierProfile.shadows;
     keyLight.castShadow = tierProfile.shadows;
     const aspect = width / height;
-    const fov = 38 / Math.max(0.65, camZoom);
+    const filmProgress = filmProgressAt(doc.beats.map((b) => b.durationSec), timeSec);
+    // Macro 3D (v0.13.5): active stop list (film stops > beat stops), cameraSpace
+    // matrix and adaptive near/far — Stage and MP4 export run the same resolve.
+    const filmStopsActive = (doc.camera3dPath?.stops?.length ?? 0) >= 2;
+    const spaceSource = filmStopsActive ? doc.camera3dPath : beat.camera;
+    const spaceMatrix = resolveCameraSpaceMatrix(layerCache, spaceSource);
+    const stopList = resolveCameraStopList({ doc, beat, filmProgress, localProgress, layerCache, spaceMatrix });
+    const macroActive = cameraWantsMacroFrustum(beat.camera)
+      || (doc.camera3dPath?.stops?.some((stop) => stop.lookAtTarget || stop.focusTarget) ?? false)
+      || (doc.camera3dPath?.nearPlane !== undefined && doc.camera3dPath.nearPlane < 0.05);
+
+    // Shared with MP4 export (sceneRig3d): orbit pose, spline path, or macro stops.
+    const pose = resolveCameraPose({
+      camPitchDeg, camYawDeg, camRollDeg, splinePoints: beat.camera?.splinePoints, localProgress,
+      filmSplinePoints: doc.camera3dPath?.points,
+      filmProgress,
+      stops: stopList?.stops,
+      stopProgress: stopList?.progress,
+    });
+    // Stops carry per-stop focal length (24mm-tall sensor FOV); legacy keeps 38/zoom.
+    const fov = pose.focalMm !== undefined ? focalVerticalFovDeg(pose.focalMm) : 38 / Math.max(0.65, camZoom);
+    // Adaptive near/far: absent = legacy 0.1/60 (bit-identical docs); macro auto-tightens.
+    const planes = resolveCameraPlanes(filmStopsActive ? doc.camera3dPath : beat.camera, macroActive);
 
     bgCamera.aspect = aspect;
     bgCamera.fov = fov;
@@ -391,15 +416,24 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
     fgCamera.aspect = aspect;
     fgCamera.fov = fov;
+    fgCamera.near = planes.near;
+    fgCamera.far = planes.far;
     fgCamera.updateProjectionMatrix();
 
-    // Shared with MP4 export (sceneRig3d): orbit pose, optional spline path, and lighting rig numbers.
-    const pose = resolveCameraPose({
-      camPitchDeg, camYawDeg, camRollDeg, splinePoints: beat.camera?.splinePoints, localProgress,
-      filmSplinePoints: doc.camera3dPath?.points,
-      filmProgress: filmProgressAt(doc.beats.map((b) => b.durationSec), timeSec),
+    const macroFrustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * ORBIT_RADIUS;
+    const macroFrustumHalfW = macroFrustumHalfH * aspect;
+    let lookAtTargetLive: { live: [number, number, number]; rest: [number, number, number]; lagSec?: number } | undefined;
+    if (beat.camera?.lookAtTarget) {
+      const livePt = resolveCameraRefWorld(layerCache, beat.camera.lookAtTarget);
+      const restPt = resolveRefWorldData(beat, beat.camera.lookAtTarget, macroFrustumHalfW, macroFrustumHalfH);
+      if (livePt) lookAtTargetLive = { live: livePt, rest: restPt ?? livePt, lagSec: beat.camera.lookAtTarget.lagSec };
+    }
+    const target = resolveCameraTarget(beat, fov, aspect, localSec, {
+      stopLookAt: pose.stopLookAt,
+      stopLookAtIsWorld: pose.stopLookAtIsWorld,
+      lookAtTarget: lookAtTargetLive,
+      spaceMatrix,
     });
-    const target = resolveCameraTarget(beat, fov, aspect, localSec);
     if (!freeOrbit) {
       fgCamera.position.set(pose.position[0], pose.position[1], pose.position[2]);
       fgCamera.up.set(pose.up[0], pose.up[1], pose.up[2]);
@@ -474,7 +508,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
       const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState, frame) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
-      const sig = isProcedural ? `${tierProfile.tier}|${silhouetteSignature}` : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d].join('|');
+      const sig = isProcedural ? `${tierProfile.tier}|${silhouetteSignature}` : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? 'keyframed', layer.glbClipSpeed ?? 1].join('|');
 
       let entry = layerCache.get(layer.id);
       if (!entry || entry.sig !== sig) {
@@ -484,7 +518,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         }
         const built = isProcedural
           ? withPreview3dTier(
-              { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission },
+              { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
               () => buildProceduralForegroundGroup(layer, silState, frame)
             )
           : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);

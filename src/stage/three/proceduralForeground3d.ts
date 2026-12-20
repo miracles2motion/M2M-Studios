@@ -10,6 +10,7 @@ import {
   mirrorGeometryAcrossAxis,
   torusKnotGeometry,
   sharedFrameFor,
+  withVertexBudget,
   type ProceduralGeometrySpec,
   type SharedFrame,
 } from './proceduralGeometry3d';
@@ -21,7 +22,15 @@ import { buildScene } from '../../engine3d/buildScene';
 import { disposeObject3dResources } from './dispose3d';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
 import { buildShaderStageGroup3d, updateShaderStageGroup3d } from './shaderStage3d';
-import { explodeOffset, hingeAngleRad, translateOffset } from './partKinematics';
+import {
+  coupledRotationRad,
+  explodeOffset,
+  hingeAngleRad,
+  partExplodePose,
+  samplePartKeyframes,
+  translateOffset,
+  type CouplingSpec,
+} from './partKinematics';
 import {
   computePointCloudColors,
   createPointCloudDotMaterial,
@@ -46,6 +55,8 @@ interface PreviewTierContext {
   assetTier: 'low' | 'mid' | 'high';
   maxSwarmParticles: number;
   transmission: boolean;
+  /** Vertex budget for procedural geometry under this tier (macro 3D). */
+  maxVertices?: number;
 }
 
 let activePreviewTier: PreviewTierContext | null = null;
@@ -54,11 +65,19 @@ let activePreviewTier: PreviewTierContext | null = null;
  * Temporarily scopes procedural 3D builds inside live Stage preview to the active
  * Chrome device tier so low-end laptops stay fast while Export remains untouched.
  */
+/** Per-assembly runtime state stashed on the root group by `updateProceduralForegroundGroup`. */
+export interface Group3DMacroState {
+  /** Layer explodeProgress (0 when absent) — read by the part updaters each frame. */
+  explodeProgress: number;
+  /** Beat-local seconds for part-keyframe sampling (deterministic per frame). */
+  beatLocalSec: number;
+}
+
 export function withPreview3dTier<T>(ctx: PreviewTierContext, fn: () => T): T {
   const prev = activePreviewTier;
   activePreviewTier = ctx;
   try {
-    return fn();
+    return ctx.maxVertices !== undefined ? withVertexBudget(ctx.maxVertices, fn) : fn();
   } finally {
     activePreviewTier = prev;
   }
@@ -632,7 +651,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     text3dFontReadyFlag(layer),
     layer.latheProfile, layer.tubePoints, layer.tubeRadius, layer.tubeTaper, layer.geometrySegments,
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
-    layer.asset, layer.params, layer.scene, layer.thingInstance, layer.partTemplates3d, layer.parts3d, layer.deform3d,
+    layer.asset, layer.params, layer.scene, layer.thingInstance, layer.partTemplates3d, layer.parts3d, layer.deform3d, layer.explode3d,
     layer.alphaMaskSvgPath, layer.surfaceRelief, layer.surfaceGradient, layer.surfaceMap, layer.pbr,
     layer.shaderPreset, layer.customVertexShader, layer.customFragmentShader, layer.shaderIntensity, layer.shaderSpeed,
   ]);
@@ -705,11 +724,13 @@ export function evaluateOscillateWave(
 const groupPartOpacityBaselines = new WeakMap<THREE.Material, { opacity: number; transparent: boolean; depthWrite: boolean }>();
 
 /** Group opacity is a layer-wide fade; preserve each part's authored/material opacity underneath it. */
-function applyGroup3dLayerOpacity(group: THREE.Group, opacity: number): void {
-  const fade = Math.max(0, Math.min(1, Number.isFinite(opacity) ? opacity : 1));
+function applyGroup3dLayerOpacity(group: THREE.Group, opacity: number, partFades?: ReadonlyMap<string, number>): void {
+  const layerFade = Math.max(0, Math.min(1, Number.isFinite(opacity) ? opacity : 1));
   group.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh || (!mesh.userData.groupPartId && !(mesh.name === 'toon-outline' && mesh.parent?.userData.groupPartId))) return;
+    const partId = (mesh.userData.groupPartId ?? mesh.parent?.userData.groupPartId) as string | undefined;
+    const fade = layerFade * (partId && partFades ? partFades.get(partId) ?? 1 : 1);
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const material of materials) {
       let baseline = groupPartOpacityBaselines.get(material);
@@ -778,6 +799,12 @@ interface ResolvedGroup3DPart {
   /** Phase C (R5.8): progress-driven part channels. */
   hinge?: Group3DPart['hinge'];
   translate?: Group3DPart['translate'];
+  /** Macro 3D (v0.13.5): exploded-assembly config, gear coupling and part keyframes. */
+  explode?: Group3DPart['explode'];
+  coupledToPartId?: string;
+  gearRatio?: number;
+  couplingAxis?: 'x' | 'y' | 'z';
+  motionKeyframes?: Group3DPart['motionKeyframes'];
   alphaMaskSvgPath?: string;
   surfaceRelief?: StageLayer['surfaceRelief'];
   surfaceGradient?: StageLayer['surfaceGradient'];
@@ -859,6 +886,11 @@ function resolveGroup3dPart(
     spinSpeed: m.spinSpeed,
     hinge: m.hinge,
     translate: m.translate,
+    explode: m.explode,
+    coupledToPartId: m.coupledToPartId,
+    gearRatio: m.gearRatio,
+    couplingAxis: m.couplingAxis,
+    motionKeyframes: m.motionKeyframes,
     alphaMaskSvgPath: m.alphaMaskSvgPath,
     surfaceRelief: m.surfaceRelief,
     surfaceGradient: m.surfaceGradient,
@@ -907,7 +939,7 @@ function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry | nu
 function buildGroup3dAssembly(
   layer: StageLayer,
   silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'
-): { assemblyGroup: THREE.Group; updaters: Array<(timeSec: number, bpm?: number, progress?: number) => void>; hasDeform: boolean } {
+): { assemblyGroup: THREE.Group; updaters: Array<(timeSec: number, bpm?: number, progress?: number) => void>; hasDeform: boolean; macroState: Group3DMacroState; partFades: Map<string, number> } {
   const assemblyGroup = new THREE.Group();
   assemblyGroup.name = 'group3d-assembly';
   const rawParts = layer.parts3d ?? [];
@@ -917,6 +949,20 @@ function buildGroup3dAssembly(
   const resolvedById = new Map<string, ResolvedGroup3DPart>();
   const updaters: Array<(timeSec: number, bpm?: number, progress?: number) => void> = [];
   let hasDeform = false;
+  // Macro 3D (v0.13.5): shared per-frame state + per-part opacity fades.
+  const macroState: Group3DMacroState = { explodeProgress: 0, beatLocalSec: 0 };
+  const partFades = new Map<string, number>();
+  // Gear coupling sources: child parts read their parent's keyframed rot* from here.
+  const couplingById = new Map<string, CouplingSpec>(
+    parts.map((candidate) => [
+      candidate.id,
+      {
+        motionKeyframes: candidate.motionKeyframes,
+        gearRatio: candidate.gearRatio ?? 1,
+        couplingAxis: candidate.couplingAxis ?? 'z',
+      },
+    ]),
+  );
 
   // Order parts so parents resolve their DeformBox before children using deformSpace: 'parent'
   const orderedParts: ResolvedGroup3DPart[] = [];
@@ -991,32 +1037,68 @@ function buildGroup3dAssembly(
       const slide = part.translate;
       const explode = layer.explode3d;
       const hasKinematics = Boolean(hinge || slide || explode);
-      if (spin || hasOsc || hasKinematics) {
+      // Macro 3D (v0.13.5): per-part explode config, keyframes and gear coupling.
+      const explodeCfg = part.explode;
+      const partKeys = part.motionKeyframes;
+      const coupledSpec = part.coupledToPartId ? couplingById.get(part.coupledToPartId) : undefined;
+      const hasMacro = Boolean(explodeCfg || partKeys?.length || (part.coupledToPartId && (part.gearRatio ?? 1) !== 0));
+      if (spin || hasOsc || hasKinematics || hasMacro) {
         const totalPhase = (osc?.phaseOffset ?? 0) + instancePhaseOffset;
         updaters.push((timeSec, _bpm, progress = 0) => {
           const w = hasOsc && osc ? evaluateOscillateWave(timeSec * osc.speed + totalPhase, osc.waveShape ?? 'sine', osc.powerRatio ?? 0.35) : 0;
           const slideOffset = translateOffset(slide, progress);
           const explodeDelta = explodeOffset(explode, progress, basePos);
+          const ex = hasMacro ? partExplodePose(explodeCfg, macroState.explodeProgress) : null;
+          const kf = hasMacro ? samplePartKeyframes(partKeys, macroState.beatLocalSec) : undefined;
+          const macroDx = ex ? ex.offset[0] + (kf?.posX ?? 0) : 0;
+          const macroDy = ex ? ex.offset[1] + (kf?.posY ?? 0) : 0;
+          const macroDz = ex ? ex.offset[2] + (kf?.posZ ?? 0) : 0;
           if (hasOsc && osc) {
             targetGroup.position.set(
-              basePos[0] + w * (osc.ampX ?? 0) + slideOffset[0] + explodeDelta[0],
-              basePos[1] + w * (osc.ampY ?? 0) + slideOffset[1] + explodeDelta[1],
-              basePos[2] + w * (osc.ampZ ?? 0) + slideOffset[2] + explodeDelta[2],
+              basePos[0] + w * (osc.ampX ?? 0) + slideOffset[0] + explodeDelta[0] + macroDx,
+              basePos[1] + w * (osc.ampY ?? 0) + slideOffset[1] + explodeDelta[1] + macroDy,
+              basePos[2] + w * (osc.ampZ ?? 0) + slideOffset[2] + explodeDelta[2] + macroDz,
             );
             const sMul = 1 + w * (osc.ampScale ?? 0);
-            targetGroup.scale.set(baseScale[0] * sMul, baseScale[1] * sMul, baseScale[2] * sMul);
-          } else if (slide || explode) {
+            const kfScale = ex ? sMul * (kf?.scale ?? 1) * ex.scale : sMul;
+            targetGroup.scale.set(baseScale[0] * kfScale, baseScale[1] * kfScale, baseScale[2] * kfScale);
+          } else if (slide || explode || hasMacro) {
             targetGroup.position.set(
-              basePos[0] + slideOffset[0] + explodeDelta[0],
-              basePos[1] + slideOffset[1] + explodeDelta[1],
-              basePos[2] + slideOffset[2] + explodeDelta[2],
+              basePos[0] + slideOffset[0] + explodeDelta[0] + macroDx,
+              basePos[1] + slideOffset[1] + explodeDelta[1] + macroDy,
+              basePos[2] + slideOffset[2] + explodeDelta[2] + macroDz,
             );
+            if (ex && ((kf?.scale ?? 1) !== 1 || ex.scale !== 1)) {
+              const sMul = (kf?.scale ?? 1) * ex.scale;
+              targetGroup.scale.set(baseScale[0] * sMul, baseScale[1] * sMul, baseScale[2] * sMul);
+            }
           }
           const hingeRad = hingeAngleRad(hinge, progress);
-          const rx = baseRot[0] + (spin ? timeSec * spin[0] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotX ?? 0)) : 0) + (hinge?.axis === 'x' ? hingeRad : 0);
-          const ry = baseRot[1] + (spin ? timeSec * spin[1] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotY ?? 0)) : 0) + (hinge?.axis === 'y' ? hingeRad : 0);
-          const rz = baseRot[2] + (spin ? timeSec * spin[2] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotZ ?? 0)) : 0) + (hinge?.axis === 'z' ? hingeRad : 0);
+          const kfRotX = kf?.rotX ?? 0;
+          const kfRotY = kf?.rotY ?? 0;
+          const kfRotZ = kf?.rotZ ?? 0;
+          const kfSpinY = (kf?.spinSpeed ?? 0) * macroState.beatLocalSec;
+          const rx = baseRot[0] + (spin ? timeSec * spin[0] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotX ?? 0)) : 0) + (hinge?.axis === 'x' ? hingeRad : 0) + THREE.MathUtils.degToRad(kfRotX);
+          const ry = baseRot[1] + (spin ? timeSec * spin[1] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotY ?? 0)) : 0) + (hinge?.axis === 'y' ? hingeRad : 0) + THREE.MathUtils.degToRad(kfRotY) + kfSpinY;
+          const rz = baseRot[2] + (spin ? timeSec * spin[2] : 0) + (hasOsc && osc ? THREE.MathUtils.degToRad(w * (osc.ampRotZ ?? 0)) : 0) + (hinge?.axis === 'z' ? hingeRad : 0) + THREE.MathUtils.degToRad(kfRotZ);
           targetGroup.rotation.set(rx, ry, rz);
+          if (hasMacro) {
+            // Post-rotate in local space: explode tumble about the flight axis,
+            // then gear coupling from the parent's keyframed rotation.
+            const q = new THREE.Quaternion().setFromEuler(targetGroup.rotation);
+            if (ex && ex.rotRad !== 0) {
+              q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(ex.rotAxis[0], ex.rotAxis[1], ex.rotAxis[2]), ex.rotRad));
+            }
+            if (coupledSpec) {
+              const [cx, cy, cz] = coupledRotationRad(coupledSpec, macroState.beatLocalSec);
+              if (cx !== 0 || cy !== 0 || cz !== 0) {
+                q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(cx, cy, cz)));
+              }
+            }
+            targetGroup.quaternion.copy(q);
+          }
+          if (kf?.opacity !== undefined) partFades.set(part.id, kf.opacity);
+          else if (partKeys?.length) partFades.delete(part.id);
         });
       }
     };
@@ -1159,9 +1241,9 @@ function buildGroup3dAssembly(
     assemblyGroup.position.set(-center.x * normScale, -center.y * normScale, -center.z * normScale);
     assemblyGroup.scale.setScalar(normScale);
     wrapper.add(assemblyGroup);
-    return { assemblyGroup: wrapper, updaters, hasDeform };
+    return { assemblyGroup: wrapper, updaters, hasDeform, macroState, partFades };
   }
-  return { assemblyGroup, updaters, hasDeform };
+  return { assemblyGroup, updaters, hasDeform, macroState, partFades };
 }
 
 /** Creates a stage/export-identical local group. The caller owns position, scale and camera transform. */
@@ -1255,13 +1337,17 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     pivot.add(mesh);
     root.userData.proceduralKind = layer.assembly3d;
   } else if (layer.assembly3d === 'Group3D') {
-    const { assemblyGroup, updaters, hasDeform } = buildGroup3dAssembly(layer, silhouetteState);
+    const { assemblyGroup, updaters, hasDeform, macroState, partFades } = buildGroup3dAssembly(layer, silhouetteState);
     pivot.add(assemblyGroup);
     root.userData.proceduralKind = 'Group3D';
     deformApplied = hasDeform;
+    root.userData.macroState = macroState;
+    root.userData.partFades = partFades;
     if (updaters.length > 0) {
-      root.userData.update = (timeSec: number) => {
-        for (const fn of updaters) fn(timeSec);
+      // Forward bpm + beat progress: progress-driven channels (hinge/slide/explode)
+      // read the third argument (dropped here previously, freezing them at t=0).
+      root.userData.update = (timeSec: number, bpm?: number, progress?: number) => {
+        for (const fn of updaters) fn(timeSec, bpm, progress);
       };
     }
   } else if (layer.assembly3d === 'ShaderStage3D') {
@@ -1271,7 +1357,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   }
   // Phase C: toonInk and anime add an ink outline to every toon-shaded mesh in the pivot (both Stage and Export).
   if ((layer.material3d === 'toonInk' || layer.material3d === 'anime') && !deformApplied) addToonOutlines(pivot);
-  if (layer.assembly3d === 'Group3D') applyGroup3dLayerOpacity(root, layer.opacity);
+  if (layer.assembly3d === 'Group3D') applyGroup3dLayerOpacity(root, layer.opacity, root.userData.partFades as ReadonlyMap<string, number> | undefined);
   return root;
 }
 
@@ -1298,6 +1384,14 @@ export function updateProceduralForegroundGroup(
   /** Beat progress in [0, 1]; drives the progress-based part channels (R5.8). */
   beatProgress = 0
 ): void {
+  // Macro 3D (v0.13.5): stash the layer's current explodeProgress + beat-local
+  // time BEFORE the updater pass so part keyframes/explode evaluate from the
+  // evaluated layer (Stage and Export feed the same values).
+  const macroState = group.userData.macroState as Group3DMacroState | undefined;
+  if (macroState) {
+    macroState.explodeProgress = layer.explodeProgress ?? 0;
+    macroState.beatLocalSec = localTimeSec;
+  }
   // Engine-driven time (wind, poses, pulses) is film time and BPM, so Stage and Export agree and clips stay in sync
   // with the score. Falls back to local time only when no musical context is passed.
   group.userData.update?.(musical?.filmTimeSec ?? localTimeSec, musical?.bpm ?? 120, beatProgress);
@@ -1312,7 +1406,7 @@ export function updateProceduralForegroundGroup(
   } else {
     pivot.position.set(0, 0, 0);
   }
-  if (layer.assembly3d === 'Group3D') applyGroup3dLayerOpacity(group, layer.opacity);
+  if (layer.assembly3d === 'Group3D') applyGroup3dLayerOpacity(group, layer.opacity, group.userData.partFades as ReadonlyMap<string, number> | undefined);
   if (layer.assembly3d === 'VoxelSwarm3D') updateVoxelSwarm(group, layer, localTimeSec);
   if (layer.assembly3d === 'ShaderStage3D') {
     updateShaderStageGroup3d(group, localTimeSec, musical ? 0.35 : 0);
