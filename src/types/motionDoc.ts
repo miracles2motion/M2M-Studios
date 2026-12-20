@@ -3095,6 +3095,8 @@ export const aiFlightEntrySchema = z.object({
   phase: z.enum(['clarify', 'storyboard', 'build', 'judge', 'patch', 'vision_ref', 'tts', 'bg_gen', 'keytest']),
   provider: z.string(),
   model: z.string(),
+  /** Role-Based Multi-Model Routing (proposal 3.1): which role resolved this call. */
+  role: z.enum(['planner', 'builder', 'visionCritic']).optional(),
   httpStatus: z.number().nullable(),
   timing: z.object({
     ttftMs: z.number().nullable(),

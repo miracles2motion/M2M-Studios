@@ -1,7 +1,7 @@
 {
   "name": "m2m-studio",
   "private": true,
-  "version": "0.13.3",
+  "version": "0.13.4",
   "description": "M2M Studio — Cinema-grade code & AI motion graphics studio",
   "type": "module",
   "engines": {
@@ -14,6 +14,8 @@
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc --noEmit && node scripts/check-tokens.mjs && node scripts/check-anti-hardcoding.mjs && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "mcp:stdio": "tsx mcp-server/src/index.ts --stdio",
+    "mcp:http": "tsx mcp-server/src/index.ts --http",
     "typecheck": "tsc --noEmit",
     "check:tokens": "node scripts/check-tokens.mjs",
     "check:skills": "node scripts/check-skills.mjs",
@@ -42,6 +44,7 @@
     "@fontsource-variable/space-grotesk": "^5.2.5",
     "@fontsource/ibm-plex-sans": "^5.2.5",
     "@fontsource/instrument-serif": "^5.2.5",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@openuidev/lang-core": "^1.2.0",
     "@openuidev/react-lang": "^1.2.0",
     "@sparkjsdev/spark": "2.1.0",
@@ -80,6 +83,7 @@
     "@vitejs/plugin-react": "^4.5.0",
     "fake-indexeddb": "^6.0.1",
     "jsdom": "^26.1.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
     "vite-plugin-pwa": "^2.0.0",

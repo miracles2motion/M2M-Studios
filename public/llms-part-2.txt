@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.13.03 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.13.04 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -218,6 +218,8 @@ See the single canonical list in the Project JSON spec, section 5c (slash line-b
 - **Plan-UI copy ban:** `APPROVE TO BUILD`, `END OF PLAN`, `Reject to revise`, `Approve this plan` are workflow chrome — they must never appear in titles, on-screen text or `voiceoverLine`. The sanitizer blocks them deterministically.
 - **Review = one vision pass:** render the Settled contact sheet (≤1400px), run the Vision Storyboard Critic once (≤3 findings), repair via `replaceBeatAtomic` (single-Undo, auto-rollback on regression). Never loop a blind text-only Judge per beat.
 - **Lossless edits only:** sanitize clamps and converts with notices — it never silently deletes a layer; unknown `componentRef`s return explicit valid-ID errors.
+- **Quota-Saver batching (default ON):** build 3–5 SceneTree beats per request via `composeBeatsFromSceneTrees`; trust the Token/Request Budget HUD (honest per-call request/token/cached counts) and stop at a daily-429 halt — never fire Beat N+1 into a dead quota.
+- **Look-Dev before the batch (optional +1 call):** when the "Look-Dev Beat 1 First" toggle is on, review the 2–3 compiled Beat-1 studies and pick one direction before Beats 2–N build — the chosen study's grammar locks into the batch.
 
 ## 10. Self-check before returning the JSON
 
@@ -243,7 +245,7 @@ PART 4 — ART DIRECTOR, ANTI-SLOP LAWS & SKILL V2 CONTRACT
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -333,7 +335,8 @@ Replace manual `x/y` pixel-guessing with the compiler pipeline:
 2. **Compile** (`composeBeatFromSceneTree`): safe-chrome insets from skill grid bands + `globalLayers` + watermark → flex layout with measured text heights → optical fitter (binary search, no mid-word breaks) → native layers.
 3. **Lock the camera:** `enforceCameraSafe` re-projects reading text under every frame and clamps zoom/pan so nothing clips `3–97% × 4–96%`.
 4. **Sanitize losslessly:** circles stay circles, numbers clamp, copy leaks scrub, duplicate ids rename — zero deletions.
-5. **Reflow** any time: `reflowFilmOrientation` recompiles SceneTree beats for the new aspect in one Undo.
+5. **Look-Dev the first beat (optional, +1 call):** `generateBeatLookDevStudies` returns 2–3 genuinely distinct Beat-1 directions in ONE request; the owner picks a direction and its composition grammar carries into the batched build of Beats 2–N.
+6. **Reflow** any time: `reflowFilmOrientation` recompiles SceneTree beats for the new aspect in one Undo.
 
 Orientation laws: portrait = vertical stack (≤2 grid columns), landscape = split Row, square = compact stack. Headlines budget words tighter on `9:16` (`copyRules.maxHeadlineWordsByAspectRatio`).
 
@@ -357,7 +360,7 @@ PART 5 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -448,6 +451,23 @@ traced group inside the beat's HeroCanvas (0..1000 artboard) so reflow
 keeps it aspect-locked.
 ```
 
+## Recipe 9 — Drive a live Studio session over MCP
+
+```
+Connect your agent to the M2M Studio MCP Server (v0.13.3 shipped):
+
+  stdio:   npm run mcp:stdio          # local CLI transport
+  HTTP:    npm run mcp:http            # Streamable HTTP → POST http://localhost:8787/mcp
+
+Claude Code / Gemini CLI (mcpServers) or Cursor (.cursor/mcp.json):
+  "m2m": { "command": "npx", "args": ["tsx", "/path/to/M2M-Studios/mcp-server/src/index.ts"] }
+
+Then ask: "List the M2M resources, read m2m://docs/llms-full.txt, compose these two
+SceneTrees with composeBeatsFromSceneTrees, reflow the film to 9:16, and validate
+the exported MotionDoc." — 13 tools, 6 resources, 4 prompts; LLM-backed tools
+(look-dev, vision critic) answer with a requiresStudioSession envelope.
+```
+
 ## Tips that measurably improve results
 
 - **Attach the sample project** (`m2m-sample-project.txt`) — AIs imitate
@@ -467,7 +487,7 @@ PART 6 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -517,7 +537,7 @@ You can also import from **Settings → Import Project JSON**.
 
 - **1-Click Orientation Reflow:** after import, flip the whole film with Style / Format → **Reflow Film to Orientation** (`16:9 ↔ 9:16 ↔ 1:1 ↔ 4:5`). SceneTree-backed beats recompile deterministically (ids preserved, single Undo); raw beats stay untouched until they carry a `sceneTree`.
 - **Vector Trace Engine v2:** trace uploaded art/logos in place with `traceImageToVectors` (`celArt | logo | silhouette`) — grouped cubic-Bezier layers, source raster hidden.
-- **Agent tools:** connecting Claude/Cursor/Gemini to a live Studio session exposes the canonical tools (`inspectSkillCatalog`, `composeBeatFromSceneTree`, `measureSceneLayout`, `renderStoryboardContactSheet`, `runVisionStoryboardCritic`, `replaceBeatAtomic`, `reflowFilmOrientation`, `traceImageToVectors`, `upgradeSkillToV21`) — the same deterministic operations the in-app Co-Director uses. MCP Server endpoint/CLI details ship with the Phase 3 (v0.13.2) release; the tool contracts above are final today.
+- **Agent tools via MCP Server — SHIPPED (v0.13.3):** connecting Claude Code / Cursor / Gemini CLI to a live Studio session exposes the canonical 13 tools (`inspectSkillCatalog`, `composeBeatFromSceneTree`, `composeBeatsFromSceneTrees`, `measureSceneLayout`, `generateBeatLookDevStudies`, `renderStoryboardContactSheet`, `runVisionStoryboardCritic`, `replaceBeatAtomic`, `reflowFilmOrientation`, `traceImageToVectors`, `upgradeSkillToV21`, `validateMotionDoc`, `exportMotionDoc`) — the same deterministic operations the in-app Co-Director uses. Quickstart: `npm run mcp:stdio` (local stdio) or `npm run mcp:http` → Streamable HTTP `POST http://localhost:8787/mcp`; add `"m2m": {"command": "npx", "args": ["tsx", "/path/to/M2M-Studios/mcp-server/src/index.ts"]}` under `mcpServers` (Claude Code / `~/.gemini/settings.json` for Gemini CLI) or in `.cursor/mcp.json` (Cursor).
 - **Vision review instead of import QA roulette:** films are reviewed from one Settled contact sheet pass with ≤3 findings — repairs apply as single-Undo atomic beat replacements.
 
 ## After import
@@ -967,7 +987,7 @@ PART 8 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -1033,9 +1053,9 @@ position, colour & opacity (**JSON**) · element sound FX (**JSON**
 `soundCue/volume/pitch`) · bounded `Primitive3D`, validated face decals and
 `VoxelSwarm3D` (**JSON + Inspector; live stage + export**) · parametric `Extrude3D` / `Lathe3D` / `Tube3D` (**JSON; live stage + export; bounded**) · `materialGraph` bpm-locked emissive/roughness pulse (**JSON; live stage + export**) · lighting rigs `neonEdge` / `flatCatalog` and `camera.splinePoints` spline camera (**JSON; shared Stage + export code path; not visually verified in CI**) · `CSG3D` boolean (`union` / `subtract` / `intersect` of fixed shapes; **JSON; bounded; empty results rejected**) · `swarmFormation: physicsSettle` Rapier pre-bake (**JSON; bake cached, playback reads only; 300 particle cap**) · auto-layout containers `autoLayout` / `layoutParentId` (**JSON; row, column, stack, grid; nested; `sizing: "fixed" | "hug"`**) · `splinePath3dPoints` object spline (**JSON; procedural 3D only; progress from layer time**) · film-wide `camera3dPath` (**JSON; overrides beat splines and orbit**) · `background.postFx` vignette + grain (**JSON; same numbers in Stage and export**) · frame snapshot telemetry for agents (**code API only: geometry, no pixels**) · legacy catalog
 assemblies/3D text/3D-widget presets — **RETIRED** (import rejects them) ·
-`CustomGlb` remains HUMAN-uploaded only · Logo DNA trace (photo→vector) —
-HUMAN (needs an image file);
-its output would be vector layers you could have authored directly.
+`CustomGlb` remains HUMAN-uploaded only · Vector Trace Engine v2 `traceImageToVectors` (photo→vector) —
+the source raster is HUMAN-uploaded, but tracing itself is automated Worker-side
+(grouped cubic-Bezier layers auto-budgeted to ≤23,000 chars / ≤1,900 nodes).
 
 ### Beats (list + Timeline dock)
 Add/duplicate/reorder/delete beats, beat durations, lock — **JSON**:
@@ -1099,8 +1119,9 @@ Trash (HUMAN).
 - **Single-Shot Vision Storyboard Critic** — `renderStoryboardContactSheet` (≤1400px) + `runVisionStoryboardCritic` (1 pass, ≤3 findings) + `replaceBeatAtomic` (single-Undo, auto-rollback).
 - **Skill v2.1** — orientation-polymorphic packages + `upgradeSkillToV21` legacy adapter.
 - **Vector Trace Engine v2** — `traceImageToVectors` cel-art/logo/silhouette tracing (Worker-side).
-- **Beat-1 Look-Dev Studies** — `generateBeatLookDevStudies` (ships Phase 2, v0.13.1).
-- **Role-Based Model Routing + M2M Studio MCP Server** — Planner/Builder/Vision-Critic roles and `stdio`/Streamable-HTTP parity (ship Phase 3, v0.13.2).
+- **Multi-Beat Batch Build + Token/Request Budget HUD** — `composeBeatsFromSceneTrees` compiles 3–5 SceneTree beats per request (default ON) with honest per-call request/token/cached telemetry and an immediate daily-429 queue halt.
+- **Beat-1 Look-Dev Studies** — SHIPPED (v0.13.3): `generateBeatLookDevStudies` returns 2–3 distinct compiled Beat-1 studies in ONE call behind the "Look-Dev Beat 1 First (+1 call)" toggle.
+- **Role-Based Model Routing + M2M Studio MCP Server** — SHIPPED (v0.13.3): optional Planner/Builder/Vision-Critic roles in BYOK Vault (`role`/`provider`/`model` on every `aiFlightLog` entry) and the `@m2m-studio/mcp-server` package over `stdio` + Streamable HTTP `POST /mcp` (13 tools · 6 resources · 4 prompts).
 
 ## The honest "cannot" list (do not fake these)
 

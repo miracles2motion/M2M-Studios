@@ -1,5 +1,5 @@
 M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)
-Guide version: v0.13.03 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
+Guide version: v0.13.04 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
@@ -8,7 +8,7 @@ PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -98,7 +98,8 @@ Replace manual `x/y` pixel-guessing with the compiler pipeline:
 2. **Compile** (`composeBeatFromSceneTree`): safe-chrome insets from skill grid bands + `globalLayers` + watermark → flex layout with measured text heights → optical fitter (binary search, no mid-word breaks) → native layers.
 3. **Lock the camera:** `enforceCameraSafe` re-projects reading text under every frame and clamps zoom/pan so nothing clips `3–97% × 4–96%`.
 4. **Sanitize losslessly:** circles stay circles, numbers clamp, copy leaks scrub, duplicate ids rename — zero deletions.
-5. **Reflow** any time: `reflowFilmOrientation` recompiles SceneTree beats for the new aspect in one Undo.
+5. **Look-Dev the first beat (optional, +1 call):** `generateBeatLookDevStudies` returns 2–3 genuinely distinct Beat-1 directions in ONE request; the owner picks a direction and its composition grammar carries into the batched build of Beats 2–N.
+6. **Reflow** any time: `reflowFilmOrientation` recompiles SceneTree beats for the new aspect in one Undo.
 
 Orientation laws: portrait = vertical stack (≤2 grid columns), landscape = split Row, square = compact stack. Headlines budget words tighter on `9:16` (`copyRules.maxHeadlineWordsByAspectRatio`).
 
@@ -134,7 +135,7 @@ PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -452,7 +453,7 @@ source layers for boolean-built artwork); `vectorSemanticParts` (names of
 the artwork's meaningful parts — helps the app steer your art later);
 `vectorRoughness` 0–1 + `vectorSeed` (hand-drawn wobble). Path data must be
 valid SVG path within 24,000 chars using absolute commands for reliability.
-Connected-component tracing (opt-in, default stays merged): the Logo DNA trace emits one merged path per color unless connected-components mode splits each color into its regions (2–16 vector layers, area-ordered, specks dropped, each path within the 24,000-char / 2,048-node caps).
+Connected-component tracing (opt-in, default stays merged): Vector Trace Engine v2 (`traceImageToVectors`) emits one merged path per color unless connected-components mode splits each color into its regions (2–16 vector layers, area-ordered, specks dropped, each path within the 23,000-char / 1,900-node auto-budgets).
 Vector booleans + Sheet3D relief: `vector:union|subtract|intersect|exclude` fuse selected vectors (also toolbar buttons in Vector Studio); the `liftVectorsToSheet3d` studio operation lifts 1–16 vector layers into `Sheet3D` relief `model3d` layers directly above their sources on the same beat (options `hideSource` default true, `extrudeDepth` 0–2 default 0, `material3d` default `fresnelGlass`; sources hidden, never deleted).
 
 ### 3.3 `vectorModifiers[]` — exact JSON schema (copy-pasteable)
@@ -632,7 +633,7 @@ PART 4 — DESIGN RULES (2D QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -826,6 +827,8 @@ See the single canonical list in the Project JSON spec, section 5c (slash line-b
 - **Plan-UI copy ban:** `APPROVE TO BUILD`, `END OF PLAN`, `Reject to revise`, `Approve this plan` are workflow chrome — they must never appear in titles, on-screen text or `voiceoverLine`. The sanitizer blocks them deterministically.
 - **Review = one vision pass:** render the Settled contact sheet (≤1400px), run the Vision Storyboard Critic once (≤3 findings), repair via `replaceBeatAtomic` (single-Undo, auto-rollback on regression). Never loop a blind text-only Judge per beat.
 - **Lossless edits only:** sanitize clamps and converts with notices — it never silently deletes a layer; unknown `componentRef`s return explicit valid-ID errors.
+- **Quota-Saver batching (default ON):** build 3–5 SceneTree beats per request via `composeBeatsFromSceneTrees`; trust the Token/Request Budget HUD (honest per-call request/token/cached counts) and stop at a daily-429 halt — never fire Beat N+1 into a dead quota.
+- **Look-Dev before the batch (optional +1 call):** when the "Look-Dev Beat 1 First" toggle is on, review the 2–3 compiled Beat-1 studies and pick one direction before Beats 2–N build — the chosen study's grammar locks into the batch.
 
 ## 10. Self-check before returning the JSON
 

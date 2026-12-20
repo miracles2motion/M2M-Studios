@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -66,9 +66,9 @@ position, colour & opacity (**JSON**) · element sound FX (**JSON**
 `soundCue/volume/pitch`) · bounded `Primitive3D`, validated face decals and
 `VoxelSwarm3D` (**JSON + Inspector; live stage + export**) · parametric `Extrude3D` / `Lathe3D` / `Tube3D` (**JSON; live stage + export; bounded**) · `materialGraph` bpm-locked emissive/roughness pulse (**JSON; live stage + export**) · lighting rigs `neonEdge` / `flatCatalog` and `camera.splinePoints` spline camera (**JSON; shared Stage + export code path; not visually verified in CI**) · `CSG3D` boolean (`union` / `subtract` / `intersect` of fixed shapes; **JSON; bounded; empty results rejected**) · `swarmFormation: physicsSettle` Rapier pre-bake (**JSON; bake cached, playback reads only; 300 particle cap**) · auto-layout containers `autoLayout` / `layoutParentId` (**JSON; row, column, stack, grid; nested; `sizing: "fixed" | "hug"`**) · `splinePath3dPoints` object spline (**JSON; procedural 3D only; progress from layer time**) · film-wide `camera3dPath` (**JSON; overrides beat splines and orbit**) · `background.postFx` vignette + grain (**JSON; same numbers in Stage and export**) · frame snapshot telemetry for agents (**code API only: geometry, no pixels**) · legacy catalog
 assemblies/3D text/3D-widget presets — **RETIRED** (import rejects them) ·
-`CustomGlb` remains HUMAN-uploaded only · Logo DNA trace (photo→vector) —
-HUMAN (needs an image file);
-its output would be vector layers you could have authored directly.
+`CustomGlb` remains HUMAN-uploaded only · Vector Trace Engine v2 `traceImageToVectors` (photo→vector) —
+the source raster is HUMAN-uploaded, but tracing itself is automated Worker-side
+(grouped cubic-Bezier layers auto-budgeted to ≤23,000 chars / ≤1,900 nodes).
 
 ### Beats (list + Timeline dock)
 Add/duplicate/reorder/delete beats, beat durations, lock — **JSON**:
@@ -132,8 +132,9 @@ Trash (HUMAN).
 - **Single-Shot Vision Storyboard Critic** — `renderStoryboardContactSheet` (≤1400px) + `runVisionStoryboardCritic` (1 pass, ≤3 findings) + `replaceBeatAtomic` (single-Undo, auto-rollback).
 - **Skill v2.1** — orientation-polymorphic packages + `upgradeSkillToV21` legacy adapter.
 - **Vector Trace Engine v2** — `traceImageToVectors` cel-art/logo/silhouette tracing (Worker-side).
-- **Beat-1 Look-Dev Studies** — `generateBeatLookDevStudies` (ships Phase 2, v0.13.1).
-- **Role-Based Model Routing + M2M Studio MCP Server** — Planner/Builder/Vision-Critic roles and `stdio`/Streamable-HTTP parity (ship Phase 3, v0.13.2).
+- **Multi-Beat Batch Build + Token/Request Budget HUD** — `composeBeatsFromSceneTrees` compiles 3–5 SceneTree beats per request (default ON) with honest per-call request/token/cached telemetry and an immediate daily-429 queue halt.
+- **Beat-1 Look-Dev Studies** — SHIPPED (v0.13.3): `generateBeatLookDevStudies` returns 2–3 distinct compiled Beat-1 studies in ONE call behind the "Look-Dev Beat 1 First (+1 call)" toggle.
+- **Role-Based Model Routing + M2M Studio MCP Server** — SHIPPED (v0.13.3): optional Planner/Builder/Vision-Critic roles in BYOK Vault (`role`/`provider`/`model` on every `aiFlightLog` entry) and the `@m2m-studio/mcp-server` package over `stdio` + Streamable HTTP `POST /mcp` (13 tools · 6 resources · 4 prompts).
 
 ## The honest "cannot" list (do not fake these)
 

@@ -4,16 +4,16 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Core Guide for AI Assistants — M2M Studio</title>
-<meta name="description" content="M2M Studio — Core Guide for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.13.03). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.13.03" />
+<meta name="description" content="M2M Studio — Core Guide for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.13.04). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.13.04" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-core-guide.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Core Guide for AI Assistants</h1>
-<p><strong>M2M AI Guide v0.13.03</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-core-guide.txt">/docs/m2m-core-guide.txt</a></p>
-<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;">M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.13.03
-Guide version: v0.13.03 · /version.json is optional hash verification, not an AI source · State this version first.
+<p><strong>M2M AI Guide v0.13.04</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-core-guide.txt">/docs/m2m-core-guide.txt</a></p>
+<pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;">M2M STUDIO — CORE GUIDE FOR AI ASSISTANTS (fetch this first) · Guide v0.13.04
+Guide version: v0.13.04 · /version.json is optional hash verification, not an AI source · State this version first.
 M2M Studio is a browser motion-graphics studio. A film is one MotionDoc JSON
 object: beats (scenes) with layers on a 100x100 stage.
 
@@ -52,31 +52,29 @@ Kinds: text, metric, widget, shape, vector, logo, model3d, rig_anchor.
   colorTone (primary, secondary, accent, custom; custom needs customColor &quot;#RRGGBB&quot;).
   &quot;/&quot; breaks lines; *word* uses accent. lineHeight 0.7..2.4: exact em (beats
   lineHeightOverride/heightScale); omit for legacy archetype leading (1.25 Stage/Canvas floor).
-- metric: metricValue, metricLabel, countUp true for hero numbers.
+- metric: metricValue, metricLabel, countUp (hero numbers).
 - widget: widgetKind, widgetData, widgetTitle; CountdownTimer/OdometerStat animate numbers.
-- logo: never invent data; without an image, name it &quot;LOGO SLOT — replace me&quot;.
-- shapeKind particleBurst: particleConfig colors (1..8 exact #RRGGBB), sizeScale 0.5..3
-  (default 1); omit colors for preset palette. Confetti: crisp rectangles; sparkRing: ticks.
-  Stage/Export share seeded positions.
+- logo: never invent data; name missing image &quot;LOGO SLOT — replace me&quot;.
+- shapeKind particleBurst: particleConfig colors (1..8 #RRGGBB), sizeScale 0.5..3; omit
+  colors for preset; Confetti crisp rects, sparkRing ticks; seeded Stage/Export positions.
 - rig_anchor: one per beat; rigId, poseId, clipId, jointAngles.
 - autoLayout {mode: row|column|stack|grid}; children use layoutParentId.
 
 3D (kind model3d, with assembly3d)
-- Scene3D with scene: forest.dawn, city.night, desert.noon, alpine.dusk, ocean.calm, space.nebula. Scene params go in params.
+- Scene3D with scene: forest.dawn, city.night, desert.noon, alpine.dusk, ocean.calm, space.nebula. Params in params.
 - Primitive3D: primitiveShape (roundedCube, sphere, cylinder, coin, torus, torusKnot, capsule, plane, phone). Up to six decals.
-- deform3d (plane and Extrude3D): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3);
-  anchor (bottom, top, left, right); anchored edge stays still; other shapes ignore it.
+- deform3d (plane and Extrude3D): bend, cup, twist, windStrength (0 to 1), windSpeed (0.2 to 3); anchor (bottom, top, left, right); anchored edge still, others ignore.
 - VoxelSwarm3D: 1 to 300 particles (standard tier).
 - Extrude3D (closed SVG), Sheet3D (subdivided vector), Lathe3D, Tube3D,
   CSG3D (one fixed-shape boolean), Group3D (Pivot3D hinges, radialArray, surfaceMap UVs, deformSpace: &quot;parent&quot;).
 - thingDefinitions + thingInstance: symmetry/colorSlots.
-- background.floorMode: &quot;auto&quot; | &quot;none&quot; | &quot;shadowCatcher&quot; | &quot;reflectiveStudio&quot;.
-- renderPlane above2d: shadow &quot;elevated&quot; or {x/y -60..60, blur 0..120, color #RRGGBB|&quot;accent&quot;,
-  opacity 0..1}; soft, alpha-derived below artwork in Stage/Export (not castShadow3d).
+- background.floorMode: auto | none | shadowCatcher | reflectiveStudio.
+- renderPlane above2d: shadow &quot;elevated&quot; or {x/y -60..60, blur 0..120, color, opacity 0..1};
+  soft, alpha-derived below artwork (Stage/Export, not castShadow3d).
 - CustomGlb: only real uploaded GLB; never invent model bytes.
 - Lathe3D/Tube3D/Extrude3D/CSG3D fit alone unless layers with the same `frameId` share one centre and scale.
 - material3d foliageSSS: backlit leaves/petals (not subsurface scattering).
-- Retired: beveled 3D text, legacy foreground catalog, 3D widget lookalikes, generic duplicators.
+- Retired: beveled 3D text, foreground catalog, 3D widget lookalikes, generic duplicators.
 - No 3D authoring preview; verify in the render.
 
 CAMERA (one per beat)
@@ -84,8 +82,8 @@ camera.move: static, pushIn, pullOut, panLeft, panRight, tiltUp, tiltDown, orbit
 background.lightingRig: softboxCyclorama (default), macroKeyLight, neonEdge, flatCatalog.
 
 SAFE AREA
-Keep reading text inside x 10-90 and y 14-78. Backgrounds/decoration stay in stage;
-role-marked art may bleed (e.g. width 130).
+Keep reading text inside x 10-90 and y 14-78; backgrounds/decoration stay in stage
+(role-marked art may bleed, e.g. width 130).
 
 DESIGN RULES
 1. 6 to 16 beats for 30-60 s; one idea and hero per beat.
@@ -97,13 +95,13 @@ DESIGN RULES
 7. Reuse 2 to 3 brand colours; check real-surface contrast.
 8. heightScale is not a width-to-height ratio; judge renders.
 
-## v0.13 · SceneTree compiler, HeroCanvas, 1-click reflow, Skill v2.1 — details in llms.txt.
+## v0.13/v0.13.3 · SceneTree compiler, HeroCanvas, reflow, Skill v2.1, composeBeatsFromSceneTrees batch+HUD (3-5/call), Look-Dev +1 call, role routing, MCP (npm run mcp:stdio) — details in llms.txt.
 SELF-CHECK BEFORE RETURNING
 [ ] One JSON object; unique beat ids and per-beat layer ids; valid enums.
 [ ] Narration speakable or empty with voiceover disabled; lines fit beats.
 [ ] Vary camera; count heroes; centre groups; text in safe area.
 [ ] 3D uses valid modes only; no retired assemblies or invented data.
-END OF CORE GUIDE · Guide version: v0.13.03 · Missing this line = stale copy, re-fetch.
+END OF CORE GUIDE · Guide version: v0.13.04 · Missing this line = stale copy, re-fetch.
 </pre>
 </main>
 </body>

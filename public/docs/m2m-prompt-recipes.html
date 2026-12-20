@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Prompt Recipes (for humans working with any AI) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Prompt Recipes (for humans working with any AI) — part of the M2M Studio guide for AI assistants (Guide v0.13.03). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.13.03" />
+<meta name="description" content="M2M Studio — Prompt Recipes (for humans working with any AI) — part of the M2M Studio guide for AI assistants (Guide v0.13.04). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.13.04" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Prompt Recipes (for humans working with any AI)</h1>
-<p><strong>M2M AI Guide v0.13.03</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt">/docs/m2m-prompt-recipes.txt</a></p>
+<p><strong>M2M AI Guide v0.13.04</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt">/docs/m2m-prompt-recipes.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Prompt Recipes (for humans working with any AI)
 
-&gt; **Guide version: v0.13.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.13.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -103,6 +103,23 @@ the traced palette, hide the source raster (opacity 0), and keep the
 outer silhouette intact — no specks &lt; 15px², ≤12 layers. Then place the
 traced group inside the beat's HeroCanvas (0..1000 artboard) so reflow
 keeps it aspect-locked.
+```
+
+## Recipe 9 — Drive a live Studio session over MCP
+
+```
+Connect your agent to the M2M Studio MCP Server (v0.13.3 shipped):
+
+  stdio:   npm run mcp:stdio          # local CLI transport
+  HTTP:    npm run mcp:http            # Streamable HTTP → POST http://localhost:8787/mcp
+
+Claude Code / Gemini CLI (mcpServers) or Cursor (.cursor/mcp.json):
+  &quot;m2m&quot;: { &quot;command&quot;: &quot;npx&quot;, &quot;args&quot;: [&quot;tsx&quot;, &quot;/path/to/M2M-Studios/mcp-server/src/index.ts&quot;] }
+
+Then ask: &quot;List the M2M resources, read m2m://docs/llms-full.txt, compose these two
+SceneTrees with composeBeatsFromSceneTrees, reflow the film to 9:16, and validate
+the exported MotionDoc.&quot; — 13 tools, 6 resources, 4 prompts; LLM-backed tools
+(look-dev, vision critic) answer with a requiresStudioSession envelope.
 ```
 
 ## Tips that measurably improve results

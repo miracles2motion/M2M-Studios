@@ -33,7 +33,8 @@ import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicL
 import { requestAllBeatsTtsVoiceover } from '../audio/liveStudioAudioPlayer';
 import { completeRemainingVoiceover, remainingVoiceoverBeatIds } from '../audio/voiceoverState';
 import { markEndpointTextOnly } from '../stage/captureStageSnapshot';
-import { useStudioStore, type ByokConfig } from '../store/studioStore';
+import { useStudioStore, type ByokConfig, type LookDevStudy } from '../store/studioStore';
+import { buildLookDevUserPrompt, compileLookDevStudy, parseLookDevStudies } from '../ai/lookDev';
 import { getSharedTraceClient, rasterFromDataUrl } from '../vector/traceV2/traceClient';
 import { parseAssetLibrary, removeAsset, resolveProjectAsset } from '../assets/projectAssetLibrary';
 import { AI_PROVIDER_PRESETS, ensureIntentLedger, implementationPlanStatusSchema, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type ImplementationPlan, type ImplementationPlanBeat, type MotionDoc, type ProjectRecord, type RailEntry } from '../types/motionDoc';
@@ -138,7 +139,7 @@ export function buildTruncationRetryPrompt(original: string): string {
 /** Historical API retained for callers; missing scenes are never fabricated. */
 export function enforceVectorSequencePostcondition(candidate: MotionDoc, _base: MotionDoc, _prompt: string): MotionDoc { return candidate; }
 
-interface Generation { phase?: 'storyboard' | 'build' | 'judge' | 'patch' | 'conversation'; id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; partialReply?: string; committedAny?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string }; /** Live token/request spend for the pre-build HUD + Build Spend Summary (proposal 0.5.4). */ spend?: BuildSpendLive; spendStartedAt?: number }
+interface Generation { phase?: 'storyboard' | 'build' | 'judge' | 'patch' | 'conversation'; id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; partialReply?: string; committedAny?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string }; /** Live token/request spend for the pre-build HUD + Build Spend Summary (proposal 0.5.4). */ spend?: BuildSpendLive; spendStartedAt?: number; route?: { providerId: string; model: string; role?: 'planner' | 'builder' | 'visionCritic' } }
 
 type RailCardAction = { type: string; params: Record<string, unknown>; humanFriendlyMessage: string };
 
@@ -380,7 +381,17 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
   const configuredForStreaming = (config: ByokConfig) => Boolean(config.model.trim() && (config.apiKey.trim() || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/.test(config.baseUrl)));
   const canStream = configuredForStreaming(byok);
   const discovered = profiles[byok.providerId]?.discoveredModels.find((model) => model.id === byok.model);
+  const lookDevState = useStudioStore((s) => s.lookDev);
   const visionCapability = (config = state().byok) => resolveModelVision(config.providerId, config.model, config.visionPreference, state().byokProfiles[config.providerId]?.discoveredModels.find((model) => model.id === config.model), config.baseUrl);
+
+  /** Proposal 3.1: optional per-role model override from the BYOK Vault (unset = Primary model, zero-friction). */
+  const roleRoute = (role: 'planner' | 'builder' | 'visionCritic'): { byok: ByokConfig; discoveredModel: DiscoveredModel; role: 'planner' | 'builder' | 'visionCritic' } | undefined => {
+    const st = state();
+    const overrideModel = st.modelRoles?.[role];
+    if (!overrideModel || overrideModel === st.byok.model) return undefined;
+    const raw = st.byokProfiles[st.byok.providerId]?.discoveredModels.find((model) => model.id === overrideModel);
+    return { byok: { ...st.byok, model: overrideModel }, discoveredModel: enrichDiscoveredModel(st.byok.providerId, raw ?? { id: overrideModel, label: overrideModel }), role };
+  };
   const vision = () => visionCapability().allowed;
   const selectedVision = visionCapability(byok);
 
@@ -457,17 +468,21 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     // Record the provider ACTUALLY used: after a failover the store's byok has
     // switched, while this turn's closures still hold the original (F12).
     const liveByok = state().byok;
-    state().recordAIFlight({ turnId: `${g.id}-${index}`, generationId: g.id, requestId: outcome.requestId, attemptIndex: index, at: Date.now(), phase, provider: liveByok.providerId, model: liveByok.model, httpStatus: outcome.httpStatus, finishReason: outcome.finishReason, inputChars: system.length, snapshot,
+    state().recordAIFlight({ turnId: `${g.id}-${index}`, generationId: g.id, requestId: outcome.requestId, attemptIndex: index, at: Date.now(), phase, role: g.route?.role, provider: g.route?.providerId ?? liveByok.providerId, model: g.route?.model ?? liveByok.model, httpStatus: outcome.httpStatus, finishReason: outcome.finishReason, inputChars: system.length, snapshot,
       timing: { ttftMs: outcome.ttftMs, totalMs: outcome.totalMs, streamChunks: outcome.streamChunks, aborted: outcome.aborted }, usage: { promptTokens: outcome.promptTokens, completionTokens: outcome.completionTokens, cachedTokens: outcome.cachedPromptTokens, reasoningCharsStripped: outcome.reasoningCharsStripped },
       promptDigest: { systemPromptHash: digest(system), aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, beatCount: g.project.doc.beats.length, lockedPaths: Object.keys(g.project.doc.locks).filter((key) => g.project.doc.locks[key]) }, rawModelOutput: outcome.rawText,
       requestedMaxOutputTokens: outcome.requestedMaxOutputTokens, reasoningEffort: outcome.reasoningEffort, userPromptChars: outcome.userPromptChars, transport: outcome.transport, proxyDebug: outcome.proxyDebug,
       openUiParse: { validStatements: compiled?.telemetry.validStatements ?? 0, recoveredStatements: compiled?.telemetry.recoveredStatements ?? 0, syntaxWarnings: compiled?.telemetry.syntaxWarnings ?? [], unknownComponents: compiled?.telemetry.unknownComponents ?? [] },
       linterReactions: { autoHealed: compiled?.telemetry.autoHealed ?? [], rejectedOps: compiled?.telemetry.rejectedOps ?? [], autoRetryTriggered: retried }, error: outcome.error, execution, ...diagnostics }, g.project.id);
   };
-  const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel }, cacheBlocks?: PromptCacheBlock[], temperatureOverride?: number) => {
+  const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel; role?: 'planner' | 'builder' | 'visionCritic' }, cacheBlocks?: PromptCacheBlock[], temperatureOverride?: number) => {
     const activeByok = override?.byok ?? byok;
     const rawDiscovered = override ? override.discoveredModel : state().byokProfiles[activeByok.providerId]?.discoveredModels.find((model) => model.id === activeByok.model) ?? discovered;
     const activeDiscovered = enrichDiscoveredModel(activeByok.providerId, rawDiscovered ?? { id: activeByok.model, label: activeByok.model });
+    // Role-Based Multi-Model Routing (3.1): record the resolved route so the
+    // flight log shows which role/provider/model served each call.
+    const routeRole = override?.role ?? (g.phase === 'storyboard' ? 'planner' : g.phase === 'build' || g.phase === 'patch' ? 'builder' : undefined);
+    g.route = { providerId: activeByok.providerId, model: activeDiscovered.id, ...(routeRole ? { role: routeRole } : {}) };
     const budget = computeMessageBudget({ systemChars: system.length, userChars: text.length, contextLength: activeDiscovered.contextLength, modelMaxOutputTokens: activeDiscovered.maxOutputTokens });
     const resolvedCacheBlocks: PromptCacheBlock[] = cacheBlocks && cacheBlocks.length > 0
       ? cacheBlocks
@@ -841,14 +856,14 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         // the compact committed-beats summary, not the full rail history.
         const history = g.chunkedRebuild && round > 0 ? formatCommittedBeatsSummary(g.project.doc) : formatRecentRailHistory(g.project);
         const instruction = [history, round === scopedRound ? (truncationRetried ? buildTruncationRetryPrompt(text) : buildFirstBeatInstruction(text, plannedBeatTotal, targetDurationSec ?? undefined)) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && round !== scopedRound ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
-        let outcome = await request(g, system, instruction, image, mode !== 'conversation', undefined, promptCacheBlocks);
+        let outcome = await request(g, system, instruction, image, mode !== 'conversation', mode === 'storyboard' ? roleRoute('planner') : mode === 'build' ? roleRoute('builder') : undefined, promptCacheBlocks);
         if (!outcome.ok && image && isVisionInputRejection({ status: outcome.httpStatus, code: outcome.error?.code, bodyText: outcome.error?.message }) && current(g)) {
           if (referenceImage) { log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The provider rejected reference image input; no text-only fallback was attempted.' }, undefined, snapshot); markEndpointTextOnly(byok.providerId, byok.model, byok.baseUrl); fail(g, 'The provider rejected image input for this model. Visual cloning stopped; choose a model with an eye icon in BYOK Vault. No text-only clone was attempted.'); return; }
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Image input was rejected. Retrying once with structured facts only.' }, undefined, snapshot);
           markEndpointTextOnly(byok.providerId, byok.model, byok.baseUrl); image = undefined; snapshot = snapshot ? { ...snapshot, source: 'none', hash: undefined } : undefined;
           const textCacheBlocks = buildCoDirectorCacheBlocks({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: false });
           const textSystem = textCacheBlocks.map((b) => b.text).join('\n\n');
-          outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation', undefined, textCacheBlocks);
+          outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation', mode === 'storyboard' ? roleRoute('planner') : mode === 'build' ? roleRoute('builder') : undefined, textCacheBlocks);
         }
         // OpenCode SessionRetry: transient provider failures (429, 5xx, idle/first-progress
         // timeout with zero output) automatically back off and retry up to 2 times on the
@@ -871,7 +886,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
             g.controller.signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true });
           });
           if (!current(g) || g.controller.signal.aborted) break;
-          outcome = await request(g, system, instruction, image, mode !== 'conversation', undefined, promptCacheBlocks);
+          outcome = await request(g, system, instruction, image, mode !== 'conversation', mode === 'storyboard' ? roleRoute('planner') : mode === 'build' ? roleRoute('builder') : undefined, promptCacheBlocks);
         }
         // If a model returns an empty stream or spends all tokens in hidden <think> tags without visible text, retry once with a direct-answer nudge.
         const initialParsed = outcome.ok ? parseCoDirectorStream(outcome.rawText) : null;
@@ -1241,13 +1256,13 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
           ? `Revise the current Implementation Plan using the owner's notes. Return the COMPLETE revised StoryboardBlueprint. Change only what the notes ask for; preserve the intent of beats already built. Do not build anything — this turn only revises the plan.\n\nCURRENT PLAN:\n${formatPlanForPrompt(opts.basePlan!, 0)}\n\nOWNER NOTES: ${opts.revisionNotes}`
           : `Draft the Implementation Plan for this request: a StoryboardBlueprint whose beats each carry a headline, a narration line, and specific what-moves-and-camera direction (artwork construction, composition, choreography). Include the film's one-sentence promise and its sound plan. Do NOT build anything — this turn only plans. Never build from chat; direct handover requests to the Agreements drawer button ("Handover to Build").\n\nOwner request: ${text}`;
 
-      let outcome = await request(g, system, instruction, opts?.image, true, visualOverride);
+      let outcome = await request(g, system, instruction, opts?.image, true, visualOverride ?? roleRoute('planner'));
       // A provider that sends nothing within the first-progress budget gets one more attempt. The first attempt is logged.
       if (!outcome.ok && (outcome.error?.code === 'first_progress_timeout' && outcome.streamChunks === 0 || isProviderCapacityFailure(outcome)) && !outcome.aborted && current(g) && !visualConnectionChanged()) {
         if (isProviderCapacityFailure(outcome)) { await new Promise<void>((resolve) => { const timer = window.setTimeout(resolve, PROVIDER_CAPACITY_BACKOFF_MS); g.controller.signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true }); }); if (!current(g) || g.controller.signal.aborted) return null; }
         log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The provider sent nothing in time. Trying the plan once more.' });
 
-        outcome = await request(g, system, instruction, opts?.image, true, visualOverride);
+        outcome = await request(g, system, instruction, opts?.image, true, visualOverride ?? roleRoute('planner'));
       }
       if (visualConnectionChanged() && current(g)) {
         log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The owner changed provider/model/connection or disabled image input during visual reference planning.' });
@@ -1333,13 +1348,18 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     const project = state().activeProject;
     const plan = project?.implementationPlan;
     const savedBeats = plan ? plan.beats.filter((beat) => beat.status === 'done').length : 0;
-    if (outcome) log(g, outcome, g.lastAttempt?.system ?? '', 'build', { status: 'failed', message: `Daily quota halt: ${reason}` });
+    if (outcome) {
+      g.spend = addSpend(g.spend ?? emptyBuildSpend(), { promptTokens: outcome.promptTokens, completionTokens: outcome.completionTokens, cachedTokens: outcome.cachedPromptTokens });
+      log(g, outcome, g.lastAttempt?.system ?? '', 'build', { status: 'failed', message: `Daily quota halt: ${reason}` });
+    }
     if (plan) state().setImplementationPlan(withPlanStatus(plan, 'paused'), { summary: `Build halted: ${reason}`, source: 'system' });
     state().setLastStopReason(reason);
     state().setAgentActivity({ kind: 'needs-decision' });
+    const secondary = state().secondaryProviderId;
+    const secondaryNote = secondary && secondary !== state().byok.providerId ? ` A Quota-resume provider is configured (${secondary}): switch to it in Settings → BYOK Vault, then Resume from the next pending beat — the app never switches providers on its own.` : '';
     state().appendRailMessage(
       'agent',
-      `${reason} ${savedBeats} beat${savedBeats === 1 ? '' : 's'} saved — nothing half-built was lost. The queue is stopped, so no further requests will fire until quota resets. Open BYOK Vault to switch provider/model and resume from the next pending beat, or resume after the provider's quota window resets.`,
+      `${reason}${outcome ? ` · ${formatLiveSpend(g.spend ?? emptyBuildSpend(), estimateBuildSpend({ beatCount: plan?.beats.length ?? 1, mode: state().quotaBuildMode, visionCritic: state().visionCriticEnabled }).requests)}` : ''} ${savedBeats} beat${savedBeats === 1 ? '' : 's'} saved — nothing half-built was lost. The queue is stopped, so no further requests will fire until quota resets.${secondaryNote} Open BYOK Vault to switch provider/model and resume from the next pending beat, or resume after the provider's quota window resets.`,
     );
     if (state().activeProject?.studioMode === 'build') state().setProjectStudioMode('plan', { requestUi: true });
     return 'halted';
@@ -1446,7 +1466,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       const system = promptCacheBlocks.map((block) => block.text).join('\n\n');
       const model = enrichDiscoveredModel(state().byok.providerId, state().byokProfiles[state().byok.providerId]?.discoveredModels.find((item) => item.id === state().byok.model) ?? { id: state().byok.model, label: state().byok.model });
       const instruction = buildBeatUserContext({ doc: freshProject.doc, plan: livePlan, beat, tier: contextTier(model), targetId: docBeatId, queueNotes, inspection: `${inspection}${targetInstruction}` });
-      let outcome = await request(g, system, instruction, undefined, true, undefined, promptCacheBlocks);
+      let outcome = await request(g, system, instruction, undefined, true, roleRoute('builder'), promptCacheBlocks);
       // OpenCode SessionRetry for plan beats: automatically retry transient 429/5xx/timeouts
       // AND zero-chunk reasoning-budget burns (finish: length, chunks: 0) before halting.
       for (let retryAttempt = 1; retryAttempt <= 2; retryAttempt++) {
@@ -1475,7 +1495,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         const retryInstruction = invisibleBurn
           ? `${instruction}\n\nIMPORTANT: Your previous attempt exhausted its token limit before printing any visible output. Keep internal reasoning very brief and immediately emit native beat JSON for beat ${n} only.`
           : instruction;
-        outcome = await request(g, system, retryInstruction, undefined, true, undefined, promptCacheBlocks);
+        outcome = await request(g, system, retryInstruction, undefined, true, roleRoute('builder'), promptCacheBlocks);
       }
       // Smart 429: daily quota exhausted → halt the queue NOW (Beat N+1 never fires).
       if (!outcome.ok && !outcome.aborted && current(g)) {
@@ -1660,7 +1680,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       .map((row) => row.n);
     const instruction = buildBatchUserContext({ doc: freshProject0.doc, plan: planAtStart, beats: rows, tier: contextTier(model), queueNotes });
 
-    let outcome = await request(g, system, instruction, undefined, true, undefined, promptCacheBlocks);
+    let outcome = await request(g, system, instruction, undefined, true, roleRoute('builder'), promptCacheBlocks);
     for (let retryAttempt = 1; retryAttempt <= 2; retryAttempt++) {
       if (outcome.ok || outcome.aborted || !current(g)) break;
       if (isDailyQuotaFailure({ httpStatus: outcome.httpStatus, error: outcome.error })) break;
@@ -1675,7 +1695,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         g.controller.signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true });
       });
       if (!current(g) || g.controller.signal.aborted) break;
-      outcome = await request(g, system, instruction, undefined, true, undefined, promptCacheBlocks);
+      outcome = await request(g, system, instruction, undefined, true, roleRoute('builder'), promptCacheBlocks);
     }
     if (!outcome.ok) {
       if (!outcome.aborted && current(g)) {
@@ -1733,10 +1753,17 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       if (!png) return '';
       state().setAgentActivity({ kind: 'building', label: 'Reviewing the finished film…', detail: 'Single-shot vision critique of the contact sheet.', phase: 'checking' });
       const skill = project.doc.tasteSkillId ? getSkillById(project.doc.tasteSkillId) : undefined;
+      // Role-Based Multi-Model Routing (3.1): the Vision Critic role model is
+      // used when configured — and it MUST have vision. A blind role model
+      // skips the critic outright; the retired text Judge is never a fallback.
+      const criticRoute = roleRoute('visionCritic');
+      const criticByok = criticRoute?.byok ?? state().byok;
+      if (!visionCapability(criticByok).allowed) return ' The Vision Critic role model cannot see images — the critic was skipped (a vision request is never sent to a blind model; the text Judge stays retired).';
+      g.route = { providerId: criticByok.providerId, model: criticByok.model, role: 'visionCritic' };
       let criticOutcome: StreamOpenUIOutcome | undefined;
       const critic = await runVisionStoryboardCritic({
         doc: project.doc,
-        byok: state().byok,
+        byok: criticByok,
         imageDataUrl: png,
         aspectRatio: project.doc.format.aspectRatio,
         skill,
@@ -1761,7 +1788,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         'The end-of-film vision critic found visual defects. Return ONLY {"beats":[…]} with one corrected beat per listed id — prefer a complete sceneTree rewrite of that beat; keep its exact id, role, durationSec and voiceoverLine.',
         ...actionable.map((finding) => `- ${finding.beatId} [${finding.severity}]: ${finding.visualDefect} Fix: ${finding.repairDirective}`),
       ].join('\n');
-      const repairOutcome = await request(g, repairSystem, directive, undefined, true, undefined, undefined, 0.2);
+      const repairOutcome = await request(g, repairSystem, directive, undefined, true, roleRoute('builder'), undefined, 0.2);
       if (!repairOutcome.ok) {
         if (!repairOutcome.aborted && current(g)) {
           const dailyReason = isDailyQuotaFailure({ httpStatus: repairOutcome.httpStatus, error: repairOutcome.error });
@@ -1941,10 +1968,131 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
    * driver via advanceAfterHandover. Re-handover rebuilds only needs-change
    * beats; done beats are never rebuilt. Chat wording never calls this.
    */
+  /** Proposal 2.1: ONE request → 2–3 compiled Beat-1 studies → owner picks a direction. */
+  const startLookDev = async (project: ProjectRecord, plan: ImplementationPlan): Promise<void> => {
+    state().setLookDev({ status: 'generating', studies: [] });
+    const g = begin('Look-Dev Beat 1', false);
+    g.phase = 'storyboard'; // planner role (Role-Based Routing 3.1)
+    const skill = project.doc.tasteSkillId ? getSkillById(project.doc.tasteSkillId) : undefined;
+    const blocks = buildStaticBuildContext(skill);
+    const system = blocks.map((block) => block.text).join('\n\n');
+    const beat1Row = plan.beats.find((row) => row.n === 1);
+    const briefText = [
+      project.creativeBrief?.subject,
+      project.creativeBrief?.visualThesis,
+      beat1Row?.headline,
+      beat1Row?.visualDirection,
+      beat1Row?.voiceoverLine,
+    ].filter(Boolean).join(' — ');
+    const allows3d = project.doc.threeDMode !== '2d-only';
+    const count: 2 | 3 = allows3d ? 3 : 2;
+    const instruction = buildLookDevUserPrompt({ beat1Brief: briefText || plan.title, count, aspectRatio: project.doc.format.aspectRatio, allows3d });
+    const outcome = await request(g, system, instruction, undefined, true, undefined, blocks);
+    if (!outcome.ok) {
+      log(g, outcome, system, 'storyboard', { status: 'failed', message: 'Look-Dev request failed; Beat 1 will build with the batch instead.' });
+      const daily = isDailyQuotaFailure({ httpStatus: outcome.httpStatus, error: outcome.error });
+      if (daily && current(g)) { haltForDailyQuota(g, daily, outcome); finish(g); return; }
+      state().setLookDev({ status: 'idle', studies: [] });
+      if (!outcome.aborted && current(g)) state().appendRailMessage('agent', 'Look-Dev could not reach the provider — skipping the gate and handing over normally (Beat 1 builds with the batch).');
+      finish(g);
+      if (current(g) === false || !generationRef.current) handoverPlan();
+      return;
+    }
+    const parsed = parseLookDevStudies(outcome.rawText, count);
+    if (parsed.error) {
+      log(g, outcome, system, 'storyboard', { status: 'rejected', message: `Look-Dev parse failed: ${parsed.error}` });
+      state().setLookDev({ status: 'idle', studies: [] });
+      state().appendRailMessage('agent', `Look-Dev returned no usable studies (${parsed.error}) — handing over normally.`);
+      finish(g);
+      handoverPlan();
+      return;
+    }
+    const beatId = beat1Row?.beatId ?? project.doc.beats[0]?.id;
+    const baseBeat = project.doc.beats.find((beat) => beat.id === beatId) ?? project.doc.beats[0];
+    const compiled: { study: (typeof parsed.studies)[number]; layers: MotionDoc['beats'][number]['layers'] }[] = [];
+    for (const study of parsed.studies) {
+      const result = compileLookDevStudy(study, { doc: project.doc, beatId, skill });
+      if ('error' in result) continue;
+      compiled.push({ study, layers: result.layers });
+    }
+    if (!compiled.length) {
+      log(g, outcome, system, 'storyboard', { status: 'rejected', message: 'Look-Dev: every study failed local compilation.' });
+      state().setLookDev({ status: 'idle', studies: [] });
+      state().appendRailMessage('agent', 'Look-Dev studies did not compile locally — handing over normally.');
+      finish(g);
+      handoverPlan();
+      return;
+    }
+    const { renderCanonicalBeatSnapshot } = await import('../export/videoExportEngine');
+    const studies: LookDevStudy[] = [];
+    for (const item of compiled) {
+      let thumbDataUrl: string | undefined;
+      try {
+        const tempDoc: MotionDoc = { ...project.doc, beats: project.doc.beats.map((beat) => (beat.id === beatId ? { ...baseBeat, layers: item.layers } : beat)) };
+        thumbDataUrl = (await renderCanonicalBeatSnapshot(tempDoc, beatId, 0.55)).dataUrl;
+      } catch { thumbDataUrl = undefined; }
+      studies.push({ id: item.study.id, title: item.study.title, direction: item.study.direction, sceneTree: item.study.sceneTree, thumbDataUrl });
+    }
+    log(g, outcome, system, 'storyboard', { status: 'committed', message: `Look-Dev: ${studies.length} Beat-1 directions compiled in ONE call.` });
+    state().setLookDev({ status: 'ready', studies });
+    state().updateRailCard(g.replyId, { text: `Beat 1 Look-Dev ready — ${studies.length} distinct directions compiled from a single call. Pick one below (or skip); the choice is yours, nothing was applied yet.` });
+    finish(g);
+  };
+
+  /** Proposal 2.1: commit the chosen direction as Beat 1, then continue the deferred handover. */
+  const useLookDevDirection = async (studyId: string): Promise<void> => {
+    const project = state().activeProject;
+    const study = state().lookDev.studies.find((item) => item.id === studyId);
+    const plan = project?.implementationPlan;
+    if (!project || !plan || !study || isStreaming) return;
+    const beat1Row = plan.beats.find((row) => row.n === 1);
+    const targetId = beat1Row?.beatId ?? project.doc.beats[0]?.id;
+    const g = begin(`Use Look-Dev direction ${studyId}`, false);
+    g.phase = 'build';
+    const compiled = compileNativeBeat(JSON.stringify({ beat: { id: targetId, sceneTree: study.sceneTree } }), {
+      baseDoc: project.doc,
+      targetId,
+      beatIndex: 0,
+      planBeat: beat1Row,
+    });
+    if (!compiled?.ok || !compiled.doc) {
+      fail(g, `Direction ${studyId} could not commit: ${compiled ? compiled.telemetry.syntaxWarnings.join(' ') || compiled.telemetry.rejectedOps.join(' ') || 'compile failed' : 'no result'}`);
+      finish(g);
+      return;
+    }
+    const receipt = await apply(g, compiled.doc, `Look-Dev direction ${studyId} locked for Beat 1`, false, `Look-Dev direction ${studyId} could not be applied; Beat 1 is unchanged.`);
+    if (receipt.status !== 'committed') { finish(g); return; }
+    const nextPlan: ImplementationPlan = {
+      ...plan,
+      beats: plan.beats.map((row) => (row.n === 1 ? { ...row, status: 'done', beatId: targetId, updatedAt: Date.now() } : row)),
+      updatedAt: Date.now(),
+    };
+    state().setImplementationPlan(nextPlan, { summary: `Look-Dev direction ${studyId} locked for Beat 1.`, source: 'user' });
+    state().setLookDev({ status: 'idle', studies: [] });
+    state().appendRailMessage('agent', `Direction ${studyId} locked — Beat 1 is committed. Handing over to build Beats 2–${nextPlan.beats.length} in Quota-Saver batches.`);
+    finish(g);
+    handoverPlan();
+  };
+
+  /** Proposal 2.1: opt out of the gate — Beat 1 builds with the batch as usual. */
+  const skipLookDev = (): void => {
+    state().setLookDev({ status: 'idle', studies: [] });
+    state().setLookDevFirst(false);
+    state().appendRailMessage('agent', 'Look-Dev skipped — Beat 1 will build with the batch.');
+  };
+
   const handoverPlan = () => {
     const project = state().activeProject;
     const plan = project?.implementationPlan;
     if (!plan || isStreaming) return;
+    // Beat-1 Look-Dev gate (proposal 2.1): while the toggle is on and Beat 1 is
+    // still unbuilt, handover first buys the single Look-Dev call.
+    const beat1Row = plan.beats.find((row) => row.n === 1);
+    if (state().lookDevFirst && beat1Row && beat1Row.status !== 'done') {
+      if (state().lookDev.status === 'idle') { void startLookDev(project, plan); return; }
+      if (state().lookDev.status === 'generating') return;
+      // status 'ready': the owner may still press Handover to skip the choice.
+    }
     const rehandover = beatsNeedingRehandover(plan);
     if (plan.status !== 'draft' && plan.status !== 'paused' && !rehandover.length) return;
     state().setProjectBlueprint({ approved: true, shotsSummary: planSummaryText(plan) });
@@ -2458,7 +2606,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     )}
     <div className={showGreeting ? 'm2m-plan-column m2m-plan-hero' : 'm2m-plan-column'}>
     {transaction?.pending && <div className="m2m-agent-confirm" role="status"><strong>Replacement preview, not applied</strong><p>{receipt ? plainCommitMessage(receipt) : 'A preview is waiting for your decision.'}</p><button type="button" className="m2m-btn m2m-btn-primary" onClick={() => { const result = state().confirmAgentStageStream(transaction.id); state().appendRailMessage('agent', result ? plainCommitMessage(result) : 'The proposal expired.'); }}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => { state().cancelAgentStageStream(transaction.id); state().appendRailMessage('agent', 'Proposal discarded. Your original document is unchanged.'); }}>Keep Current</button></div>}
-    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <RailEntryView key={entry.id} entry={entry} onAction={stableCardAction} onSendContext={(payload) => void run(payload)} />)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span></div>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void (planOnly ? runDirectorTurn(retryPrompt) : run(retryPrompt))}>Retry Provider Request</button>}{isProviderRecoveryReason(lastProviderReason) && <button type="button" className="m2m-btn" onClick={switchProvider}>Switch provider &amp; retry</button>}</div>
+    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <RailEntryView key={entry.id} entry={entry} onAction={stableCardAction} onSendContext={(payload) => void run(payload)} />)}{lookDevState.status === 'generating' && <div className="m2m-agent-message" data-testid="lookdev-generating" role="status">Generating 2–3 Beat-1 Look-Dev directions (one call)…</div>}{lookDevState.status === 'ready' && <div className="m2m-agent-message" data-testid="lookdev-studies" style={{ width: '100%' }}><div style={{ fontWeight: 600, marginBottom: 6 }}>Beat 1 Look-Dev — pick a direction (+1 call spent; nothing applied yet)</div><div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>{lookDevState.studies.map((study) => <div key={study.id} style={{ flex: '0 0 auto', width: 196, border: '1px solid var(--m2m-border-subtle)', borderRadius: 8, padding: 8, background: 'var(--m2m-bg-inset)' }}>{study.thumbDataUrl ? <img src={study.thumbDataUrl} alt={`${study.title} preview`} style={{ width: '100%', borderRadius: 6, display: 'block' }} /> : <div style={{ height: 108, borderRadius: 6, background: 'var(--m2m-border-subtle)' }} />}<div style={{ fontSize: 12, fontWeight: 600, marginTop: 6 }}>{study.id}. {study.title}</div>{study.direction && <div style={{ fontSize: 11, opacity: 0.75, marginTop: 2 }}>{study.direction}</div>}<button type="button" className="m2m-btn m2m-btn-primary" style={{ marginTop: 6, width: '100%', fontSize: 11, padding: '5px 8px' }} onClick={() => void useLookDevDirection(study.id)}>Use Direction {study.id}</button></div>)}</div><button type="button" className="m2m-btn" style={{ marginTop: 8, fontSize: 11 }} onClick={skipLookDev}>Skip Look-Dev — build Beat 1 with the batch</button></div>}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span></div>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void (planOnly ? runDirectorTurn(retryPrompt) : run(retryPrompt))}>Retry Provider Request</button>}{isProviderRecoveryReason(lastProviderReason) && <button type="button" className="m2m-btn" onClick={switchProvider}>Switch provider &amp; retry</button>}</div>
     {showGreeting && (
       <div className="m2m-agent-greeting m2m-hero-greeting"><span className="m2m-hero-logo"><BrandLogo alt="M2" style={{ height: '28px' }} /></span><span>{greetingText()}</span></div>
     )}

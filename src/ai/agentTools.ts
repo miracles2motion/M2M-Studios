@@ -15,6 +15,9 @@ import {
   type ContactSheetOptions,
 } from '../layout/contactSheet';
 import { compileSceneTree } from '../layout/compiler';
+import { buildLookDevUserPrompt, compileLookDevStudy, parseLookDevStudies } from './lookDev';
+import { buildStaticBuildContext } from './buildContext';
+import { streamByokOpenUI } from './streamClient';
 import { enforceCameraSafe } from '../layout/cameraSafe';
 import { auditBeatGeometry, type GeometryFinding } from '../layout/geometryAudit';
 import { losslessSanitizeDoc, type SanitizeNotice } from '../layout/sanitizer';
@@ -386,11 +389,40 @@ interface LookDevArgs {
   count?: 2 | 3;
 }
 
-function toolGenerateBeatLookDevStudies(args: LookDevArgs): AgentToolResult {
-  return fail(
-    'generateBeatLookDevStudies',
-    `Phase 2 tool (v0.13.1): Beat-1 Look-Dev Studies are not implemented in v0.13.0 (brief "${String(args.beat1Brief ?? '').slice(0, 60)}" received).`,
-  );
+async function toolGenerateBeatLookDevStudies(args: LookDevArgs, ctx: AgentToolContext): Promise<AgentToolResult> {
+  if (!ctx.byok) return fail('generateBeatLookDevStudies', 'No BYOK config — configure an API key in Settings → AI Providers.');
+  const brief = String(args.beat1Brief ?? '').trim();
+  if (!brief) return fail('generateBeatLookDevStudies', 'beat1Brief is required.');
+  const count: 2 | 3 = args.count === 3 ? 3 : 2;
+  const aspectRatio = aspectOf(ctx);
+  const skill = skillOf(ctx);
+  const allows3d = ctx.doc.threeDMode !== '2d-only';
+  const system = buildStaticBuildContext(skill).map((block) => block.text).join('\n\n');
+  const outcome = await streamByokOpenUI({
+    byok: ctx.byok,
+    system,
+    userPrompt: buildLookDevUserPrompt({ beat1Brief: brief, count, aspectRatio, allows3d }),
+    temperature: 0.7,
+    maxOutputTokens: 6000,
+  });
+  if (!outcome.ok) return fail('generateBeatLookDevStudies', outcome.error?.message ?? `Look-Dev call failed (HTTP ${outcome.httpStatus ?? 'n/a'}).`);
+  const parsed = parseLookDevStudies(outcome.rawText, count);
+  if (parsed.error) return fail('generateBeatLookDevStudies', parsed.error);
+  const studies: ReturnType<typeof compileLookDevStudy>[] = [];
+  const compileErrors: string[] = [];
+  const beatId = ctx.doc.beats[0]?.id ?? 'beat-1';
+  for (const study of parsed.studies) {
+    const result = compileLookDevStudy(study, { doc: ctx.doc, beatId, skill });
+    if ('error' in result) compileErrors.push(result.error);
+    else studies.push(result);
+  }
+  if (!studies.length) return fail('generateBeatLookDevStudies', `No study compiled: ${compileErrors.join('; ')}`);
+  return ok('generateBeatLookDevStudies', {
+    studies,
+    singleCall: true,
+    compileErrors,
+    usage: { promptTokens: outcome.promptTokens, completionTokens: outcome.completionTokens, cachedTokens: outcome.cachedPromptTokens },
+  });
 }
 
 interface ContactSheetArgs {
@@ -596,7 +628,7 @@ export async function callAgentTool(name: string, args: Record<string, unknown>,
     case 'measureSceneLayout':
       return toolMeasureSceneLayout(args as unknown as MeasureSceneArgs, ctx);
     case 'generateBeatLookDevStudies':
-      return toolGenerateBeatLookDevStudies(args as unknown as LookDevArgs);
+      return toolGenerateBeatLookDevStudies(args as unknown as LookDevArgs, ctx);
     case 'renderStoryboardContactSheet':
       return toolRenderStoryboardContactSheet(args as unknown as ContactSheetArgs, ctx);
     case 'runVisionStoryboardCritic':

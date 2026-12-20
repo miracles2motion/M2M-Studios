@@ -28,6 +28,8 @@ const TOKENS_PLAN = 4000;
 const TOKENS_CRITIC = 2500;
 /** Batched atomic repair follow-up (only when the critic finds real defects). */
 const TOKENS_REPAIR = 2000;
+/** Single-call Beat-1 Look-Dev studies (proposal 2.1). */
+const TOKENS_LOOKDEV = 1500;
 /** Batch size for Batch / Quota-Saver mode (proposal 0.5.2: 3–5 beats/call). */
 export const BUILD_BATCH_SIZE = 5;
 
@@ -41,6 +43,8 @@ export function estimateBuildSpend(opts: {
   beatCount: number;
   mode: BuildMode;
   visionCritic?: boolean;
+  /** Beat-1 Look-Dev gate (proposal 2.1): exactly +1 request. */
+  lookDev?: boolean;
   includePlanRequest?: boolean;
 }): BuildSpendEstimate {
   const beats = Math.max(0, Math.floor(opts.beatCount));
@@ -48,15 +52,18 @@ export function estimateBuildSpend(opts: {
   const criticReq = opts.visionCritic ? 1 : 0;
   const repairReq = opts.visionCritic ? 1 : 0; // budgeted; 0 when the critic passes
   const buildReqs = opts.mode === 'batch' ? Math.max(1, Math.ceil(beats / BUILD_BATCH_SIZE)) : beats;
-  const requests = planReq + buildReqs + criticReq + repairReq;
+  const lookDevReq = opts.lookDev ? 1 : 0;
+  const requests = planReq + lookDevReq + buildReqs + criticReq + repairReq;
   const tokens =
     planReq * TOKENS_PLAN +
+    lookDevReq * TOKENS_LOOKDEV +
     beats * TOKENS_PER_BEAT +
     criticReq * TOKENS_CRITIC +
     repairReq * TOKENS_REPAIR;
   const roundedTokens = Math.max(100, Math.round(tokens / 100) * 100);
   const modeLabel = opts.mode === 'batch' ? 'Batch / Quota-Saver' : 'Single-Beat';
-  const line = `${modeLabel}: ~${requests} request${requests === 1 ? '' : 's'} · ~${formatTokens(roundedTokens)} tokens${opts.visionCritic ? '' : ' · critic skipped'}`;
+  const lookDevNote = opts.lookDev ? ' · look-dev +1' : '';
+  const line = `${modeLabel}: ~${requests} request${requests === 1 ? '' : 's'} · ~${formatTokens(roundedTokens)} tokens${opts.visionCritic ? '' : ' · critic skipped'}${lookDevNote}`;
   return { requests, tokens: roundedTokens, modeLabel, line };
 }
 
