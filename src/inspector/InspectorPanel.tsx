@@ -44,8 +44,11 @@ import {
   cameraAnglePresetSchema,
   cameraMoveSchema,
   cardWidgetKindSchema,
+  DEFAULT_ATTENUATION_COLOR,
   DEFAULT_FACE_DECAL_BACKGROUND_COLOR,
   DEFAULT_FACE_DECAL_COLOR,
+  DEFAULT_PATTERN_PRIMARY_COLOR,
+  DEFAULT_PATTERN_SECONDARY_COLOR,
   DEFAULT_VOXEL_PARTICLE_PALETTE,
   layerEasingSchema,
   layerEntranceSchema,
@@ -57,6 +60,7 @@ import {
   isSolidBackground,
   renderModeSchema,
   material3dPresetSchema,
+  proceduralSurfacePatternSchema,
   primitive3dFaceSchema,
   primitive3dIconSlugSchema,
   primitive3dShapeSchema,
@@ -83,6 +87,7 @@ import {
   type RenderMode,
   type ResolutionTier,
   type ShapeKind,
+  type StageLayer,
   type StageMood,
   type TransitionPreset,
   type TypographyArchetype,
@@ -91,6 +96,7 @@ import { AudioStudioSection } from './AudioStudioSection';
 import { VectorInspector, VectorPathField, VectorViewBoxField } from '../vector/VectorInspector';
 import { traceLogoDataUrl, type LogoTraceResult } from '../vector/logoDnaEngine';
 import { applyStudioEdit } from '../ai/studioEdits';
+import { readGlbMetadata } from '../ai/glbMetadata';
 import { getSharedTraceClient, rasterFromDataUrl } from '../vector/traceV2/traceClient';
 import { rasterizeTraceLayers } from '../vector/traceV2/rasterize';
 import type { RasterImage, TraceImageToVectorsOptions, TraceLayerPayload, VectorTraceResult } from '../vector/traceV2/types';
@@ -155,6 +161,100 @@ const CAMERA_PRESET_ANGLES: Record<CameraAnglePreset, { pitchX: number; yawY: nu
   macroCursorZoom: { pitchX: 8, yawY: -6, rollZ: 0, zoom: 1.18 },
   topDownTabletop: { pitchX: 22, yawY: -8, rollZ: 0, zoom: 1.06 },
   orbitSweep: { pitchX: 9, yawY: 20, rollZ: 0, zoom: 1.04 },
+};
+
+/**
+ * GLB Scene Graph Tree (Macro 3D Phase 3.2): parses the uploaded model and
+ * lists its REAL node names + embedded animation clips. Each node can spawn a
+ * glbNodeOverride or be bound as the beat camera look-at/focus target; each
+ * clip name toggles glbClipName. Never guesses names (readGlbMetadata).
+ */
+const SURFACE_PATTERN_KINDS = proceduralSurfacePatternSchema.shape.kind.options;
+
+const GlbSceneTree: React.FC<{
+  layer: StageLayer;
+  updateLayer: (summary: string, patch: Partial<StageLayer>) => void;
+  bindTarget: (kind: 'lookAt' | 'focus', nodeName: string) => void;
+  hasBeat: boolean;
+}> = ({ layer, updateLayer, bindTarget, hasBeat }) => {
+  const meta = useMemo(() => readGlbMetadata(layer.glbDataUrl), [layer.glbDataUrl]);
+  const overrides = layer.glbNodeOverrides ?? [];
+  if (!meta) {
+    return (
+      <div data-testid="glb-scene-tree" style={{ fontSize: '10px', opacity: 0.72, padding: '6px 0' }}>
+        GLB metadata unreadable — node names unknown for this file.
+      </div>
+    );
+  }
+  return (
+    <div
+      data-testid="glb-scene-tree"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '6px',
+        padding: '9px',
+        background: 'var(--m2m-bg-inset)',
+        borderRadius: 'var(--m2m-radius-sm)',
+        border: '1px solid var(--m2m-border-subtle)',
+        maxWidth: '100%',
+      }}
+    >
+      <span className="m2m-label">GLB SCENE GRAPH ({meta.nodeNames.length} named nodes)</span>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '220px', overflowY: 'auto' }}>
+        {meta.nodeNames.map((name) => {
+          const existing = overrides.find((override) => override.nodeName === name);
+          return (
+            <div key={name} style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+              <span className="m2m-mono" style={{ fontSize: '10px', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={name}>
+                {name}
+              </span>
+              <button
+                type="button"
+                className="m2m-btn m2m-btn-ghost"
+                disabled={Boolean(existing)}
+                title={existing ? 'Override already exists for this node' : 'Add a gentle spin override for this node'}
+                onClick={() => updateLayer(`Added GLB node override ${name}`, { glbNodeOverrides: [...overrides, { nodeName: name, spinSpeed: 0.25 }] })}
+              >
+                +Override
+              </button>
+              <button type="button" className="m2m-btn m2m-btn-ghost" disabled={!hasBeat} onClick={() => bindTarget('lookAt', name)} title="Bind as beat camera look-at target">
+                LookAt
+              </button>
+              <button type="button" className="m2m-btn m2m-btn-ghost" disabled={!hasBeat} onClick={() => bindTarget('focus', name)} title="Bind as beat camera focus target">
+                Focus
+              </button>
+            </div>
+          );
+        })}
+        {meta.nodeNames.length === 0 && <span style={{ fontSize: '10px', opacity: 0.72 }}>This GLB has no named nodes.</span>}
+      </div>
+      <span className="m2m-label">EMBEDDED CLIPS ({meta.clipNames.length})</span>
+      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+        {meta.clipNames.map((name) => (
+          <button
+            key={name}
+            type="button"
+            className={`m2m-btn ${layer.glbClipName === name ? '' : 'm2m-btn-ghost'}`}
+            title={layer.glbClipName === name ? 'Clear this clip' : `Use clip ${name}`}
+            onClick={() =>
+              updateLayer(layer.glbClipName === name ? `Cleared GLB clip ${name}` : `Set GLB clip ${name}`, {
+                glbClipName: layer.glbClipName === name ? undefined : name,
+                glbClipIndex: undefined,
+              })
+            }
+          >
+            {name}
+          </button>
+        ))}
+        {meta.clipNames.length === 0 && <span style={{ fontSize: '10px', opacity: 0.72 }}>No embedded animation clips.</span>}
+      </div>
+      <span className="m2m-mono" style={{ fontSize: '10px', opacity: 0.72 }}>
+        {overrides.length} node override{overrides.length === 1 ? '' : 's'} active
+        {layer.glbClipName ? ` · clip: ${layer.glbClipName}` : ''}
+      </span>
+    </div>
+  );
 };
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, proMode = true }) => {
@@ -236,6 +336,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
       ...draft,
       beats: draft.beats.map((b) => (b.id === selectedBeat.id ? { ...b, ...patch } : b)),
     }));
+  };
+  /** Phase 3.2: GLB tree LookAt/Focus buttons bind a real node name as a live camera target. */
+  const bindGlbCameraTarget = (kind: 'lookAt' | 'focus', nodeName: string) => {
+    if (!selectedBeat || !selectedLayer) return;
+    const ref = { layerId: selectedLayer.id, partId: nodeName };
+    updateSelectedBeat(kind === 'lookAt' ? `Bound look-at to GLB node ${nodeName}` : `Bound focus to GLB node ${nodeName}`, {
+      camera: { ...selectedBeat.camera, ...(kind === 'lookAt' ? { lookAtTarget: ref } : { focusTarget: ref }) },
+    });
   };
 
   const handleUploadCustomFont = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2057,6 +2165,59 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                         ? 'GLSL ShaderStage3D surface synced to stage time and audio.'
                         : `Procedural ${selectedLayer.assembly3d ?? '3D'} object. Material, surface, and 3D transforms are editable and render in stage and export.`}
                     </p>
+                    {(selectedLayer.assembly3d === 'Group3D' || selectedLayer.assembly3d === 'CustomGlb' || Boolean(selectedLayer.thingInstance)) && (
+                      <div
+                        data-testid="explode-progress-panel"
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '6px',
+                          padding: '9px',
+                          background: 'var(--m2m-bg-inset)',
+                          borderRadius: 'var(--m2m-radius-sm)',
+                          border: '1px solid var(--m2m-border-subtle)',
+                          maxWidth: '100%',
+                        }}
+                      >
+                        <span className="m2m-label">EXPLODE PROGRESS · {Math.round((selectedLayer.explodeProgress ?? 0) * 100)}%</span>
+                        <input
+                          aria-label="Explode progress"
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          value={selectedLayer.explodeProgress ?? 0}
+                          onChange={(e) => updateSelectedLayer('Set explode progress', { explodeProgress: Number(e.target.value) })}
+                          style={{ width: '100%' }}
+                        />
+                        <button
+                          type="button"
+                          className="m2m-btn m2m-btn-ghost"
+                          disabled={(selectedLayer.motionKeyframes ?? []).some((key) => key.channel === 'explodeProgress')}
+                          title="Add explodeProgress 0 to 1 keyframes across this beat"
+                          onClick={() => {
+                            const base = selectedLayer.motionKeyframes ?? [];
+                            const stamp = `${selectedLayer.id}-${base.length}`;
+                            const endSec = Math.min(30, Math.max(2, (selectedBeat?.durationSec ?? 8) * 0.8));
+                            updateSelectedLayer('Keyframed explode 0 to 1', {
+                              explodeProgress: 0,
+                              motionKeyframes: [
+                                ...base,
+                                { id: `explode-${stamp}-0`, timeSec: 0, channel: 'explodeProgress', value: 0, easing: 'easeInOut' },
+                                { id: `explode-${stamp}-1`, timeSec: endSec, channel: 'explodeProgress', value: 1, easing: 'easeInOut' },
+                              ],
+                            });
+                          }}
+                        >
+                          + Keyframe 0 to 1
+                        </button>
+                        {(selectedLayer.motionKeyframes ?? []).some((key) => key.channel === 'explodeProgress') && (
+                          <span className="m2m-mono" style={{ fontSize: '10px', opacity: 0.72 }}>
+                            explodeProgress keyframed (edit in Raw JSON or motion panel)
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {selectedLayer.assembly3d === 'CustomGlb' && <>
                     <input
                       ref={replaceGlbRef}
@@ -2087,6 +2248,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                     >
                       <Upload size={13} /> Upload / Replace .glb 3D Model
                     </button>
+                    {selectedLayer.glbDataUrl && (
+                      <GlbSceneTree layer={selectedLayer} updateLayer={updateSelectedLayer} bindTarget={bindGlbCameraTarget} hasBeat={doc.beats.length > 0} />
+                    )}
                     </>}
 
                     {selectedLayer.assembly3d !== 'CustomGlb' && <>
@@ -2095,6 +2259,160 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                         <select className="m2m-select" value={selectedLayer.material3d} onChange={(e) => updateSelectedLayer('Changed procedural 3D material', { material3d: e.target.value as typeof selectedLayer.material3d })}>
                           {material3dPresetSchema.options.map((preset) => <option key={preset} value={preset}>{preset.replace(/([A-Z])/g, ' $1').replace(/^./, (v) => v.toUpperCase())}</option>)}
                         </select>
+                      </div>
+                      <div
+                        data-testid="pbr-physical-panel"
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '7px',
+                          padding: '9px',
+                          background: 'var(--m2m-bg-inset)',
+                          borderRadius: 'var(--m2m-radius-sm)',
+                          border: '1px solid var(--m2m-border-subtle)',
+                          maxWidth: '100%',
+                        }}
+                      >
+                        <span className="m2m-label">PBR · MESHPHYSICALMATERIAL</span>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '7px' }}>
+                          {([
+                            { key: 'anisotropy', label: 'Anisotropy', min: 0, max: 1, step: 0.05 },
+                            { key: 'ior', label: 'IOR', min: 1, max: 2.5, step: 0.01 },
+                            { key: 'thickness', label: 'Thickness', min: 0, max: 5, step: 0.1 },
+                            { key: 'dispersion', label: 'Dispersion', min: 0, max: 1, step: 0.05 },
+                          ] as const).map((row) => (
+                            <div key={row.key}>
+                              <label className="m2m-label">
+                                {row.label} · {Number(selectedLayer.pbr?.[row.key] ?? 0).toFixed(2)}
+                              </label>
+                              <input
+                                aria-label={`PBR ${row.label}`}
+                                type="range"
+                                min={row.min}
+                                max={row.max}
+                                step={row.step}
+                                value={selectedLayer.pbr?.[row.key] ?? row.min}
+                                onChange={(e) => updateSelectedLayer(`Changed PBR ${row.label}`, { pbr: { ...(selectedLayer.pbr ?? {}), [row.key]: Number(e.target.value) } })}
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                          ))}
+                          <div>
+                            <label className="m2m-label">Attenuation color</label>
+                            <input
+                              aria-label="PBR attenuation color"
+                              type="color"
+                              value={selectedLayer.pbr?.attenuationColor ?? DEFAULT_ATTENUATION_COLOR}
+                              onChange={(e) => updateSelectedLayer('Changed PBR attenuation color', { pbr: { ...(selectedLayer.pbr ?? {}), attenuationColor: e.target.value } })}
+                              style={{ width: '100%', height: 24, border: 'none', borderRadius: 4, cursor: 'pointer' }}
+                            />
+                          </div>
+                        </div>
+                        <span className="m2m-label">SURFACE PATTERN (machined presets)</span>
+                        <select
+                          className="m2m-select"
+                          aria-label="Surface pattern kind"
+                          value={selectedLayer.surfaceMap?.proceduralPattern?.kind ?? ''}
+                          onChange={(e) => {
+                            const kind = e.target.value;
+                            const current = selectedLayer.surfaceMap;
+                            const pattern = current?.proceduralPattern;
+                            updateSelectedLayer(kind ? 'Changed surface pattern' : 'Cleared surface pattern', {
+                              surfaceMap: {
+                                ...(current ?? { resolution: 512 as const, bumpScale: 0.04 }),
+                                ...(kind
+                                  ? {
+                                      proceduralPattern: {
+                                        kind: kind as (typeof SURFACE_PATTERN_KINDS)[number],
+                                        primaryColor: pattern?.primaryColor ?? DEFAULT_PATTERN_PRIMARY_COLOR,
+                                        secondaryColor: pattern?.secondaryColor ?? DEFAULT_PATTERN_SECONDARY_COLOR,
+                                        scale: pattern?.scale ?? 6,
+                                        seed: pattern?.seed ?? 1,
+                                        lineWidth: pattern?.lineWidth ?? 2.5,
+                                      },
+                                    }
+                                  : { proceduralPattern: undefined }),
+                              },
+                            });
+                          }}
+                        >
+                          <option value="">None (flat)</option>
+                          {SURFACE_PATTERN_KINDS.map((pattern) => (
+                            <option key={pattern} value={pattern}>
+                              {pattern}
+                            </option>
+                          ))}
+                        </select>
+                        {selectedLayer.surfaceMap?.proceduralPattern && (
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 70px 70px', gap: '7px', alignItems: 'end' }}>
+                            <div>
+                              <label className="m2m-label">Pattern primary</label>
+                              <input
+                                aria-label="Pattern primary color"
+                                type="color"
+                                value={selectedLayer.surfaceMap.proceduralPattern.primaryColor}
+                                onChange={(e) =>
+                                  updateSelectedLayer('Changed pattern primary color', {
+                                    surfaceMap: { ...selectedLayer.surfaceMap!, proceduralPattern: { ...selectedLayer.surfaceMap!.proceduralPattern!, primaryColor: e.target.value } },
+                                  })
+                                }
+                                style={{ width: '100%', height: 24, border: 'none', borderRadius: 4, cursor: 'pointer' }}
+                              />
+                            </div>
+                            <div>
+                              <label className="m2m-label">Pattern secondary</label>
+                              <input
+                                aria-label="Pattern secondary color"
+                                type="color"
+                                value={selectedLayer.surfaceMap.proceduralPattern.secondaryColor}
+                                onChange={(e) =>
+                                  updateSelectedLayer('Changed pattern secondary color', {
+                                    surfaceMap: { ...selectedLayer.surfaceMap!, proceduralPattern: { ...selectedLayer.surfaceMap!.proceduralPattern!, secondaryColor: e.target.value } },
+                                  })
+                                }
+                                style={{ width: '100%', height: 24, border: 'none', borderRadius: 4, cursor: 'pointer' }}
+                              />
+                            </div>
+                            <div>
+                              <label className="m2m-label">Scale</label>
+                              <input
+                                aria-label="Pattern scale"
+                                type="number"
+                                min={1}
+                                max={32}
+                                step={1}
+                                value={selectedLayer.surfaceMap.proceduralPattern.scale}
+                                onChange={(e) => {
+                                  const scale = Number(e.target.value);
+                                  if (!Number.isFinite(scale)) return;
+                                  updateSelectedLayer('Changed pattern scale', {
+                                    surfaceMap: { ...selectedLayer.surfaceMap!, proceduralPattern: { ...selectedLayer.surfaceMap!.proceduralPattern!, scale: Math.min(32, Math.max(1, Math.round(scale))) } },
+                                  });
+                                }}
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                            <div>
+                              <label className="m2m-label">Seed</label>
+                              <input
+                                aria-label="Pattern seed"
+                                type="number"
+                                min={0}
+                                max={9999}
+                                step={1}
+                                value={selectedLayer.surfaceMap.proceduralPattern.seed}
+                                onChange={(e) => {
+                                  const seed = Number(e.target.value);
+                                  if (!Number.isFinite(seed)) return;
+                                  updateSelectedLayer('Changed pattern seed', {
+                                    surfaceMap: { ...selectedLayer.surfaceMap!, proceduralPattern: { ...selectedLayer.surfaceMap!.proceduralPattern!, seed: Math.min(9999, Math.max(0, Math.round(seed))) } },
+                                  });
+                                }}
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
                       {selectedLayer.assembly3d === 'Primitive3D' && <>
                         <div>

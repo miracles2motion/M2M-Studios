@@ -328,6 +328,10 @@ export const primitive3dIconSlugSchema = z.enum([
 export const DEFAULT_PRIMITIVE_3D_COLOR = '#6C4CF1';
 export const DEFAULT_VOXEL_PARTICLE_PALETTE = ['#84CC16', '#8B5CF6'] as const;
 export const DEFAULT_FACE_DECAL_COLOR = '#FFFFFF';
+/** Macro 3D Phase 3 (v0.13.7): UI defaults for PBR attenuation + machined surface patterns. */
+export const DEFAULT_ATTENUATION_COLOR = '#FFFFFF';
+export const DEFAULT_PATTERN_PRIMARY_COLOR = '#8A93A5';
+export const DEFAULT_PATTERN_SECONDARY_COLOR = '#4B5261';
 export const DEFAULT_FACE_DECAL_BACKGROUND_COLOR = '#241C3D';
 const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex color.');
 

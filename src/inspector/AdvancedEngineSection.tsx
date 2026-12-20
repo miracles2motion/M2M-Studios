@@ -1,12 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
   beatNodeSchema,
+  cameraStopListIssue,
+  envPresetSchema,
   motionDocSchema,
   stageLayerSchema,
   type BeatNode,
+  type CameraStop,
+  type CameraTargetRef,
   type MotionDoc,
   type StageLayer,
 } from '../types/motionDoc';
+import { readGlbMetadata } from '../ai/glbMetadata';
 
 /**
  * v0.12.12 Part 3 (Tier 1 + Tier 2) — Advanced Engine accordions.
@@ -61,7 +66,7 @@ export const ADVANCED_FIELDS: Record<'look' | 'camera' | 'props', AdvancedFieldS
     { scope: 'doc', path: ['dimensionProfile'], label: 'Dimension profile', type: 'select', options: ['2d', '2d+3d', '3d'] },
     { scope: 'doc', path: ['background', 'family'], label: 'Background family', type: 'select', options: ['solid', 'grid', 'materialStock', 'shader', 'threeWorld', 'morphIllustration', 'photo'] },
     { scope: 'doc', path: ['background', 'floorMode'], label: 'Floor mode', type: 'select', options: ['auto', 'none', 'shadowCatcher', 'reflectiveStudio'] },
-    { scope: 'doc', path: ['background', 'envPreset'], label: 'Environment preset', type: 'select', options: ['studioSoftbox', 'highContrastChrome', 'warmEditorial', 'darkNeon'] },
+    { scope: 'doc', path: ['background', 'envPreset'], label: 'Environment preset', type: 'select', options: [...envPresetSchema.options] },
     { scope: 'doc', path: ['background', 'lightingRig'], label: 'Lighting rig', type: 'select', options: ['softboxCyclorama', 'macroKeyLight', 'neonEdge', 'flatCatalog'] },
     { scope: 'doc', path: ['background', 'postFx', 'ssao'], label: 'Post FX · SSAO', type: 'number', min: 0, max: 1, step: 0.05 },
     { scope: 'doc', path: ['background', 'postFx', 'bloom'], label: 'Post FX · Bloom', type: 'number', min: 0, max: 1, step: 0.05 },
@@ -79,6 +84,9 @@ export const ADVANCED_FIELDS: Record<'look' | 'camera' | 'props', AdvancedFieldS
     { scope: 'beat', path: ['camera', 'pitchX'], label: 'Pitch X (deg)', type: 'number', min: -45, max: 45, step: 0.5 },
     { scope: 'beat', path: ['camera', 'yawY'], label: 'Yaw Y (deg)', type: 'number', min: -60, max: 60, step: 0.5 },
     { scope: 'beat', path: ['camera', 'rollZ'], label: 'Roll Z (deg)', type: 'number', min: -30, max: 30, step: 0.5 },
+    { scope: 'beat', path: ['camera', 'nearPlane'], label: 'Near clip (macro shots auto-tighten)', type: 'number', min: 0.002, max: 1, step: 0.002 },
+    { scope: 'beat', path: ['camera', 'farPlane'], label: 'Far clip (5..500)', type: 'number', min: 5, max: 500, step: 5 },
+    { scope: 'beat', path: ['camera', 'spaceLayerId'], label: 'Path / space layer', type: 'select', options: ['__pick_layer__'], showIf: (b) => (b.camera as { cameraSpace?: string } | undefined)?.cameraSpace === 'localToLayer' },
     { scope: 'beat', path: ['camera', 'cursorFollowZoom', 'enabled'], label: 'Cursor-follow zoom', type: 'checkbox' },
     { scope: 'beat', path: ['camera', 'cursorFollowZoom', 'amount'], label: 'Cursor zoom amount', type: 'number', min: 0, max: 0.6, step: 0.01, showIf: (b) => Boolean((b.camera as { cursorFollowZoom?: { enabled?: boolean } } | undefined)?.cursorFollowZoom?.enabled) },
     { scope: 'beat', path: ['backgroundOverride', 'enabled'], label: 'Beat background override', type: 'checkbox' },
@@ -298,7 +306,7 @@ export const CameraPathEditor: React.FC<{
             rotY
             <input type="number" min={-24} max={24} step={0.5} value={stop.rotYDeg} onChange={(e) => update(index, { rotYDeg: Number(e.target.value) })} style={{ width: '64px', marginLeft: '4px' }} />
           </label>
-          <select className="m2m-select" value={stop.easing} onChange={(e) => update(index, { easing: e.target.value })} style={{ maxWidth: '150px' }}>
+          <select className="m2m-select" value={stop.easing} onChange={(e) => update(index, { easing: e.target.value as CameraStop['easing'] })} style={{ maxWidth: '150px' }}>
             {EASING_OPTIONS.map((option) => (
               <option key={option} value={option}>
                 {option}
@@ -439,6 +447,379 @@ export const RawJsonInspector: React.FC<{
 };
 
 /* ------------------------------------------------------------------ */
+/* Macro camera (v0.13.7): camera space, live targets, spline stops    */
+/* ------------------------------------------------------------------ */
+
+const clampNum = (value: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, value));
+
+/** Parsed GLB node-name cache keyed by data URL (avoids re-parsing on re-render). */
+const glbNodeCache = new Map<string, string[]>();
+const glbNodesFor = (layer: StageLayer): string[] => {
+  const url = layer.glbDataUrl;
+  if (!url) return [];
+  const hit = glbNodeCache.get(url);
+  if (hit) return hit;
+  const names = readGlbMetadata(url)?.nodeNames ?? [];
+  if (glbNodeCache.size > 40) glbNodeCache.clear();
+  glbNodeCache.set(url, names);
+  return names;
+};
+
+/** Default macro spline stop — proposal camera pose [0, 1.5, 6] look [0, 1, 0]. */
+export const defaultSplineStop = (atPct: number): CameraStop => ({
+  atPct,
+  position: { x: 0, y: 1.5, z: 6 },
+  lookAt: { x: 0, y: 1, z: 0 },
+  focalLengthMm: 50,
+  easing: 'easeInOut',
+});
+
+const STOP_EASING_OPTIONS = EASING_OPTIONS.filter((option) => option !== 'auto');
+
+const SplineStopsEditor: React.FC<{
+  stops: CameraStop[] | undefined;
+  onChange: (stops: CameraStop[] | undefined) => void;
+}> = ({ stops, onChange }) => {
+  const list = stops ?? [];
+  const commit = (next: CameraStop[]): void => {
+    if (cameraStopListIssue(next)) return; // never hand mutateDoc an invalid ordering
+    onChange(next);
+  };
+  const update = (index: number, patch: Partial<CameraStop>): void => {
+    commit(list.map((stop, i) => (i === index ? { ...stop, ...patch } : stop)));
+  };
+  const setVec = (index: number, key: 'position' | 'lookAt', axis: 'x' | 'y' | 'z', raw: string): void => {
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    const base = list[index][key] ?? { x: 0, y: 1, z: 0 };
+    update(index, { [key]: { ...base, [axis]: clampNum(value, -12, 12) } } as Partial<CameraStop>);
+  };
+  const setAtPct = (index: number, raw: string): void => {
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    const lo = index > 0 ? list[index - 1].atPct + 0.01 : 0;
+    const hi = index < list.length - 1 ? list[index + 1].atPct - 0.01 : 1;
+    if (hi < lo) return;
+    update(index, { atPct: clampNum(Math.round(value * 100) / 100, lo, hi) });
+  };
+  const move = (index: number, dir: -1 | 1): void => {
+    const target = index + dir;
+    if (target < 0 || target >= list.length) return;
+    const next = [...list];
+    const swap = next[index];
+    next[index] = next[target];
+    next[target] = swap;
+    commit(next);
+  };
+  const num = (value: number | undefined, fallback: string | number = ''): string | number => (value === undefined ? fallback : value);
+  const setNum = (index: number, key: 'focalLengthMm' | 'rollDeg' | 'aperture' | 'dof' | 'focusDistance', raw: string, lo: number, hi: number): void => {
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    update(index, { [key]: clampNum(value, lo, hi) } as Partial<CameraStop>);
+  };
+  return (
+    <div className="m2m-adv-macro-stops" style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxWidth: '100%' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+        <span className="m2m-label" style={{ marginBottom: 0 }}>
+          MACRO SPLINE STOPS ({list.length}/16)
+        </span>
+        <span style={{ display: 'flex', gap: '4px' }}>
+          <button
+            type="button"
+            className="m2m-btn m2m-btn-ghost"
+            disabled={list.length >= 16 || (list.length > 0 && list[list.length - 1].atPct >= 0.99)}
+            onClick={() => {
+              const atPct = list.length === 0 ? 0 : Math.min(1, Math.round((list[list.length - 1].atPct + 0.15) * 100) / 100);
+              onChange([...list, defaultSplineStop(atPct)]);
+            }}
+          >
+            + Stop
+          </button>
+          <button type="button" className="m2m-btn m2m-btn-ghost" disabled={list.length === 0} onClick={() => onChange(undefined)}>
+            Clear
+          </button>
+        </span>
+      </div>
+      {list.map((stop, index) => (
+        <div
+          key={`${index}-${stop.atPct}`}
+          className="m2m-adv-stop"
+          style={{ display: 'flex', flexDirection: 'column', gap: '5px', border: '1px dashed var(--m2m-border-subtle)', borderRadius: '6px', padding: '6px', maxWidth: '100%' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <span className="m2m-mono" style={{ fontSize: '10px', minWidth: '44px' }}>
+              #{index + 1}
+            </span>
+            <label style={{ fontSize: '10px' }}>
+              at
+              <input type="number" min={0} max={1} step={0.01} value={stop.atPct} onChange={(e) => setAtPct(index, e.target.value)} style={{ width: '64px', marginLeft: '4px' }} />
+            </label>
+            <button type="button" className="m2m-btn m2m-btn-ghost" disabled={index === 0} onClick={() => move(index, -1)} title="Move stop earlier">
+              ↑
+            </button>
+            <button type="button" className="m2m-btn m2m-btn-ghost" disabled={index === list.length - 1} onClick={() => move(index, 1)} title="Move stop later">
+              ↓
+            </button>
+            <button
+              type="button"
+              className="m2m-btn m2m-btn-ghost"
+              disabled={list.length <= 2}
+              onClick={() => commit(list.filter((_, i) => i !== index))}
+              title="Remove stop (minimum 2)"
+            >
+              ×
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+            {(['x', 'y', 'z'] as const).map((axis) => (
+              <label key={`pos-${axis}`} style={{ fontSize: '10px' }}>
+                pos {axis}
+                <input type="number" min={-12} max={12} step={0.1} value={stop.position[axis]} onChange={(e) => setVec(index, 'position', axis, e.target.value)} style={{ width: '64px', marginLeft: '4px' }} />
+              </label>
+            ))}
+            {(['x', 'y', 'z'] as const).map((axis) => (
+              <label key={`look-${axis}`} style={{ fontSize: '10px' }}>
+                look {axis}
+                <input type="number" min={-12} max={12} step={0.1} value={stop.lookAt?.[axis] ?? ''} placeholder="—" onChange={(e) => setVec(index, 'lookAt', axis, e.target.value)} style={{ width: '64px', marginLeft: '4px' }} />
+              </label>
+            ))}
+            {stop.lookAt && (
+              <button type="button" className="m2m-btn m2m-btn-ghost" onClick={() => update(index, { lookAt: undefined })} title="Clear look-at (aims at focus target or scene center)">
+                clear look
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <label style={{ fontSize: '10px' }}>
+              lens mm
+              <input type="number" min={16} max={200} step={1} value={num(stop.focalLengthMm, 50)} onChange={(e) => setNum(index, 'focalLengthMm', e.target.value, 16, 200)} style={{ width: '64px', marginLeft: '4px' }} />
+            </label>
+            <label style={{ fontSize: '10px' }}>
+              roll°
+              <input type="number" min={-45} max={45} step={1} value={num(stop.rollDeg, 0)} onChange={(e) => setNum(index, 'rollDeg', e.target.value, -45, 45)} style={{ width: '64px', marginLeft: '4px' }} />
+            </label>
+            <label style={{ fontSize: '10px' }}>
+              aperture
+              <input type="number" min={1.2} max={16} step={0.1} value={num(stop.aperture, 2.8)} onChange={(e) => setNum(index, 'aperture', e.target.value, 1.2, 16)} style={{ width: '64px', marginLeft: '4px' }} />
+            </label>
+            <label style={{ fontSize: '10px' }}>
+              dof
+              <input type="number" min={0} max={1} step={0.05} value={num(stop.dof, 0)} onChange={(e) => setNum(index, 'dof', e.target.value, 0, 1)} style={{ width: '64px', marginLeft: '4px' }} />
+            </label>
+            <label style={{ fontSize: '10px' }}>
+              focus
+              <input type="number" min={0} max={1} step={0.05} value={num(stop.focusDistance, 0.5)} onChange={(e) => setNum(index, 'focusDistance', e.target.value, 0, 1)} style={{ width: '64px', marginLeft: '4px' }} />
+            </label>
+            <label style={{ fontSize: '10px' }}>
+              easing
+              <select className="m2m-select" value={stop.easing ?? 'easeInOut'} onChange={(e) => update(index, { easing: e.target.value as CameraStop['easing'] })} style={{ width: '110px', marginLeft: '4px' }}>
+                {STOP_EASING_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      ))}
+      {list.length > 0 && cameraStopListIssue(list) && (
+        <span style={{ fontSize: '10px', color: 'var(--m2m-danger-text)' }}>{cameraStopListIssue(list)}</span>
+      )}
+    </div>
+  );
+};
+
+const CameraTargetPicker: React.FC<{
+  label: string;
+  value: (CameraTargetRef & { lagSec?: number }) | undefined;
+  onChange: (next: (CameraTargetRef & { lagSec?: number }) | undefined) => void;
+  model3dLayers: { id: string; label: string; layer: StageLayer }[];
+}> = ({ label, value, onChange, model3dLayers }) => {
+  const mode = !value ? 'none' : value.partId ? 'part' : 'layer';
+  const selected = model3dLayers.find((entry) => entry.id === value?.layerId);
+  let partOptions: string[] = [];
+  if (selected) {
+    if (selected.layer.assembly3d === 'Group3D') partOptions = (selected.layer.parts3d ?? []).map((part) => part.id);
+    else if (selected.layer.assembly3d === 'CustomGlb') partOptions = glbNodesFor(selected.layer);
+  }
+  const disabled = model3dLayers.length === 0;
+  return (
+    <div className="m2m-adv-target" style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxWidth: '100%' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+        <span className="m2m-label" style={{ marginBottom: 0, minWidth: '150px' }}>
+          {label}
+        </span>
+        <select
+          className="m2m-select"
+          value={mode}
+          disabled={disabled}
+          onChange={(e) => {
+            const nextMode = e.target.value;
+            if (nextMode === 'none') onChange(undefined);
+            else if (nextMode === 'layer') onChange({ layerId: value?.layerId ?? model3dLayers[0]?.id ?? '', lagSec: value?.lagSec });
+            else if (partOptions.length > 0) onChange({ layerId: value?.layerId ?? model3dLayers[0]?.id ?? '', partId: partOptions[0], lagSec: value?.lagSec });
+          }}
+          style={{ width: '120px' }}
+        >
+          <option value="none">None (scene)</option>
+          <option value="layer" disabled={disabled}>
+            Layer frame
+          </option>
+          <option value="part" disabled={disabled || partOptions.length === 0}>
+            Part / node
+          </option>
+        </select>
+        {value && (
+          <>
+            <select
+              className="m2m-select"
+              value={value.layerId}
+              onChange={(e) => onChange({ layerId: e.target.value, partId: undefined, lagSec: value.lagSec })}
+              style={{ minWidth: '140px', maxWidth: '220px' }}
+            >
+              {model3dLayers.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+            {mode === 'part' && (
+              <select className="m2m-select" value={value.partId ?? ''} onChange={(e) => onChange({ ...value, partId: e.target.value || undefined })} style={{ minWidth: '140px', maxWidth: '220px' }}>
+                {partOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+                {value.partId && !partOptions.includes(value.partId) && <option value={value.partId}>{value.partId}</option>}
+              </select>
+            )}
+            <label style={{ fontSize: '10px' }}>
+              lag s
+              <input
+                type="number"
+                min={0}
+                max={0.5}
+                step={0.05}
+                value={value.lagSec ?? 0}
+                onChange={(e) => {
+                  const lag = Number(e.target.value);
+                  if (!Number.isFinite(lag)) return;
+                  onChange({ ...value, lagSec: clampNum(lag, 0, 0.5) });
+                }}
+                style={{ width: '60px', marginLeft: '4px' }}
+              />
+            </label>
+            <button type="button" className="m2m-btn m2m-btn-ghost" onClick={() => onChange(undefined)}>
+              Clear
+            </button>
+          </>
+        )}
+      </div>
+      <span style={{ fontSize: '10px', opacity: 0.72 }}>
+        {value
+          ? mode === 'part'
+            ? `Tracking ${value.partId} on ${value.layerId}`
+            : `Tracking frame of ${value.layerId}`
+          : 'Scene-space aim (no tracked object)'}
+      </span>
+    </div>
+  );
+};
+
+export const MacroCameraSection: React.FC<{
+  doc: MotionDoc;
+  beat: BeatNode | null;
+  mutateDoc: (actionName: string, summary: string, updater: (draft: MotionDoc) => MotionDoc, source?: 'user' | 'agent' | 'system') => void;
+}> = ({ doc, beat, mutateDoc }) => {
+  if (!beat) return null;
+  const camera = beat.camera;
+  const allLayers = [...doc.beats.flatMap((item) => item.layers), ...(doc.globalLayers ?? [])];
+  const model3dLayers = allLayers
+    .filter((layer) => layer.kind === 'model3d')
+    .map((layer) => ({ id: layer.id, label: `${layer.id} · ${layer.assembly3d ?? 'model3d'}`, layer }));
+  const setCamera = (summary: string, patch: Partial<BeatNode['camera']>): void => {
+    mutateDoc('advanced_engine', summary, (draft) => ({
+      ...draft,
+      beats: draft.beats.map((item) => (item.id === beat.id ? { ...item, camera: { ...item.camera, ...patch } } : item)),
+    }));
+  };
+  const space = camera.cameraSpace ?? 'world';
+  return (
+    <div className="m2m-adv-macro" style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxWidth: '100%', marginTop: '4px' }}>
+      <span className="m2m-label" style={{ marginBottom: 0 }}>
+        MACRO LENS — CAMERA SPACE
+      </span>
+      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+        {(['world', 'localToLayer'] as const).map((spaceOption) => (
+          <button
+            key={spaceOption}
+            type="button"
+            className={`m2m-btn ${space === spaceOption ? '' : 'm2m-btn-ghost'}`}
+            disabled={spaceOption === 'localToLayer' && model3dLayers.length === 0}
+            title={spaceOption === 'localToLayer' && model3dLayers.length === 0 ? 'Add a model3d layer first' : undefined}
+            onClick={() => {
+              if (spaceOption === 'localToLayer') {
+                const spaceLayerId = camera.spaceLayerId && allLayers.some((layer) => layer.id === camera.spaceLayerId)
+                  ? camera.spaceLayerId
+                  : model3dLayers[0]?.id;
+                if (!spaceLayerId) return;
+                setCamera('Camera space set to local layer', { cameraSpace: 'localToLayer', spaceLayerId, spaceInheritRotation: camera.spaceInheritRotation ?? true });
+              } else {
+                setCamera('Camera space set to world', { cameraSpace: 'world' });
+              }
+            }}
+          >
+            {spaceOption === 'world' ? 'World' : 'Local to layer'}
+          </button>
+        ))}
+        <label style={{ fontSize: '10px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <input
+            type="checkbox"
+            checked={space === 'localToLayer' && camera.spaceInheritRotation !== false}
+            disabled={space !== 'localToLayer'}
+            onChange={(e) => setCamera('Space layer rotation inherit toggled', { spaceInheritRotation: e.target.checked })}
+          />
+          inherit layer rotation
+        </label>
+      </div>
+      {space === 'localToLayer' && (
+        <select
+          className="m2m-select"
+          value={camera.spaceLayerId ?? ''}
+          onChange={(e) => {
+            if (!e.target.value) return;
+            setCamera('Space layer changed', { spaceLayerId: e.target.value });
+          }}
+        >
+          {model3dLayers.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {entry.label}
+            </option>
+          ))}
+        </select>
+      )}
+      <CameraTargetPicker
+        label="LOOK AT TARGET"
+        value={camera.lookAtTarget}
+        model3dLayers={model3dLayers}
+        onChange={(next) => setCamera(next ? 'Look-at target updated' : 'Look-at target cleared', { lookAtTarget: next })}
+      />
+      <CameraTargetPicker
+        label="FOCUS TARGET (world → DOF)"
+        value={camera.focusTarget}
+        model3dLayers={model3dLayers}
+        onChange={(next) => setCamera(next ? 'Focus target updated' : 'Focus target cleared', { focusTarget: next })}
+      />
+      <SplineStopsEditor
+        stops={camera.splineStops}
+        onChange={(stops) => setCamera(stops ? `Macro spline stops (${stops.length})` : 'Macro spline stops cleared', { splineStops: stops && stops.length >= 2 ? stops : undefined })}
+      />
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------------ */
 /* Section                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -512,6 +893,7 @@ export const AdvancedEngineSection: React.FC<{
             }}
           />
         )}
+        {tab === 'camera' && <MacroCameraSection doc={doc} beat={beat} mutateDoc={mutateDoc} />}
         {(tab === 'properties' || tab === 'camera' || tab === 'look') && (
           <div className="m2m-adv-rawjson-block" style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
             <RawJsonInspector scope="document" scopedValue={doc} onApply={(value) => applyRaw('document', value)} />

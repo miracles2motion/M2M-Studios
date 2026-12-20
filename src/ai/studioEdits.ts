@@ -13,6 +13,7 @@ import { validateNewAuthoring } from '../ops/creationPolicy';
 import { studioCommandRegistry } from '../ops/studioCommandRegistry';
 import { applyLayoutBentoGrid, applyLayoutFan, applyLayoutRing, measureBeatTelemetry } from './layoutMacros';
 import { getShotRecipe, SHOT_GROUP_ID } from './shotRecipes';
+import { readGlbMetadata } from './glbMetadata';
 import { healLayout, healMusicBed, layoutNote, musicBedNote } from './valueAliases';
 import { layerAuthoringBounds, motionChannelValueIssue } from '../types/layerBounds';
 import { applySkillBeatDefaults, getSkillById } from '../marketplace/tasteSkillsRegistry';
@@ -23,6 +24,51 @@ import { compileNativeSvgLayer, staleSvgContourIds } from '../vector/nativeSvgCo
 import { traceRasterToVectors, applyTraceRemaps } from '../vector/traceV2/engine';
 import type { TraceImageToVectorsOptions, TraceLayerPayload, VectorTraceResult } from '../vector/traceV2/types';
 import { effectiveDimensionProfile, inheritSkill3dDna, recipeUses3d, threeDForbidden } from './subject3d';
+
+/**
+ * Read-only layer summary for the in-app agent (`inspectLayer`, Macro 3D
+ * Phase 3): kind/assembly, part ids, keyframe channels, explode state and —
+ * for CustomGlb — the REAL node + clip names parsed from the uploaded model
+ * so the agent never guesses node names (proposal Phase 3.3).
+ */
+export function inspectLayerSummary(layer: StageLayer, beatId?: string): Record<string, unknown> {
+  const summary: Record<string, unknown> = {
+    id: layer.id,
+    beatId,
+    kind: layer.kind,
+    assembly3d: layer.assembly3d,
+    name: layer.name,
+    thingInstance: layer.thingInstance ?? undefined,
+    partIds: layer.parts3d?.map((part) => part.id),
+    motionKeyframeChannels: [...new Set((layer.motionKeyframes ?? []).map((key) => key.channel))],
+    explodeProgress: layer.explodeProgress,
+  };
+  if (layer.glbDataUrl) {
+    const meta = readGlbMetadata(layer.glbDataUrl);
+    summary.glb = {
+      metadataReadable: meta !== null,
+      nodeNames: meta?.nodeNames ?? [],
+      clipNames: meta?.clipNames ?? [],
+      clipName: layer.glbClipName,
+      clipIndex: layer.glbClipIndex,
+      clipMode: layer.glbClipMode,
+      clipSpeed: layer.glbClipSpeed,
+      clipProgress: layer.glbClipProgress,
+      nodeOverrides: (layer.glbNodeOverrides ?? []).map((override) => ({
+        nodeName: override.nodeName,
+        explode: override.explode !== undefined,
+        keyframes: override.motionKeyframes?.length ?? 0,
+        coupledToPartId: override.coupledToPartId,
+        gearRatio: override.gearRatio,
+        spinSpeed: override.spinSpeed,
+        opacity: override.opacity,
+        visible: override.visible,
+        pbr: override.pbr !== undefined,
+      })),
+    };
+  }
+  return summary;
+}
 
 export function mergeProperties<T>(base: T, patch: unknown): T {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch as T;
@@ -1123,6 +1169,12 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
         doc = res.doc;
         notes?.push(`layoutBentoGrid placed ${res.placedCount} layer(s) on ${beatId} in ${res.columns}x${res.rows} grid (cell ${res.cellWidthPct}%x${res.cellHeightPct}%).`);
       }
+    } else if (operation === 'inspectLayer') {
+      const layerId = (typeof options.layerId === 'string' && options.layerId.trim()) || targetIds[0];
+      if (!layerId) throw new Error('Supply a layerId to inspectLayer.');
+      const { beat, layer } = findLayer(layerId);
+      const summary = inspectLayerSummary(layer, beat?.id);
+      notes?.push(`inspectLayer(${layerId}): ${JSON.stringify(summary)}`);
     } else if (operation === 'measureBeatTelemetry') {
       const beatId =
         (typeof options.beatId === 'string' && options.beatId.trim()) ||
@@ -1368,7 +1420,7 @@ export interface BeatScopeFilterResult {
 }
 
 const BEAT_TARGET_OPS = new Set(['patchBeat', 'createLayer', 'useUploadedModel', 'setRig', 'setMascot', 'setDeviceScene', 'stampComponent', 'defineComponent', 'replaceComponent', 'measureBeatTelemetry', 'stampShotRecipe']);
-const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'duplicateLayer', 'arrangeCircular', 'groupLayers', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose', 'liftVectorsToSheet3d', 'traceImageToVectors']);
+const LAYER_TARGET_OPS = new Set(['patchLayer', 'replaceLayer', 'deleteLayer', 'duplicateLayer', 'arrangeCircular', 'groupLayers', 'setMotionKeyframes', 'setMotionParent', 'setPathMotion', 'setMotionModifiers', 'setPathMorph', 'setRigPose', 'liftVectorsToSheet3d', 'traceImageToVectors', 'inspectLayer']);
 const HYBRID_LAYOUT_OPS = new Set(['layoutRing', 'layoutFan', 'layoutBentoGrid']);
 const PROJECT_OPS = new Set(['patchProject', 'rejectCurrentAudio', 'defineRig', 'setBrief', 'deleteAsset']);
 
@@ -1754,6 +1806,26 @@ function registerCoreStudioCommands(): void {
       const targetIds = args.targetIds ?? [];
       const next = applyStudioEdit(doc, { operation: 'liftVectorsToSheet3d', targetIds, options: args.options ?? {} }, notes);
       return { doc: next, summary: notes[0] ?? 'Lifted vectors to Sheet3D relief.', notes };
+    },
+  });
+
+  studioCommandRegistry.register({
+    id: 'inspectLayer',
+    title: 'Inspect Layer',
+    description: 'Read-only layer summary: kind/assembly, part ids, keyframe channels, and real CustomGlb node + clip names from the uploaded model.',
+    category: 'qa',
+    keywords: ['inspect', 'layer', 'glb', 'nodes', 'clips'],
+    aiCallable: true,
+    execute: (doc, args) => {
+      const layerId = (typeof args.options?.layerId === 'string' && args.options.layerId.trim()) || args.targetIds?.[0];
+      if (!layerId) throw new Error('Supply a layerId to inspectLayer.');
+      const beat = doc.beats.find((item) => item.layers.some((layer) => layer.id === layerId));
+      const layer = beat?.layers.find((item) => item.id === layerId)
+        ?? (doc.globalLayers ?? []).find((item) => item.id === layerId);
+      if (!layer) throw new Error(`Layer ${layerId} does not exist.`);
+      const summary = inspectLayerSummary(layer, beat?.id);
+      const summaryText = `inspectLayer(${layerId}): ${JSON.stringify(summary)}`;
+      return { doc, summary: summaryText, telemetry: summary, notes: [summaryText] };
     },
   });
 

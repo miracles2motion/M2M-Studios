@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.13.06 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.13.07 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.13.06** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -135,7 +135,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.13.06** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -295,12 +295,14 @@ Studio's Plan / Agreements labels are assigned from beat order, starting at 1 (m
 - `preset`: `frontClean` `gentleDrift` `isometricLeft` `isometricRight` `heroTiltReveal` `dutchEditorial` `macroCursorZoom` `topDownTabletop` `orbitSweep`
 - **`move` (one per beat)**: `static` `pushIn` `pullOut` `panLeft` `panRight` `tiltUp` `tiltDown` `orbitLeft` `orbitRight` `handheld` `dollyZoom`
 - `moveAmount` 0–1 (0.35–0.6 reads well).
-- Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target. Macro fields (v0.13.5): `nearPlane` 0.002–1 and `farPlane` 5–500 (omitted → legacy 0.1/60; macro shots with `focusTarget` or a stop list auto-tighten to `0.005` and `near × 8000`), `splineStops` (2–16 per-beat macro stops), `focusTarget`/`lookAtTarget` as `{ "layerId": …, "partId"? }` or `{ "world": [x, y, z] }` (live-tracked object frames; `lagSec` 0–2 smooths the focus rack from the beat start), and `cameraSpace`/`spaceLayerId`/`spaceInheritRotation` as on `camera3dPath`.
+- Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target. Macro fields (v0.13.5): `nearPlane` 0.002–1 and `farPlane` 5–500 (omitted → legacy 0.1/60; macro shots with `focusTarget` or a stop list auto-tighten to `0.005` and `near × 8000`), `splineStops` (2–16 per-beat macro stops), `focusTarget`/`lookAtTarget` as `{ "layerId": …, "partId"?, "lagSec"? }` (live-tracked layer/part frames — `partId` is a Group3D part id or a CustomGlb node name; `lagSec` 0–0.5 smooths the rack; for a static world aim use stop-level `lookAt: [x, y, z]`), and `cameraSpace`/`spaceLayerId`/`spaceInheritRotation` as on `camera3dPath`. Studio UI + agent parity below (v0.13.7).
 - **Rack focus**: set `focusAnchorA` and `focusAnchorB` to two layer ids in the same beat plus `focusRackSec` (seconds) — focus travels from layer A's depth to layer B's across that window. Powerful on foreground/background pairs; use at most once per beat.
 - **Cursor follow-zoom**: `cursorFollowZoom: { enabled, amount 0–0.6 [0.18], focusRadiusPct 4–40 }` — off by default. When enabled, the camera eases toward each zoom-enabled cursor click and relaxes after ~0.9 s. Per-waypoint `zoom` overrides choreography `autoZoom`, which overrides this beat flag. Bounded and subtle by design; Stage and MP4 export evaluate the same frame.
 - **`camera2dPath`** (optional, 2–8 stops): `[{ atPct: 0..1, zoom: 0.6..3.2, panXPct: -60..60, panYPct: -60..60, rotYDeg: -24..24, easing }]` — choreographed pan-zoom UI moves in Stage and Export. See §10.
 - **OneTake continuous spline (C1 Catmull-Rom)**: per-beat `camera.splinePoints` (2–8 `{ x, y, z }`) rides a C1 spline across the beat; optional `camera.splineLookAt` (2–8 `{ x, y, z }`) and `camera.splineFocalMm` (2–8 numbers 16–200) ride with the same progress. A doc-level `camera3dPath` film spline overrides both. Stage preview and MP4 export sample the same spline math; without any path the frame is exactly the legacy move.
 - **Macro camera stops (v0.13.5)**: `camera.splineStops` (2–16, strictly increasing `atPct`) is a centripetal Catmull-Rom through authored `{ atPct, position, focalLengthMm?, rollDeg?, aperture?, dof?, focusDistance?, lookAtTarget?, focusTarget?, easing?, bezierControlPoints? }` stops; progress maps segment-by-segment through each destination stop's easing (default `easeInOut`) and lands exactly on every `atPct`. Per-stop `focalLengthMm` (16–200) drives the fov (`35mm` ≈ 38° vertical); per-stop `lookAtTarget`/`focusTarget` override the beat lookAt for that segment. Precedence: film `camera3dPath` > beat `splinePoints` > orbit; `splineStops` wins within its source. Stage and MP4 export sample the identical pure function.
+- **Macro lens Studio UI + agent parity (v0.13.7)**: the Camera tab's Advanced Engine gains a CAMERA SPACE row (world / local-to-layer with space-layer picker + inherit-rotation toggle — switching to local seeds `spaceLayerId` from the first `model3d` layer, honoring the superRefine that requires it), LOOK AT / FOCUS TARGET pickers (layer → Group3D `partId` or CustomGlb node name read from the uploaded bytes, plus `lagSec` 0–0.5), and a typed MACRO SPLINE STOPS editor (2–16 stops; add/reorder/remove; `atPct` clamped to stay strictly increasing on commit; position/lookAt ±12, lens 16–200, roll ±45, aperture, dof, focus, easing) beside the near/far rows. The Props tab gains a live EXPLODE PROGRESS slider with a "Keyframe 0→1" action (appends `explodeProgress` `motionKeyframes`), a PBR · MeshPhysicalMaterial panel (`anisotropy`/`ior`/`thickness`/`attenuationColor`/`dispersion`), SURFACE PATTERN machined presets (9 kinds + primary/secondary/scale/seed), and a GLB SCENE GRAPH tree listing the uploaded model's real node names + clips: `+Override` appends a `glbNodeOverrides` entry, `LookAt`/`Focus` bind the beat camera targets to that node, clip buttons toggle `glbClipName`. Every field stays editable through the Zod-validated Raw JSON inspector with Undo/Redo; the new rows wrap safely at ≤520px.
+- **Agent read op (v0.13.7)**: `inspectLayer [layerId]` (or `options.layerId`) is read-only — it returns kind/assembly, part ids, keyframe channels, explode state, node overrides and, for CustomGlb, the REAL node + clip names parsed from the data URL (`src/ai/glbMetadata.ts`, never guessed), pushed as JSON into the operation notes; `setMotionKeyframes` accepts the `explodeProgress`/`glbClipProgress` channels.
 
 ---
 
@@ -626,7 +628,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 - Connector layer: `connectorFromLayerId` and `connectorToLayerId` (same beat), `connectorPulse`, `connectorWidthPx` (1–12). It draws a straight line between the two layer centres and hides itself when an endpoint is missing.
 - Shot Recipe Presets (1-click demo choreography via the `stampShotRecipe` studio operation with `recipeId`): `hookReveal` `bentoProof` `uiZoomTour` `logoResolve` `clickthroughTour`. Each stamps a grouped (`groupId: "shot"`) frame + cursor choreography + labels sequence onto a beat (re-stamping replaces it); `uiZoomTour` also enables beat `cursorFollowZoom`, `logoResolve` adds a gentle `pushIn`.
 
-- `camera.splinePoints` (optional, per beat, 2–8 points `{ x, y, z }` each −12…12): the 3D camera follows a centripetal spline across the beat, from the first point at beat start to the last point at beat end. Without it the orbit pose (`pitchX`/`yawY`/`zoom`) applies unchanged. The camera looks at `lookAt` / `lookAtTarget` (a layer/part frame or a world point) when authored, otherwise the stage origin.
+- `camera.splinePoints` (optional, per beat, 2–8 points `{ x, y, z }` each −12…12): the 3D camera follows a centripetal spline across the beat, from the first point at beat start to the last point at beat end. Without it the orbit pose (`pitchX`/`yawY`/`zoom`) applies unchanged. The camera looks at `lookAt` (a world point) or `lookAtTarget` (a layer/part frame) when authored, otherwise the stage origin.
 
 ### 5c. Authoring notes from the v0.08.30 render post-mortem
 
