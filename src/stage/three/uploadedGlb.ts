@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { GlbNodeOverride } from '../../types/motionDoc';
+import { applyGlbNodeOverrides } from './glbNodes';
 
 interface CachedGlbEntry {
   wrapper: THREE.Group;
@@ -91,7 +93,45 @@ export function buildUploadedGlbGroup(glbDataUrl: string | undefined, castShadow
   return group;
 }
 
-export function evaluateUploadedGlbMotion(group: THREE.Group, localTimeSec: number, spinSpeed = 0): void {
+/** Phase 2 (v0.13.6) clip + node controls carried from the (evaluated) layer. */
+export interface UploadedGlbLayerControls {
+  glbClipName?: string;
+  glbClipIndex?: number;
+  glbClipProgress?: number;
+  glbClipMode?: 'keyframed' | 'playOnce' | 'loop' | 'pingPong';
+  glbClipSpeed?: number;
+  glbNodeOverrides?: readonly GlbNodeOverride[];
+  explodeProgress?: number;
+}
+
+/** Clip selection: authored name → authored index → legacy animations[0]. */
+function selectGlbClip(animations: THREE.AnimationClip[], name?: string, index?: number): THREE.AnimationClip {
+  if (name) {
+    const byName = animations.find((clip) => clip.name === name);
+    if (byName) return byName;
+  }
+  if (index !== undefined && index >= 0 && index < animations.length) return animations[index];
+  return animations[0];
+}
+
+function positiveMod(x: number, m: number): number {
+  return ((x % m) + m) % m;
+}
+
+/**
+ * Deterministic GLB evaluation (proposal 5.1 + 5.2). The mixer is seeked with
+ * ABSOLUTE time (`mixer.setTime`) — never delta-accumulated — and node
+ * overrides are recomputed from cached rest transforms, so forward scrub,
+ * reverse recoupling (progress 1 → 0), Storyboard PNG and MP4 export produce
+ * frame-exact identical poses. Legacy docs (no controls) evaluate exactly the
+ * pre-Phase-2 behavior: loop over animations[0].
+ */
+export function evaluateUploadedGlbMotion(
+  group: THREE.Group,
+  localTimeSec: number,
+  spinSpeed = 0,
+  controls?: UploadedGlbLayerControls,
+): void {
   if (group.userData.baseRotY === undefined) {
     group.userData.baseRotY = group.rotation.y;
   }
@@ -101,15 +141,36 @@ export function evaluateUploadedGlbMotion(group: THREE.Group, localTimeSec: numb
   const animations = group.userData.animations as THREE.AnimationClip[] | undefined;
   const model = (group.userData.animatedModel as THREE.Object3D | undefined) ?? group;
   if (animations && animations.length > 0) {
+    const clip = selectGlbClip(animations, controls?.glbClipName, controls?.glbClipIndex);
     let mixer = group.userData.mixer as THREE.AnimationMixer | undefined;
-    if (!mixer) {
+    if (!mixer || group.userData.mixerClip !== clip) {
       mixer = new THREE.AnimationMixer(model);
-      const clip = animations[0];
       mixer.clipAction(clip).play();
       group.userData.mixer = mixer;
+      group.userData.mixerClip = clip;
       group.userData.clipDuration = Math.max(0.01, clip.duration || 1);
     }
     const dur = (group.userData.clipDuration as number) || 1;
-    mixer.setTime(((localTimeSec % dur) + dur) % dur);
+    // Mode default: keyframed when a progress value exists (authored static or
+    // keyframed through motionKeyframes), else loop — the legacy behavior.
+    const mode = controls?.glbClipMode ?? (controls?.glbClipProgress !== undefined ? 'keyframed' : 'loop');
+    const speed = controls?.glbClipSpeed ?? 1;
+    let clipTime: number;
+    if (mode === 'keyframed') {
+      // Progress is authoritative in keyframed mode; glbClipSpeed drives the
+      // time-based modes (playOnce/loop/pingPong).
+      clipTime = Math.min(1, Math.max(0, controls?.glbClipProgress ?? 0)) * dur;
+    } else if (mode === 'playOnce') {
+      clipTime = Math.min(dur, Math.max(0, localTimeSec * speed));
+    } else if (mode === 'pingPong') {
+      const cycle = positiveMod(localTimeSec * speed, 2 * dur);
+      clipTime = cycle <= dur ? cycle : 2 * dur - cycle;
+    } else {
+      clipTime = positiveMod(localTimeSec * speed, dur);
+    }
+    mixer.setTime(clipTime);
+  }
+  if (controls?.glbNodeOverrides?.length) {
+    applyGlbNodeOverrides(model, controls, localTimeSec);
   }
 }

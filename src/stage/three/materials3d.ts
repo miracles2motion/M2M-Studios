@@ -358,7 +358,7 @@ function withOpacity<T extends THREE.Material>(material: T, opacity: number): T 
   return material;
 }
 
-function applyPbrOverridesAndDarkCalibration(
+export function applyPbrOverridesAndDarkCalibration(
   mat: THREE.MeshPhysicalMaterial,
   baseColor: THREE.Color,
   pbr?: PbrOverrides,

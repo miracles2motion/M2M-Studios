@@ -1073,6 +1073,25 @@ export const partMotionKeyframeSchema = z.object({
 });
 export type PartMotionKeyframe = z.infer<typeof partMotionKeyframeSchema>;
 
+/* Macro 3D Phase 2 (v0.13.6): declarative named sub-mesh control for uploaded
+   CustomGlb models (proposal 5.2). `explode` reuses the Group3D PartExplode
+   config (driven by the layer's explodeProgress); `oscillate` reuses the
+   Group3D 6-DOF oscillate schema; `coupledToPartId` names a sibling override. */
+export const glbNodeOverrideSchema = z.object({
+  nodeName: z.string().min(1).max(120),
+  explode: partExplodeConfigSchema.optional(),
+  spinAxis: z.enum(['x', 'y', 'z']).optional(),
+  spinSpeed: z.number().min(-8).max(8).optional(),
+  coupledToPartId: z.string().min(1).max(120).optional(),
+  gearRatio: z.number().min(-32).max(32).optional(),
+  oscillate: group3dOscillateSchema.optional(),
+  motionKeyframes: z.array(partMotionKeyframeSchema).max(64).optional(),
+  visible: z.boolean().optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  pbr: pbrOverridesSchema.optional(),
+});
+export type GlbNodeOverride = z.infer<typeof glbNodeOverrideSchema>;
+
 export const group3dPartSchema = z.object({
   id: z.string().min(1).max(60),
   templateId: z.string().min(1).max(60).optional(),
@@ -1641,23 +1660,7 @@ export const stageLayerSchema = z.object({
   glbClipProgress: z.number().min(0).max(1).optional(),
   glbClipMode: z.enum(['keyframed', 'playOnce', 'loop', 'pingPong']).optional(),
   glbClipSpeed: z.number().min(-4).max(4).optional(),
-  glbNodeOverrides: z.array(z.object({
-    nodeName: z.string().min(1).max(120),
-    explode: z.number().min(0).max(1).optional(),
-    spinAxis: z.enum(['x', 'y', 'z']).optional(),
-    spinSpeed: z.number().min(-8).max(8).optional(),
-    coupledToPartId: z.string().min(1).max(120).optional(),
-    gearRatio: z.number().min(-32).max(32).optional(),
-    oscillate: z.object({
-      amp: z.number().min(0).max(2).optional(),
-      speed: z.number().min(0.1).max(8).optional(),
-      phaseDeg: z.number().min(-360).max(360).optional(),
-    }).optional(),
-    motionKeyframes: z.array(partMotionKeyframeSchema).max(64).optional(),
-    visible: z.boolean().optional(),
-    opacity: z.number().min(0).max(1).optional(),
-    pbr: pbrOverridesSchema.optional(),
-  })).max(64).optional(),
+  glbNodeOverrides: z.array(glbNodeOverrideSchema).max(64).optional(),
   primitiveShape: primitive3dShapeSchema.default('roundedCube'),
   knotP: z.number().int().min(1).max(12).default(2),
   knotQ: z.number().int().min(1).max(12).default(3),
@@ -2251,6 +2254,14 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
       for (const part of layer.parts3d) {
         if (part.coupledToPartId && !layer.parts3d.some((candidate) => candidate.id === part.coupledToPartId)) {
           ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'parts3d'], message: `Part ${part.id} couples to missing part ${part.coupledToPartId}.` });
+        }
+      }
+    }
+    if (layer.glbNodeOverrides) {
+      const nodeNames = new Set(layer.glbNodeOverrides.map((override) => override.nodeName));
+      for (const override of layer.glbNodeOverrides) {
+        if (override.coupledToPartId && !nodeNames.has(override.coupledToPartId)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'glbNodeOverrides'], message: `GLB node ${override.nodeName} couples to missing node override ${override.coupledToPartId}.` });
         }
       }
     }

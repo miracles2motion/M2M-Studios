@@ -663,7 +663,7 @@ export class OffscreenThreeExportRig {
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
       const signature = isProcedural ? proceduralForegroundSignature(layer, silState, frame) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
-      const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? 'keyframed', layer.glbClipSpeed ?? 1].join('|');
+      const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null)].join('|');
 
       let entry = this.layerCache.get(layer.id);
       if (!entry || entry.sig !== sig) {
@@ -782,7 +782,7 @@ export class OffscreenThreeExportRig {
 
       applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
-      else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed);
+      else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer);
     }
 
     for (const rawLayer of rigLayers) {

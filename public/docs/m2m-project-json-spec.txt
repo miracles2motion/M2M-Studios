@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.13.05** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.06** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -407,6 +407,25 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
   and `castShadow3d`. Arbitrary AI-authored mesh payloads and generic 3D
   duplicators are not supported. The `threeWorld` background family and rig
   anchors are separate supported 3D systems.
+- **Deterministic GLB clips + named sub-mesh overrides (v0.13.6):** CustomGlb
+  layers accept `glbClipName` / `glbClipIndex` (0-based; default `animations[0]`),
+  `glbClipProgress` (0–1, keyframeable channel), `glbClipMode`
+  (`"keyframed" | "playOnce" | "loop" | "pingPong"`; default `keyframed` when a
+  progress value exists, else `loop`) and `glbClipSpeed` (−4…4, default 1 —
+  drives the time-based modes; keyframed progress is authoritative). Clips are
+  seeked with absolute mixer time, never delta-accumulated, so forward scrub,
+  reverse recoupling (progress 1→0), Storyboard PNG and MP4 export are
+  frame-exact. `glbNodeOverrides` (max 64 entries) exposes named sub-meshes:
+  `{ nodeName, explode?: PartExplodeConfig, spinAxis?: x|y|z, spinSpeed? −8…8,
+  coupledToPartId? + gearRatio −32…32 (must name a sibling override entry),
+  oscillate? (Group3D 6-DOF schema), motionKeyframes? (per-node posX posY posZ
+  rotX rotY rotZ scale opacity spinSpeed), visible?, opacity? 0…1, pbr?
+  (advanced PbrOverride incl. anisotropy/ior/thickness/dispersion) }`. Each
+  node's rest position/quaternion/scale is cached once; every frame recomputes
+  `rest + oscillate + explode + keyframes` with zero cumulative drift, and the
+  model's normalization stays fixed from the rest pose (exploding never
+  rescales or shifts the model). Every GLB `nodeName` is a valid
+  `camera.lookAtTarget` / `focusTarget` `partId`.
 
 Example primitive with a registered text decal:
 ```json

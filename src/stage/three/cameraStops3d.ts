@@ -39,6 +39,9 @@ export function resolveCameraRefWorld(
     entry.group.traverse((child) => {
       if (!found && (child.name === wanted || child.name.startsWith(`${wanted}-`))) found = child;
     });
+    // CustomGlb / raw scene nodes: partId carries the exact GLB nodeName
+    // (proposal 5.2 — every named node is a valid camera target).
+    if (!found) found = entry.group.getObjectByName(ref.partId);
     if (!found) return null;
     obj = found;
   }
