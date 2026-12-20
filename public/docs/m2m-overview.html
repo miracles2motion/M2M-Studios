@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Overview for AI Assistants — M2M Studio</title>
-<meta name="description" content="M2M Studio — Overview for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.13.02). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.13.02" />
+<meta name="description" content="M2M Studio — Overview for AI Assistants — part of the M2M Studio guide for AI assistants (Guide v0.13.08). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.13.08" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-overview.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Overview for AI Assistants</h1>
-<p><strong>M2M AI Guide v0.13.02</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-overview.txt">/docs/m2m-overview.txt</a></p>
+<p><strong>M2M AI Guide v0.13.08</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-overview.txt">/docs/m2m-overview.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Overview for AI Assistants
 
-&gt; **Guide version: v0.13.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 &gt; You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 &gt; other LLM). A human wants you to create a motion film for them using
@@ -111,6 +111,8 @@ whatever you were given; never guess field names you have not seen.
 - **Camera-Safe Framing Lock:** reading text always stays inside `3–97% × 4–96%` after `camera.zoom`/moves/path stops are applied.
 - **Lossless Sanitizer + Single-Shot Vision Critic:** zero silent layer deletions, circular intent preserved as circles, Plan-UI copy blocked; visual review = one contact-sheet pass with ≤3 findings repaired through `replaceBeatAtomic` (single-Undo + auto-rollback) — no blind text-only per-beat Judge loops.
 - **Skill v2.1:** orientation-polymorphic packages (`grid.byAspectRatio`, `plates[].flow`, `responsive` component sizing, `visualCriticRubric`, `maxHeadlineWordsByAspectRatio`); v2.0 stays fully compatible.
+- **v0.13.3 shipped:** Multi-Beat Batch Build (`composeBeatsFromSceneTrees`, 3–5 beats/call, default ON) + Token/Request Budget HUD with honest per-call token/cached telemetry and immediate daily-429 halts; single-call Beat-1 Look-Dev (`generateBeatLookDevStudies`, 2–3 compiled studies behind a +1-call toggle); Role-Based Multi-Model Routing (Planner/Builder/Vision-Critic roles in BYOK Vault, `role`/`provider`/`model` on every flight-log entry); official MCP Server `@m2m-studio/mcp-server` (`npm run mcp:stdio` / `npm run mcp:http` → `POST /mcp`, 13 tools · 6 resources · 4 prompts).
+- **v0.13.5–v0.13.7 shipped (Macro 3D):** centripetal `camera.splineStops` macro lens stops + adaptive near/far planes + live `lookAtTarget`/`focusTarget` rig + Group3D exploded assembly (`explode`/`explodeProgress`/part keyframes/gear coupling) (v0.13.5); deterministic CustomGlb clip scrubbing (`glbClipName/Index/Progress/Mode/Speed`) + named sub-mesh `glbNodeOverrides` (v0.13.6); Advanced Engine macro camera rows, Explode Progress slider + keyframe action, PBR (anisotropy/ior/thickness/attenuation/dispersion) + machined surface-pattern presets, GLB scene-graph tree, and the `inspectLayer` agent read op returning real GLB node/clip names (v0.13.7).
 
 ## 4. How the human uses your JSON
 

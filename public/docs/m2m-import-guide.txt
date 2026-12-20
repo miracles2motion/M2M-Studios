@@ -1,6 +1,6 @@
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.13.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -50,7 +50,7 @@ You can also import from **Settings → Import Project JSON**.
 
 - **1-Click Orientation Reflow:** after import, flip the whole film with Style / Format → **Reflow Film to Orientation** (`16:9 ↔ 9:16 ↔ 1:1 ↔ 4:5`). SceneTree-backed beats recompile deterministically (ids preserved, single Undo); raw beats stay untouched until they carry a `sceneTree`.
 - **Vector Trace Engine v2:** trace uploaded art/logos in place with `traceImageToVectors` (`celArt | logo | silhouette`) — grouped cubic-Bezier layers, source raster hidden.
-- **Agent tools:** connecting Claude/Cursor/Gemini to a live Studio session exposes the canonical tools (`inspectSkillCatalog`, `composeBeatFromSceneTree`, `measureSceneLayout`, `renderStoryboardContactSheet`, `runVisionStoryboardCritic`, `replaceBeatAtomic`, `reflowFilmOrientation`, `traceImageToVectors`, `upgradeSkillToV21`) — the same deterministic operations the in-app Co-Director uses. MCP Server endpoint/CLI details ship with the Phase 3 (v0.13.2) release; the tool contracts above are final today.
+- **Agent tools via MCP Server — SHIPPED (v0.13.3):** connecting Claude Code / Cursor / Gemini CLI to a live Studio session exposes the canonical 13 tools (`inspectSkillCatalog`, `composeBeatFromSceneTree`, `composeBeatsFromSceneTrees`, `measureSceneLayout`, `generateBeatLookDevStudies`, `renderStoryboardContactSheet`, `runVisionStoryboardCritic`, `replaceBeatAtomic`, `reflowFilmOrientation`, `traceImageToVectors`, `upgradeSkillToV21`, `validateMotionDoc`, `exportMotionDoc`) — the same deterministic operations the in-app Co-Director uses. Quickstart: `npm run mcp:stdio` (local stdio) or `npm run mcp:http` → Streamable HTTP `POST http://localhost:8787/mcp`; add `"m2m": {"command": "npx", "args": ["tsx", "/path/to/M2M-Studios/mcp-server/src/index.ts"]}` under `mcpServers` (Claude Code / `~/.gemini/settings.json` for Gemini CLI) or in `.cursor/mcp.json` (Cursor).
 - **Vision review instead of import QA roulette:** films are reviewed from one Settled contact sheet pass with ≤3 findings — repairs apply as single-Undo atomic beat replacements.
 
 ## After import

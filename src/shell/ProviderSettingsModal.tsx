@@ -49,6 +49,10 @@ export const ByokSettingsPanel: React.FC<{
   const updateByok = useStudioStore((s) => s.updateByok);
   const setDiscoveredModelsForProvider = useStudioStore((s) => s.setDiscoveredModelsForProvider);
   const clearByokKey = useStudioStore((s) => s.clearByokKey);
+  const modelRoles = useStudioStore((s) => s.modelRoles);
+  const setModelRoles = useStudioStore((s) => s.setModelRoles);
+  const secondaryProviderId = useStudioStore((s) => s.secondaryProviderId);
+  const setSecondaryProviderId = useStudioStore((s) => s.setSecondaryProviderId);
   const recordAIFlight = useStudioStore((s) => s.recordAIFlight);
   const activeProject = useStudioStore((s) => s.activeProject);
 
@@ -553,6 +557,47 @@ export const ByokSettingsPanel: React.FC<{
             <option value="disabled">Text only: disable images for this provider</option>
           </select>
           <p className="m2m-vector-hint">Vision is checked per model. An eye means image input is supported; no eye means text-only or unverified. A manual setting cannot enable an unknown or text-only model.</p>
+          {/* Proposal 3.1: Role-Based Multi-Model Routing — optional, zero-friction when unset. */}
+          <div style={{ paddingTop: '8px', borderTop: '1px solid var(--m2m-border-subtle)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <span className="m2m-label">MODEL ROLES (OPTIONAL — ROLE-BASED ROUTING)</span>
+            <p className="m2m-vector-hint">Leave every role on <strong>Primary model</strong> for zero routing. Roles resolve within this provider only — no silent cross-provider switching.</p>
+            {([['planner', 'Planner / Storyboard role'], ['builder', 'Builder / Repair role'], ['visionCritic', 'Vision Critic role']] as const).map(([role, label]) => {
+              const value = modelRoles[role] ?? '';
+              const roleModel = discoveredModels.find((model) => model.id === value);
+              const roleVision = roleModel ? resolveModelVision(byok.providerId, roleModel.id, byok.visionPreference, roleModel, byok.baseUrl) : null;
+              return (
+                <React.Fragment key={role}>
+                  <label className="m2m-label" htmlFor={`byok-role-${role}`}>{label.toUpperCase()}</label>
+                  <select
+                    id={`byok-role-${role}`}
+                    className="m2m-select"
+                    value={value}
+                    onChange={(e) => setModelRoles({ ...modelRoles, [role]: e.target.value || undefined })}
+                  >
+                    <option value="">Primary model (default — no routing)</option>
+                    {discoveredModels.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {model.label || model.id}{role === 'visionCritic' ? (roleVision?.allowed ? ' — vision ✓' : ' — no vision (critic will skip)') : ''}
+                      </option>
+                    ))}
+                  </select>
+                </React.Fragment>
+              );
+            })}
+            <span className="m2m-label" style={{ marginTop: '6px' }}>QUOTA-RESUME PROVIDER (OPTIONAL — EXPLICIT OPT-IN)</span>
+            <select
+              id="byok-secondary-provider"
+              className="m2m-select"
+              value={secondaryProviderId ?? ''}
+              onChange={(e) => setSecondaryProviderId(e.target.value || null)}
+            >
+              <option value="">None — I will switch providers myself</option>
+              {AI_PROVIDER_PRESETS.filter((preset) => preset.id !== byok.providerId).map((preset) => (
+                <option key={preset.id} value={preset.id}>{preset.name}</option>
+              ))}
+            </select>
+            <p className="m2m-vector-hint">When a daily request cap halts a build, the halt message offers this provider as a one-tap resume target. M2M never switches providers automatically — you stay in control.</p>
+          </div>
           {/* 3. Live Model Discovery + Type-to-Search */}
           <div
             style={{

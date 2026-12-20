@@ -13,14 +13,38 @@ import { textToSvgPath } from './text3d';
  * silently simplified; the caller shows the error and draws a labelled placeholder.
  */
 export const PROCEDURAL_GEOMETRY_BUDGET = {
+  // Legacy default vertex ceiling. Runtime tiers opt into VERTEX_BUDGET_BY_TIER
+  // via withVertexBudget (Stage preview) and export opts into EXPORT_VERTEX_BUDGET.
   maxVertices: 60_000,
   maxExtrudeSegments: 24,
-  maxLatheSegments: 96,
-  maxTubeSegments: 384,
+  maxLatheSegments: 128,
+  maxTubeSegments: 1024,
   maxRadialSegments: 24,
   minTubePointSpacing: 1e-3,
   fitSize: 1.6,
 } as const;
+
+/** Macro 3D (v0.13.5): per-tier vertex budgets (runtime low/balanced/cinema + export). */
+export const VERTEX_BUDGET_BY_TIER = {
+  low: 60_000,
+  balanced: 120_000,
+  cinema: 200_000,
+} as const;
+/** Export always renders at the cinema budget (proposal: cinema + export = 200k). */
+export const EXPORT_VERTEX_BUDGET = VERTEX_BUDGET_BY_TIER.cinema;
+
+let activeVertexBudget: number = PROCEDURAL_GEOMETRY_BUDGET.maxVertices;
+
+/** Scopes geometry builds to a vertex budget (Stage tier wrap / export wrap). */
+export function withVertexBudget<T>(budget: number, fn: () => T): T {
+  const prev = activeVertexBudget;
+  activeVertexBudget = budget;
+  try {
+    return fn();
+  } finally {
+    activeVertexBudget = prev;
+  }
+}
 
 export interface LatheProfilePoint {
   r: number;
@@ -140,9 +164,9 @@ export type GeometryFinish = (geometry: THREE.BufferGeometry) => THREE.BufferGeo
 
 function assertBudget(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   const count = geometryVertexCount(geometry);
-  if (count > PROCEDURAL_GEOMETRY_BUDGET.maxVertices) {
+  if (count > activeVertexBudget) {
     geometry.dispose();
-    throw new Error(`Geometry needs ${count} vertices; the limit is ${PROCEDURAL_GEOMETRY_BUDGET.maxVertices}. Simplify the path or lower the segment count.`);
+    throw new Error(`Geometry needs ${count} vertices; the limit is ${activeVertexBudget}. Simplify the path or lower the segment count.`);
   }
   return geometry;
 }
@@ -467,7 +491,9 @@ export function buildTubeGeometry(points: readonly TubePoint[], radius: number, 
     closed,
     'centripetal'
   );
-  const tubular = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxTubeSegments, Math.max(8, Math.round(segments * 4)));
+  // Macro 3D: segments above the legacy 96 cap (new docs only) sample 8× the
+  // control count for up to 1024 tubular segments; legacy values keep 4× exactly.
+  const tubular = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxTubeSegments, Math.max(8, Math.round(segments * (segments > 96 ? 8 : 4))));
   const radial = Math.min(PROCEDURAL_GEOMETRY_BUDGET.maxRadialSegments, Math.max(6, Math.round(segments / 2)));
   const clampedRadius = Math.min(0.3, Math.max(0.01, radius));
   const tubeGeo = new THREE.TubeGeometry(curve, tubular, clampedRadius, radial, closed);

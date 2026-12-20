@@ -3,6 +3,26 @@ import { create } from 'zustand';
 import type { StudioMode } from '../shell/StudioModeSwitch';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { advancePlanAfterCommit, reconcilePlanWithDoc } from '../ai/implementationPlan';
+import type { BuildMode } from '../ai/spendEstimate';
+
+/** One compiled Beat-1 visual study (proposal 2.1). */
+export interface LookDevStudy {
+  id: string;
+  title: string;
+  direction: string;
+  sceneTree: unknown;
+  thumbDataUrl?: string;
+}
+export interface LookDevState {
+  status: 'idle' | 'generating' | 'ready';
+  studies: LookDevStudy[];
+}
+/** Role-Based Multi-Model Routing (proposal 3.1): model ids within the active provider; unset = Primary model. */
+export interface ModelRoles {
+  planner?: string;
+  builder?: string;
+  visionCritic?: string;
+}
 
 import { draftCreativeBrief } from '../ai/creativeBrief';
 import { applySkillBeatDefaults, getSkillById } from '../marketplace/tasteSkillsRegistry';
@@ -456,6 +476,18 @@ export interface StudioState {
   buildPauseRequested: boolean;
   /** Phase 2: transient retry target beat for the build loop (never persisted; Phase 3 consumes it). */
   buildRetryRequestedBeatN: number | null;
+  /** Proposal 0.5.2 Quota-Saver build mode: 'batch' (default, 3–5 beats/request) | 'single' (1 beat/request). Distinct from the retired Manual/Auto schema field. */
+  quotaBuildMode: BuildMode;
+  /** Proposal 0.5.2/0.5.4: end-of-film Single-Shot Vision Storyboard Critic (Fast/Quota-Saver skips it). */
+  visionCriticEnabled: boolean;
+  /** Proposal 2.1: Look-Dev Beat 1 First toggle (+1 call, shown pre-flight). */
+  lookDevFirst: boolean;
+  /** Proposal 2.1: generated Beat-1 studies awaiting the owner's choice. */
+  lookDev: LookDevState;
+  /** Proposal 3.1: optional per-role model overrides within the active provider (unset = Primary model). */
+  modelRoles: ModelRoles;
+  /** Proposal 3.1: explicit opt-in secondary provider offered on a daily-429 halt (never auto-switched). */
+  secondaryProviderId: string | null;
   providerRetryIntent: ProviderRetryIntent | null;
   setProviderRetryIntent: (intent: ProviderRetryIntent | null) => void;
 
@@ -628,6 +660,12 @@ export interface StudioState {
   setBuildPauseRequested: (requested: boolean) => void;
   /** Phase 2: flag a beat for retry (Phase 3 consumes). */
   setBuildRetryRequestedBeatN: (beatN: number | null) => void;
+  setQuotaBuildMode: (mode: BuildMode) => void;
+  setVisionCriticEnabled: (enabled: boolean) => void;
+  setLookDevFirst: (enabled: boolean) => void;
+  setLookDev: (patch: Partial<LookDevState>) => void;
+  setModelRoles: (roles: ModelRoles) => void;
+  setSecondaryProviderId: (providerId: string | null) => void;
   /**
    * Resume/stop requests from Build (which has no rail mounted): transient
    * timestamps only. The rail consumes them on mount — resume starts the
@@ -695,6 +733,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   agentActivity: { kind: 'idle' },
   buildPauseRequested: false,
   buildRetryRequestedBeatN: null,
+  quotaBuildMode: 'batch',
+  visionCriticEnabled: true,
+  lookDevFirst: false,
+  lookDev: { status: 'idle', studies: [] },
+  modelRoles: {},
+  secondaryProviderId: null,
   providerRetryIntent: null,
   setProviderRetryIntent: (intent) => set({ providerRetryIntent: intent }),
   resumeRequestedAt: null,
@@ -2761,6 +2805,30 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setBuildRetryRequestedBeatN: (beatN) => {
     set({ buildRetryRequestedBeatN: beatN });
+  },
+
+  setQuotaBuildMode: (mode) => {
+    set({ quotaBuildMode: mode });
+  },
+
+  setVisionCriticEnabled: (enabled) => {
+    set({ visionCriticEnabled: enabled });
+  },
+
+  setLookDevFirst: (enabled) => {
+    set({ lookDevFirst: enabled });
+  },
+
+  setLookDev: (patch) => {
+    set({ lookDev: { ...get().lookDev, ...patch } });
+  },
+
+  setModelRoles: (roles) => {
+    set({ modelRoles: roles });
+  },
+
+  setSecondaryProviderId: (providerId) => {
+    set({ secondaryProviderId: providerId });
   },
 
   // Resume/stop/mode requests: transient only, never in the project record.

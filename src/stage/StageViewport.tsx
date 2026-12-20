@@ -74,7 +74,8 @@ import {
 import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
-import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, evaluateFocusDistance, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from './cameraEvaluator';
+import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from './cameraEvaluator';
+import { evaluateDynamicFocus } from './three/cameraStops3d';
 import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import {
@@ -2430,7 +2431,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     ),
     evaluateContinuousCameraFrame(doc, currentBeat, localSec, evalTimeSec)
   );
-  const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: evaluateFocusDistance(currentBeat, localSec) } });
+  const focusLive = evaluateDynamicFocus(currentBeat, localSec, {
+    fovDeg: 38 / Math.max(0.65, camZoom),
+    aspect: Math.max(0.2, stageSize.w / Math.max(1, stageSize.h)),
+    localProgress: Math.min(1, Math.max(0, localSec / Math.max(0.1, currentBeat.durationSec))),
+  });
+  const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: focusLive.focusDistance, aperture: focusLive.aperture, dof: focusLive.dof } });
   const camFocalPx = focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, Math.max(320, stageSize.w));
   const cameraWantsPlane = cameraWantsPlane2d({
     renderMode: doc.renderMode,

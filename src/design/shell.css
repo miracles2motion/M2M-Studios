@@ -1166,12 +1166,23 @@ html, body { overflow-x: hidden; }
 .m2m-adv-engine,
 .m2m-adv-accordion,
 .m2m-adv-rawjson,
-.m2m-adv-camerapath {
+.m2m-adv-camerapath,
+.m2m-adv-macro,
+.m2m-adv-macro-stops,
+.m2m-adv-target {
   max-width: 100%;
   box-sizing: border-box;
 }
 .m2m-adv-row,
 .m2m-adv-stop {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+/* Macro 3 Phase 3 (v0.13.7): macro camera rows stay inside the <=520px rail. */
+.m2m-adv-macro .m2m-btn,
+.m2m-adv-target .m2m-select,
+.m2m-adv-macro-stops input[type='number'],
+.m2m-adv-target input[type='number'] {
   max-width: 100%;
   box-sizing: border-box;
 }

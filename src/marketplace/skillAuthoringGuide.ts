@@ -34,7 +34,7 @@ Every M2M Taste Skill must define **6 parts**:
 4. **Single Motion Signature & Motion DNA**
    - Pick **ONE** consistent motion grammar per Skill (no random motion salad!):
      - \`entrance\`: e.g. \`editorialMaskSlide\`, \`wordBlurRise\`, \`popSpring\`, \`scaleSnapLock\`, \`slideUp\`
-     - \`easing\` (canonical: \`auto\`, \`linear\`, \`easeIn\`, \`easeOut\`, \`easeInOut\`, \`expoOut\`, \`expoInOut\`, \`quintOut\`, \`quintInOut\`, \`springGentle\`, \`springBouncy\`, \`overshootSnap\`, \`elasticBounce\`). Legacy aliases such as \`easeOutExpo\` map to \`easeOut\` with an explicit notice; native values are preserved.
+     - \`easing\` (canonical: \`auto\`, \`linear\`, \`easeIn\`, \`easeOut\`, \`easeInOut\`, \`expoOut\`, \`expoInOut\`, \`quintOut\`, \`quintInOut\`, \`springGentle\`, \`springBouncy\`, \`overshootSnap\`, \`elasticBounce\`, \`step\`, \`stepEnd\`). Legacy aliases such as \`easeOutExpo\` map to \`easeOut\` with an explicit notice; native values are preserved.
      - \`transitionOut\`: e.g. \`baselineMaskWipe\`, \`magicMoveMorph\`, \`blurCrossfade\`, \`worldCameraContinuous\`
      - \`motionSignature.staggerSec\` is in seconds; \`motionDna.staggerCadenceMs\` is in milliseconds (typically \`40\`–\`140\`). Authored motion and typography values are preserved; only omitted fields receive visible fallbacks.
 5. **Anti-Slop Bans (3–5 explicit prohibitions)**
@@ -125,7 +125,7 @@ visualCriticRubric:
 
 ### Canonical enums (v0.13) — zero legacy traps
 
-- \`motionSignature.easing\`: \`auto | linear | easeIn | easeOut | easeInOut | expoOut | expoInOut | quintOut | quintInOut | springGentle | springBouncy | overshootSnap | elasticBounce\`. **Never author \`easeOutExpo\`** — the importer maps it to \`easeOut\` with a notice; native canonical values are preserved.
+- \`motionSignature.easing\`: \`auto | linear | easeIn | easeOut | easeInOut | expoOut | expoInOut | quintOut | quintInOut | springGentle | springBouncy | overshootSnap | elasticBounce | step | stepEnd\`. **Never author \`easeOutExpo\`** — the importer maps it to \`easeOut\` with a notice; native canonical values are preserved.
 - \`plates[].flow\` and \`grid.byAspectRatio\` keys above are exhaustive — do not invent flows or aspect keys.
 - \`responsive.sizing\`: \`hug | fill | fixed\` only.
 - \`skillVersion\`: \`"2.0" | "2.1"\` only.

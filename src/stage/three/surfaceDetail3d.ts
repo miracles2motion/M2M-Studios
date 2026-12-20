@@ -118,9 +118,107 @@ function hexToRgbBytes(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+/** Macro 3D (v0.13.5): machined pattern kinds that also emit paired roughness/bump maps. */
+const MACHINED_PATTERN_KINDS = ['brushedLinear', 'brushedRadial', 'wovenCarbon', 'knurledDiamond', 'machinedStripes'] as const;
+
+export function isMachinedPatternKind(kind: ProceduralSurfacePattern['kind']): boolean {
+  return (MACHINED_PATTERN_KINDS as readonly string[]).includes(kind);
+}
+
 /**
- * Deterministic procedural pattern texture (`veins`, `stripes`, `scales`, `cells`) — works identically
- * in browser WebGL and headless Vitest without requiring DOM Canvas2D.
+ * Deterministic pattern field t in 0..1 (1 = feature/alloy line). Shared by the
+ * albedo texture and the machined roughness/bump companions so all three maps
+ * describe the SAME surface, identically in Stage and export.
+ */
+function patternFieldT(
+  kind: ProceduralSurfacePattern['kind'],
+  u: number,
+  v: number,
+  sc: number,
+  seed: number,
+  lineThr: number,
+): number {
+  const hash2 = (ix: number, iy: number): [number, number] => {
+    let h1 = Math.imul(ix * 374761393 + iy * 668265263 + seed * 1442695041, 1274126177) >>> 0;
+    h1 ^= h1 >>> 13;
+    let h2 = Math.imul(ix * 2246822519 + iy * 3266489917 + seed * 97531, 668265263) >>> 0;
+    h2 ^= h2 >>> 15;
+    return [(h1 >>> 0) / 4294967296, (h2 >>> 0) / 4294967296];
+  };
+  if (kind === 'stripes') {
+    const wave = Math.sin((u * sc + 0.08 * Math.sin(v * sc * 2 + seed)) * Math.PI * 2);
+    return wave > 1 - lineThr * 2.2 ? 1 : 0;
+  }
+  if (kind === 'scales') {
+    const row = Math.floor(v * sc * 1.5);
+    const ux = fract(u * sc + (row % 2) * 0.5) - 0.5;
+    const vy = fract(v * sc * 1.5);
+    const d = Math.hypot(ux, vy * 0.85);
+    return Math.abs(d - 0.48) < lineThr ? 1 : Math.max(0, 1 - d * 1.4) * 0.25;
+  }
+  if (kind === 'cells') {
+    const gx = u * sc;
+    const gy = v * sc;
+    const ix = Math.floor(gx);
+    const iy = Math.floor(gy);
+    let d1 = 9;
+    let d2 = 9;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const [jx, jy] = hash2(ix + dx, iy + dy);
+        const dist = Math.hypot(ix + dx + jx - gx, iy + dy + jy - gy);
+        if (dist < d1) { d2 = d1; d1 = dist; } else if (dist < d2) { d2 = dist; }
+      }
+    }
+    return d2 - d1 < lineThr ? 1 : 0;
+  }
+  if (kind === 'brushedLinear') {
+    // Dense fine streaks along X (variation in v) with a slow deterministic wobble.
+    const wob = Math.sin((u * 3.1 + seed * 0.01) * Math.PI) * 0.35;
+    const fine = Math.sin((v * sc * 26 + wob + seed * 0.13) * Math.PI);
+    return fine > 0.55 ? 1 : 0.12 + 0.1 * Math.abs(fine);
+  }
+  if (kind === 'brushedRadial') {
+    // Circular brush around the centre (lathe/knurl faces).
+    const cx = u - 0.5;
+    const cy = v - 0.5;
+    const ang = Math.atan2(cy, cx);
+    const rad = Math.hypot(cx, cy);
+    const fine = Math.sin((ang * (6 + sc) + rad * 4 + seed * 0.07) * Math.PI);
+    return fine > 0.5 ? 1 : 0.14;
+  }
+  if (kind === 'wovenCarbon') {
+    // Two-by-two twill weave: alternating warp/weft cells.
+    const cell = (Math.floor(u * sc * 2) + Math.floor(v * sc * 2)) % 2;
+    const warp = Math.sin((u * sc * 4 + seed * 0.05) * Math.PI);
+    const weft = Math.sin((v * sc * 4 + seed * 0.09) * Math.PI);
+    const dir = cell === 0 ? warp : weft;
+    return dir > 0.15 ? (cell === 0 ? 0.95 : 0.8) : 0.18;
+  }
+  if (kind === 'knurledDiamond') {
+    // Diamond knurl: crossed diagonal ridges with peaked intersections.
+    const a = (u + v) * sc;
+    const b = (u - v) * sc;
+    const peak = Math.sin(a * Math.PI) * Math.sin(b * Math.PI);
+    return peak > 0.32 ? 1 : 0.16;
+  }
+  if (kind === 'machinedStripes') {
+    // Regular parallel machining grooves.
+    const g = fract(u * sc + seed * 0.001);
+    return Math.abs(g - 0.5) < Math.max(0.04, lineThr) ? 1 : 0.22;
+  }
+  // Branching organic veins: central rib + arched lateral ribs + secondary capillary fBm
+  const spine = Math.abs(u - 0.5);
+  const lateral = Math.abs(Math.sin((v * sc - Math.pow(spine * 1.4, 0.85) * sc * 0.65) * Math.PI));
+  const fine = Math.abs(Math.sin((u * sc * 2.3 + Math.cos(v * sc * 2.7 + seed)) * Math.PI));
+  const ribMask = spine < lineThr * 0.65 || lateral < lineThr * 1.15 || (fine < lineThr * 0.45 && spine < 0.46);
+  return ribMask ? 1 : 0;
+}
+
+/**
+ * Deterministic procedural pattern texture (organic `veins/stripes/scales/cells`
+ * plus the macro machined kinds) — works identically in browser WebGL and
+ * headless Vitest without requiring DOM Canvas2D.
  */
 export function createProceduralPatternTexture(pattern: ProceduralSurfacePattern, size = 256): THREE.DataTexture {
   const key = `pat:${JSON.stringify(pattern)}:${size}`;
@@ -133,51 +231,11 @@ export function createProceduralPatternTexture(pattern: ProceduralSurfacePattern
   const seed = pattern.seed ?? 1;
   const lineThr = Math.max(0.02, Math.min(0.45, (pattern.lineWidth ?? 2.5) * 0.025));
 
-  const hash2 = (ix: number, iy: number): [number, number] => {
-    let h1 = Math.imul(ix * 374761393 + iy * 668265263 + seed * 1442695041, 1274126177) >>> 0;
-    h1 ^= h1 >>> 13;
-    let h2 = Math.imul(ix * 2246822519 + iy * 3266489917 + seed * 97531, 668265263) >>> 0;
-    h2 ^= h2 >>> 15;
-    return [(h1 >>> 0) / 4294967296, (h2 >>> 0) / 4294967296];
-  };
-
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      let t = 0;
-      if (pattern.kind === 'stripes') {
-        const wave = Math.sin((u * sc + 0.08 * Math.sin(v * sc * 2 + seed)) * Math.PI * 2);
-        t = wave > 1 - lineThr * 2.2 ? 1 : 0;
-      } else if (pattern.kind === 'scales') {
-        const row = Math.floor(v * sc * 1.5);
-        const ux = fract(u * sc + (row % 2) * 0.5) - 0.5;
-        const vy = fract(v * sc * 1.5);
-        const d = Math.hypot(ux, vy * 0.85);
-        t = Math.abs(d - 0.48) < lineThr ? 1 : Math.max(0, 1 - d * 1.4) * 0.25;
-      } else if (pattern.kind === 'cells') {
-        const gx = u * sc;
-        const gy = v * sc;
-        const ix = Math.floor(gx);
-        const iy = Math.floor(gy);
-        let d1 = 9;
-        let d2 = 9;
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            const [jx, jy] = hash2(ix + dx, iy + dy);
-            const dist = Math.hypot(ix + dx + jx - gx, iy + dy + jy - gy);
-            if (dist < d1) { d2 = d1; d1 = dist; } else if (dist < d2) { d2 = dist; }
-          }
-        }
-        t = d2 - d1 < lineThr ? 1 : 0;
-      } else {
-        // Branching organic veins: central rib + arched lateral ribs + secondary capillary fBm
-        const spine = Math.abs(u - 0.5);
-        const lateral = Math.abs(Math.sin((v * sc - Math.pow(spine * 1.4, 0.85) * sc * 0.65) * Math.PI));
-        const fine = Math.abs(Math.sin((u * sc * 2.3 + Math.cos(v * sc * 2.7 + seed)) * Math.PI));
-        const ribMask = spine < lineThr * 0.65 || lateral < lineThr * 1.15 || (fine < lineThr * 0.45 && spine < 0.46);
-        t = ribMask ? 1 : 0;
-      }
+      const t = patternFieldT(pattern.kind, u, v, sc, seed, lineThr);
       const idx = (y * size + x) * 4;
       data[idx] = Math.round(c1[0] + (c2[0] - c1[0]) * t);
       data[idx + 1] = Math.round(c1[1] + (c2[1] - c1[1]) * t);
@@ -312,6 +370,50 @@ export function rasterizeSvgToCanvasTexture(
   return tex;
 }
 
+/**
+ * Macro 3D (v0.13.5): paired roughness/bump companions for machined pattern
+ * kinds. Derived from the SAME `patternFieldT` as the albedo so groove lines
+ * line up across maps. Linear (NoColorSpace) data textures; deterministic.
+ */
+export function createProceduralPatternAuxTexture(
+  pattern: ProceduralSurfacePattern,
+  size = 256,
+  channel: 'roughness' | 'bump',
+): THREE.DataTexture {
+  const key = `patAux:${channel}:${JSON.stringify(pattern)}:${size}`;
+  const hit = surfaceTextureCache.get(key);
+  if (hit instanceof THREE.DataTexture) return hit;
+  const data = new Uint8Array(size * size * 4);
+  const sc = Math.max(1, pattern.scale ?? 6);
+  const seed = pattern.seed ?? 1;
+  const lineThr = Math.max(0.02, Math.min(0.45, (pattern.lineWidth ?? 2.5) * 0.025));
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const t = patternFieldT(pattern.kind, u, v, sc, seed, lineThr);
+      // Grooves (t=0) stay rough/dark; raised alloy (t=1) polishes bright.
+      const gray = channel === 'roughness'
+        ? Math.round(Math.max(0, Math.min(1, 0.78 - 0.5 * t)) * 255)
+        : Math.round(Math.max(0, Math.min(1, 0.3 + 0.7 * t)) * 255);
+      const idx = (y * size + x) * 4;
+      data[idx] = gray;
+      data[idx + 1] = gray;
+      data[idx + 2] = gray;
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  if (surfaceTextureCache.size > 128) surfaceTextureCache.clear();
+  surfaceTextureCache.set(key, tex);
+  return tex;
+}
+
 export function applySurfaceMapToMaterial(
   material: THREE.MeshStandardMaterial | THREE.MeshToonMaterial,
   surfaceMap: SurfaceMap,
@@ -335,6 +437,15 @@ export function applySurfaceMapToMaterial(
       material.color.set('#FFFFFF');
     } else {
       material.color.set(fallbackBaseHex);
+    }
+    // Macro 3D (v0.13.5): machined patterns also emit paired roughness + bump
+    // maps (same field, zero assets). An authored bumpSvg below still wins.
+    if (isMachinedPatternKind(surfaceMap.proceduralPattern.kind) && material instanceof THREE.MeshStandardMaterial) {
+      const auxSize = Math.min(512, res);
+      material.roughnessMap = createProceduralPatternAuxTexture(surfaceMap.proceduralPattern, auxSize, 'roughness');
+      material.bumpMap = createProceduralPatternAuxTexture(surfaceMap.proceduralPattern, auxSize, 'bump');
+      material.bumpScale = surfaceMap.bumpScale ?? 0.04;
+      material.needsUpdate = true;
     }
   }
   if (surfaceMap.alphaSvg) {

@@ -70,7 +70,7 @@ describe('Alien-3D test templates', () => {
     expect(cut.beats.flatMap((b) => b.layers).some((l) => (l.splinePath3dPoints?.length ?? 0) >= 2)).toBe(true);
 
     const settle = byId['alien-3d-settle-1x1'];
-    expect(settle.camera3dPath?.points.length).toBeGreaterThanOrEqual(2);
+    expect(settle.camera3dPath?.points?.length).toBeGreaterThanOrEqual(2);
     expect(settle.beats.flatMap((b) => b.layers).some((l) => l.swarmFormation === 'physicsSettle')).toBe(true);
 
     const path = byId['alien-3d-path-of-light-16x9'];

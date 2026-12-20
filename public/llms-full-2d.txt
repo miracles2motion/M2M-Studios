@@ -1,5 +1,5 @@
 M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)
-Guide version: v0.13.02 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
+Guide version: v0.13.08 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
@@ -8,7 +8,7 @@ PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.13.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -98,7 +98,8 @@ Replace manual `x/y` pixel-guessing with the compiler pipeline:
 2. **Compile** (`composeBeatFromSceneTree`): safe-chrome insets from skill grid bands + `globalLayers` + watermark → flex layout with measured text heights → optical fitter (binary search, no mid-word breaks) → native layers.
 3. **Lock the camera:** `enforceCameraSafe` re-projects reading text under every frame and clamps zoom/pan so nothing clips `3–97% × 4–96%`.
 4. **Sanitize losslessly:** circles stay circles, numbers clamp, copy leaks scrub, duplicate ids rename — zero deletions.
-5. **Reflow** any time: `reflowFilmOrientation` recompiles SceneTree beats for the new aspect in one Undo.
+5. **Look-Dev the first beat (optional, +1 call):** `generateBeatLookDevStudies` returns 2–3 genuinely distinct Beat-1 directions in ONE request; the owner picks a direction and its composition grammar carries into the batched build of Beats 2–N.
+6. **Reflow** any time: `reflowFilmOrientation` recompiles SceneTree beats for the new aspect in one Undo.
 
 Orientation laws: portrait = vertical stack (≤2 grid columns), landscape = split Row, square = compact stack. Headlines budget words tighter on `9:16` (`copyRules.maxHeadlineWordsByAspectRatio`).
 
@@ -134,7 +135,7 @@ PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.13.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -193,7 +194,7 @@ Companion files:
 | `typography` | object | See §1.3 |
 | `audio` | object | Music, SFX, voiceover. See §1.4 |
 | `brandKit` | object | Colours/logo. See §1.5 |
-| `watermark` | object | `{ enabled, tier: "free"|"pro", position: "bottomRight"|"bottomLeft"|"topRight", opacity }` |
+| `watermark` | object | `{ enabled, tier: "free"\|"pro", position: "bottomRight"\|"bottomLeft"\|"topRight", opacity }` |
 | `beats` | array (≥1) | The scenes, in playback order. See §2 |
 | `rigDefinitions` | array | Advanced: rigged characters. See §6 |
 | `componentDefinitions` | array | Advanced: reusable groups. Prefer per-beat `groupId` instead. |
@@ -291,11 +292,14 @@ Studio's Plan / Agreements labels are assigned from beat order, starting at 1 (m
 - `preset`: `frontClean` `gentleDrift` `isometricLeft` `isometricRight` `heroTiltReveal` `dutchEditorial` `macroCursorZoom` `topDownTabletop` `orbitSweep`
 - **`move` (one per beat)**: `static` `pushIn` `pullOut` `panLeft` `panRight` `tiltUp` `tiltDown` `orbitLeft` `orbitRight` `handheld` `dollyZoom`
 - `moveAmount` 0–1 (0.35–0.6 reads well).
-- Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target.
+- Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target. Macro fields (v0.13.5): `nearPlane` 0.002–1 and `farPlane` 5–500 (omitted → legacy 0.1/60; macro shots with `focusTarget` or a stop list auto-tighten to `0.005` and `near × 8000`), `splineStops` (2–16 per-beat macro stops), `focusTarget`/`lookAtTarget` as `{ "layerId": …, "partId"?, "lagSec"? }` (live-tracked layer/part frames — `partId` is a Group3D part id or a CustomGlb node name; `lagSec` 0–0.5 smooths the rack; for a static world aim use stop-level `lookAt: [x, y, z]`), and `cameraSpace`/`spaceLayerId`/`spaceInheritRotation` as on `camera3dPath`. Studio UI + agent parity below (v0.13.7).
 - **Rack focus**: set `focusAnchorA` and `focusAnchorB` to two layer ids in the same beat plus `focusRackSec` (seconds) — focus travels from layer A's depth to layer B's across that window. Powerful on foreground/background pairs; use at most once per beat.
 - **Cursor follow-zoom**: `cursorFollowZoom: { enabled, amount 0–0.6 [0.18], focusRadiusPct 4–40 }` — off by default. When enabled, the camera eases toward each zoom-enabled cursor click and relaxes after ~0.9 s. Per-waypoint `zoom` overrides choreography `autoZoom`, which overrides this beat flag. Bounded and subtle by design; Stage and MP4 export evaluate the same frame.
 - **`camera2dPath`** (optional, 2–8 stops): `[{ atPct: 0..1, zoom: 0.6..3.2, panXPct: -60..60, panYPct: -60..60, rotYDeg: -24..24, easing }]` — choreographed pan-zoom UI moves in Stage and Export. See §10.
 - **OneTake continuous spline (C1 Catmull-Rom)**: per-beat `camera.splinePoints` (2–8 `{ x, y, z }`) rides a C1 spline across the beat; optional `camera.splineLookAt` (2–8 `{ x, y, z }`) and `camera.splineFocalMm` (2–8 numbers 16–200) ride with the same progress. A doc-level `camera3dPath` film spline overrides both. Stage preview and MP4 export sample the same spline math; without any path the frame is exactly the legacy move.
+- **Macro camera stops (v0.13.5)**: `camera.splineStops` (2–16, strictly increasing `atPct`) is a centripetal Catmull-Rom through authored `{ atPct, position, focalLengthMm?, rollDeg?, aperture?, dof?, focusDistance?, lookAtTarget?, focusTarget?, easing?, bezierControlPoints? }` stops; progress maps segment-by-segment through each destination stop's easing (default `easeInOut`) and lands exactly on every `atPct`. Per-stop `focalLengthMm` (16–200) drives the fov (`35mm` ≈ 38° vertical); per-stop `lookAtTarget`/`focusTarget` override the beat lookAt for that segment. Precedence: film `camera3dPath` > beat `splinePoints` > orbit; `splineStops` wins within its source. Stage and MP4 export sample the identical pure function.
+- **Macro lens Studio UI + agent parity (v0.13.7)**: the Camera tab's Advanced Engine gains a CAMERA SPACE row (world / local-to-layer with space-layer picker + inherit-rotation toggle — switching to local seeds `spaceLayerId` from the first `model3d` layer, honoring the superRefine that requires it), LOOK AT / FOCUS TARGET pickers (layer → Group3D `partId` or CustomGlb node name read from the uploaded bytes, plus `lagSec` 0–0.5), and a typed MACRO SPLINE STOPS editor (2–16 stops; add/reorder/remove; `atPct` clamped to stay strictly increasing on commit; position/lookAt ±12, lens 16–200, roll ±45, aperture, dof, focus, easing) beside the near/far rows. The Props tab gains a live EXPLODE PROGRESS slider with a "Keyframe 0→1" action (appends `explodeProgress` `motionKeyframes`), a PBR · MeshPhysicalMaterial panel (`anisotropy`/`ior`/`thickness`/`attenuationColor`/`dispersion`), SURFACE PATTERN machined presets (9 kinds + primary/secondary/scale/seed), and a GLB SCENE GRAPH tree listing the uploaded model's real node names + clips: `+Override` appends a `glbNodeOverrides` entry, `LookAt`/`Focus` bind the beat camera targets to that node, clip buttons toggle `glbClipName`. Every field stays editable through the Zod-validated Raw JSON inspector with Undo/Redo; the new rows wrap safely at ≤520px.
+- **Agent read op (v0.13.7)**: `inspectLayer [layerId]` (or `options.layerId`) is read-only — it returns kind/assembly, part ids, keyframe channels, explode state, node overrides and, for CustomGlb, the REAL node + clip names parsed from the data URL (`src/ai/glbMetadata.ts`, never guessed), pushed as JSON into the operation notes; `setMotionKeyframes` accepts the `explodeProgress`/`glbClipProgress` channels.
 
 ---
 
@@ -342,7 +346,7 @@ Common fields (defaults in brackets):
 | `heightScale` | 0.1–3 [1] | Multiplies the layer kind's native height/geometry; not a universal `heightPx = widthPx × heightScale` formula. See §3.2. |
 | `scale` | 0.25–3.5 [1], `rotationDeg` −180…180, `opacity` 0–1 | |
 | `entrance` | enum §3.1 [wordBlurRise] | How it arrives. |
-| `easing` | enum | `auto` `expoOut` `expoInOut` `quintOut` `quintInOut` `linear` `easeIn` `easeOut` `easeInOut` `springGentle` `springBouncy` `overshootSnap` `elasticBounce` |
+| `easing` | enum | `auto` `expoOut` `expoInOut` `quintOut` `quintInOut` `linear` `easeIn` `easeOut` `easeInOut` `springGentle` `springBouncy` `overshootSnap` `elasticBounce` `step` `stepEnd` (v0.13.5: hold-at-0 / hold-at-1 jumps) |
 | `entranceDurationSec` | 0.1–3.5 [0.55] | Entrance duration. |
 | `inSec` | 0–30 [0] | Optional beat-local start time; `inSec` wins over the legacy `delaySec` alias. |
 | `outSec` | 0–30, exclusive | Optional beat-local end time; must be later than the start and no later than `durationSec`. Exit animation runs immediately before it. |
@@ -355,19 +359,21 @@ Common fields (defaults in brackets):
 | `layoutParentId` | string ≤120 | Same-beat auto-layout parent; child x/y/width follow layout. See §5d. |
 | `layoutWeight` | number 0.1–12 | Remaining row/column space is distributed proportionally across weighted children after fixed sizes and gaps/margins; stack weights scale relative to the maximum. |
 | `alignSelf` | enum | `auto` · `start` · `center` · `end` · `stretch`; overrides parent alignment. |
-| `margin` | object | `{ top?, right?, bottom?, left?, unit?: "pct"|"mu" }`, 0–50 per edge; parent-percent by default, or MU (1 MU = 1% of the shorter stage edge). |
+| `margin` | object | `{ top?, right?, bottom?, left?, unit?: "pct"\|"mu" }`, 0–50 per edge; parent-percent by default, or MU (1 MU = 1% of the shorter stage edge). |
 | `autoContrastOnBeatGround` | boolean | Optional: adapt global text/metric chrome to the current beat ground; automatic for folio/counter/watermark/chrome IDs or names. |
-| `trackMatte` / `hideMatteSource` | object / boolean | `{ sourceLayerId, mode: "alpha"|"alphaInverted"|"luma"|"lumaInverted" }` masks content through a same-beat source; set `hideMatteSource: true` on the source to hide it from normal rendering while keeping it available to its matte. Stage previews text/native vector and shape sources, including grouped descendants; Canvas also supports raster media. |
+| `trackMatte` / `hideMatteSource` | object / boolean | `{ sourceLayerId, mode: "alpha"\|"alphaInverted"\|"luma"\|"lumaInverted" }` masks content through a same-beat source; set `hideMatteSource: true` on the source to hide it from normal rendering while keeping it available to its matte. Stage previews text/native vector and shape sources, including grouped descendants; Canvas also supports raster media. |
 | `cardChrome` | enum | `glass` · `solid` · `minimal` (widget/card surface) |
 | `soundCue` | enum | `auto` `none` `tactileTap` `glassSelect` `mechanicalClick` `counterTicks` `softWhoosh` `riserUp` `dropDown` `successChime` `warningPulse` `notifyBell`; `soundVolume`, `soundPitch` |
-| `cursorChoreography` | object | Optional on `cursor` layers; replaces the single glide. `{ waypoints: [{ tSec, xPct, yPct, click?, label? (≤40), keys? (≤24, e.g. "Enter"), zoom? }] (1–32), style: arrow\|dot\|hand, autoZoom?, labelVisible?, labelBgColor? (#RRGGBB), labelTextColor? (#RRGGBB) }` — label colours default to brand-accent fill + WCAG-checked ink }`. Clicks fire the ripple + tactileTap/mechanicalClick foley. |
+| `cursorChoreography` | object | Optional on `cursor` layers; replaces the single glide. `{ waypoints: [{ tSec, xPct, yPct, click?, label? (≤40), keys? (≤24, e.g. "Enter"), zoom? }] (1–32), style: arrow\\|dot\\|hand, autoZoom?, labelVisible?, labelBgColor? (#RRGGBB), labelTextColor? (#RRGGBB) }` — label colours default to brand-accent fill + WCAG-checked ink }`. Clicks fire the ripple + tactileTap/mechanicalClick foley. |
 | `frameAssetLayerId` etc. | widgetData | Optional on `BrowserFrame`/`DeviceFrameCard`: `frameAssetLayerId` (sibling media/logo layer id, same beat) or `frameMediaUrl` (user-upload bytes only) + `frameMediaKind` (image\|gif\|video) + `frameMediaFit` (cover\|contain\|fill) renders live media inside the frame in Stage and export. |
 | `morphId` | string ≤40 | Same `morphId` on layers in adjacent beats = magic-move morph. |
 | `motionTarget` | object | `{ dxPct, dyPct, dScale, dRotDeg }` drift across the beat. |
 | `motionKeyframes` | array | §5 advanced keyframes. |
+| `explodeProgress` | number 0–1 | Exploded-assembly factor for Group3D parts carrying `explode` (v0.13.5); keyframeable channel, default `0` = rest pose, `1` = full explode. Object-agnostic: no explode config → no effect. |
+| `glbClipProgress` | number 0–1 | Normalized position on a procedural GLB layer's first clip (v0.13.5, Phase 2 contract); keyframeable, default `0`. |
 | `motionModifiers` | array | §5 oscillators. |
-| `particleBurst` | object | `{ kind: "confetti"|"sparkle", count, startSec, durationSec, spreadPct, seed }` |
-| `textRangeAnimator` | object | Optional unified per-unit kinetic type animation (see §5): `{ preset: baselineMaskRise|trackingPull|wordStagger|charWave, unit: character|word|line, origin: leading|center|edges|randomSeeded, shape: rampUp|triangle|smooth, startPct 0–1, endPct 0–1, offsetPct −1–1, letterSpacingEm −0.2–0.5, seed }`. Explicit fields override the preset; absent = legacy entrance. |
+| `particleBurst` | object | `{ kind: "confetti"\|"sparkle", count, startSec, durationSec, spreadPct, seed }` |
+| `textRangeAnimator` | object | Optional unified per-unit kinetic type animation (see §5): `{ preset: baselineMaskRise\|trackingPull\|wordStagger\|charWave, unit: character\|word\|line, origin: leading\|center\|edges\|randomSeeded, shape: rampUp\|triangle\|smooth, startPct 0–1, endPct 0–1, offsetPct −1–1, letterSpacingEm −0.2–0.5, seed }`. Explicit fields override the preset; absent = legacy entrance. |
 | `letterSpacingEm` | number −0.2–0.5 | Optional extra tracking (em) added to the archetype spacing in Stage and export; also a keyframeable `motionKeyframes` channel. |
 | `lineHeight` | number `0.7..2.4` | Optional exact em multiplier for `kind: "text"`; overrides legacy `lineHeightOverride` and the `heightScale` leading multiplier. Omit to retain archetype-based legacy leading (including its 1.25 Stage/Canvas floor). Used for `/` lines and wrapping in Stage, `measureTextBox`, auto-layout and MP4 Export. |
 | `locked` | boolean | Leave false. |
@@ -452,7 +458,7 @@ source layers for boolean-built artwork); `vectorSemanticParts` (names of
 the artwork's meaningful parts — helps the app steer your art later);
 `vectorRoughness` 0–1 + `vectorSeed` (hand-drawn wobble). Path data must be
 valid SVG path within 24,000 chars using absolute commands for reliability.
-Connected-component tracing (opt-in, default stays merged): the Logo DNA trace emits one merged path per color unless connected-components mode splits each color into its regions (2–16 vector layers, area-ordered, specks dropped, each path within the 24,000-char / 2,048-node caps).
+Connected-component tracing (opt-in, default stays merged): Vector Trace Engine v2 (`traceImageToVectors`) emits one merged path per color unless connected-components mode splits each color into its regions (2–16 vector layers, area-ordered, specks dropped, each path within the 23,000-char / 1,900-node auto-budgets).
 Vector booleans + Sheet3D relief: `vector:union|subtract|intersect|exclude` fuse selected vectors (also toolbar buttons in Vector Studio); the `liftVectorsToSheet3d` studio operation lifts 1–16 vector layers into `Sheet3D` relief `model3d` layers directly above their sources on the same beat (options `hideSource` default true, `extrudeDepth` 0–2 default 0, `material3d` default `fresnelGlass`; sources hidden, never deleted).
 
 ### 3.3 `vectorModifiers[]` — exact JSON schema (copy-pasteable)
@@ -511,9 +517,12 @@ _(`model3d` 3D assembly documentation omitted in 2D-only pack; fetch `/llms-full
 ## 5. Advanced motion (optional)
 
 - `motionKeyframes`: `[{ id, timeSec (0–30, within beat), channel, value, easing }]`,
-  channels: `x` `y` `scale` `rotationDeg` `opacity` `widthPct` `vectorTrimStart`
-  `vectorTrimEnd` `vectorRepeaterCopies` `vectorStrokeWidth` `morphProgress`
-  `rot3dX` `rot3dY` `zDepth` `formationProgress` `letterSpacingEm`. Ids unique per layer. An `auto` keyframe easing inherits the layer/document/Skill; authored explicit keyframe easing stays intact. The native TypeScript motion floor enriches still heroes with restrained motion without WASM or a Python sandbox.
+  channels (exact `motionChannelSchema` order): `x` `y` `scale` `rotationDeg`
+  `opacity` `widthPct` `blurPx` `vectorTrimStart` `vectorTrimEnd`
+  `vectorRepeaterCopies` `vectorStrokeWidth` `morphProgress` `rot3dX` `rot3dY`
+  `rot3dZ` `zDepth` `perspectivePx` `formationProgress` `letterSpacingEm`
+  `scrollX` `scrollY` `heightPct` `cornerRadiusPx` `explodeProgress`
+  `glbClipProgress` (last two v0.13.5, both 0–1). Ids unique per layer. An `auto` keyframe easing inherits the layer/document/Skill; authored explicit keyframe easing stays intact. The native TypeScript motion floor enriches still heroes with restrained motion without WASM or a Python sandbox.
 - **Unified text range animator (`textRangeAnimator`)**: one shared evaluator drives per-unit (`character` | `word` | `line`) `opacity`, rise, `blurPx`, `scale`, `rotationDeg` plus `letterSpacingEm` over the entrance window. Cascade order comes from `origin` (`leading` first-to-last, `center` center-out, `edges` edges-in, `randomSeeded` deterministic shuffle by `seed`); per-unit weight shape comes from `shape` (`rampUp` linear rise, `triangle` up-down wave, `smooth` eased). `startPct`/`endPct` bound the cascade window, `offsetPct` shifts it; every unit settles by the window end with defaults. Presets: `baselineMaskRise` (overflow-cropped word risers), `trackingPull` (wide-to-settled tracking pull), `wordStagger` (classic word cascade), `charWave` (character triangle wave). Applies on `wordStagger` / `wordFocusDim` / `letterWave` / `none` (and any non-cascade entrance); `typewriter`, `scrambleDecode` and `highlightSweep` keep their legacy cascades. Stage preview and MP4 export evaluate the same poses.
 - `motionModifiers`: `[{ id, kind: "oscillate"|"pulse"|"spin"|"drift"|"bounce", channel: "x"|"y"|"scale"|"rotationDeg"|"opacity", amplitude, frequencyHz, phaseDeg, seed }]`.
 - `pathMotion`: `{ pathLayerId (same beat), startSec, durationSec, startProgress, endProgress, orientToPath, easing }`.
@@ -528,7 +537,7 @@ _(`model3d` 3D assembly documentation omitted in 2D-only pack; fetch `/llms-full
 
 - **Deterministic motion blur:** document `motionBlur` and per-layer override use `{ enabled, shutterAngleDeg: 0..360, samples: 4..12 }` (default `180`, `8`). Legacy samples 13..16 remain valid and are capped to 12 at render time. Stage/export sample actual keyframes, parent motion, entrance and `motionTarget` drift (`dxPct`/`dyPct`/`dScale`/`dRotDeg`; aliases `dx`/`dy`/`dRot` are accepted) at document FPS. Layer `enabled: false` overrides a document default.
 - **2D frame clipping and 3D transforms:** `clipContent: true` clips a layer frame; `cornerRadiusPx` (0..256, optional) rounds it, falling back to legacy `glassmorphic.cornerRadius`. `vectorClipPathData` plus `vectorMaskMode` (`clip`, `alpha`, `luminance`, `inverted`; a path alone implies `clip`) masks the frame in `vectorViewBox` coordinates. Ordinary 2D layers now honor static and keyframed `rot3dX`/`rot3dY`/`rot3dZ`; `perspectivePx` (120..4000, default 960) is also keyframeable.
-- **3D environment:** `background.envPreset: "studioSoftbox" | "highContrastChrome" | "warmEditorial" | "darkNeon"` and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set these fields plus `envBounceColor`/`envBounceIntensity`. A valid bounce color is exactly `#RRGGBB`; intensity is `0..2` (default `0.6`, `0` disables). Precedence is layer > enabled beat override > document, independently per bounce field. Omission preserves the neutral/preset HDRI; a legacy `reflectionEnv: "none"` remains a reflection opt-out unless the layer selects an `envPreset`. `Primitive3D` adds `primitiveShape: "torusKnot"`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields and tube radius range; Tube3D retains its legacy effective radius clamp (0.01–0.3).
+- **3D environment:** `background.envPreset: "studioSoftbox" | "highContrastChrome" | "warmEditorial" | "darkNeon" | "luxuryStripStudio"` and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set these fields plus `envBounceColor`/`envBounceIntensity`. A valid bounce color is exactly `#RRGGBB`; intensity is `0..2` (default `0.6`, `0` disables). Precedence is layer > enabled beat override > document, independently per bounce field. Omission preserves the neutral/preset HDRI; a legacy `reflectionEnv: "none"` remains a reflection opt-out unless the layer selects an `envPreset`. `Primitive3D` adds `primitiveShape: "torusKnot"`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields and tube radius range; Tube3D retains its legacy effective radius clamp (0.01–0.3). Advanced `pbrOverrides` (v0.13.5): `anisotropy` 0–1, `anisotropyRotation` 0–6.283, `ior` 1–2.5, `thickness` 0–5, `attenuationColor` exact `#RRGGBB`, `attenuationDistance` 0–100, `dispersion` 0–1 — all optional, omitted → legacy shading.
 - **3D/2D stacking:** model3d `renderPlane: "behind2d" | "above2d"` (default `behind2d`). Optional document/beat `foregroundSplitZ` (−240..240) places implicit `model3d` layers with `z > foregroundSplitZ` in the above pass; explicit `renderPlane` overrides that classification. The above pass is inserted after 2D layers with `z <= foregroundSplitZ` and before higher-z 2D layers; without a split, it is above all beat 2D. Persistent `aboveBeat` global layers and post-FX remain above every 3D pass. `shadow: "elevated"` or a custom object is an alpha-derived soft drop shadow directly under the above-2D WebGL artwork in Stage and MP4 Export; it is independent of ground `castShadow3d`.
 - `globalLayers` (document level, max 16, unique `id`s): persistent overlays drawn over or under every beat in `beatRange: [from, to]` (1-based, inclusive; omitted = every beat). `placement: "aboveBeat"` (default) or `"belowBeat"`. Text may use `{{beat.index}}`, `{{beat.total}}`, `{{beat.sectionLabel}}`, `{{format.fps}}` and `{{doc.title}}`. Counter/FPS chrome reflects the project FPS. Global-to-global parent references and nested auto-layout are supported; descendants inherit parent placement/range eligibility. Overlays are non-interactive, cannot use 3D or rig kinds, and cannot parent or path-follow beat layers.
 - `states` (per layer, max 8): timed sub-beat changes `{ atSec 0–30, durationSec 0–4, easing, text?, customColor?, scaleMul 0.25–3.5?, opacity 0–1?, rotateDeg -180–180? }`. Numbers ease from the previous state; text and colour swap when the state starts.
@@ -632,7 +641,7 @@ PART 4 — DESIGN RULES (2D QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.13.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -826,6 +835,8 @@ See the single canonical list in the Project JSON spec, section 5c (slash line-b
 - **Plan-UI copy ban:** `APPROVE TO BUILD`, `END OF PLAN`, `Reject to revise`, `Approve this plan` are workflow chrome — they must never appear in titles, on-screen text or `voiceoverLine`. The sanitizer blocks them deterministically.
 - **Review = one vision pass:** render the Settled contact sheet (≤1400px), run the Vision Storyboard Critic once (≤3 findings), repair via `replaceBeatAtomic` (single-Undo, auto-rollback on regression). Never loop a blind text-only Judge per beat.
 - **Lossless edits only:** sanitize clamps and converts with notices — it never silently deletes a layer; unknown `componentRef`s return explicit valid-ID errors.
+- **Quota-Saver batching (default ON):** build 3–5 SceneTree beats per request via `composeBeatsFromSceneTrees`; trust the Token/Request Budget HUD (honest per-call request/token/cached counts) and stop at a daily-429 halt — never fire Beat N+1 into a dead quota.
+- **Look-Dev before the batch (optional +1 call):** when the "Look-Dev Beat 1 First" toggle is on, review the 2–3 compiled Beat-1 studies and pick one direction before Beats 2–N build — the chosen study's grammar locks into the batch.
 
 ## 10. Self-check before returning the JSON
 

@@ -26,6 +26,8 @@ const VALID_EASINGS: ReadonlySet<string> = new Set<LayerEasing>([
   'springBouncy',
   'overshootSnap',
   'elasticBounce',
+  'step',
+  'stepEnd',
 ]);
 
 function clamp(n: number, min: number, max: number): number {
@@ -40,6 +42,7 @@ function resolveLayerEasing(easingFamily: string): LayerEasing {
   if (VALID_EASINGS.has(easingFamily)) return easingFamily as LayerEasing;
   const lower = easingFamily.toLowerCase();
   if (lower.includes('elastic')) return 'elasticBounce';
+  if (lower.includes('step')) return lower.includes('end') ? 'stepEnd' : 'step';
   if (lower.includes('overshoot') || lower.includes('snap')) return 'overshootSnap';
   if (lower.includes('bouncy') || lower.includes('tactile')) return 'springBouncy';
   if (lower.includes('spring')) return 'springGentle';

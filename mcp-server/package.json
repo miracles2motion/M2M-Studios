@@ -1,0 +1,23 @@
+{
+  "name": "@m2m-studio/mcp-server",
+  "version": "0.13.4",
+  "description": "MCP server for M2M Studio — 13 tools, 2 resources, 2 prompts over stdio and Streamable HTTP (POST /mcp). Zero dependencies beyond the official Model Context Protocol SDK.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "m2m-mcp": "src/index.ts"
+  },
+  "scripts": {
+    "start": "npx tsx src/index.ts",
+    "start:stdio": "npx tsx src/index.ts --stdio",
+    "start:http": "npx tsx src/index.ts --http"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^3.25.76",
+    "zod-to-json-schema": "^3.24.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.0"
+  }
+}

@@ -317,7 +317,7 @@ export const primitive3dShapeSchema = z.enum([
   'roundedCube', 'sphere', 'cylinder', 'coin', 'torus', 'torusKnot', 'capsule', 'plane', 'phone',
 ]);
 export type Primitive3DShape = z.infer<typeof primitive3dShapeSchema>;
-export const envPresetSchema = z.enum(['studioSoftbox', 'highContrastChrome', 'warmEditorial', 'darkNeon']);
+export const envPresetSchema = z.enum(['studioSoftbox', 'highContrastChrome', 'warmEditorial', 'darkNeon', 'luxuryStripStudio']);
 export type EnvPreset = z.infer<typeof envPresetSchema>;
 
 export const primitive3dFaceSchema = z.enum(['front', 'back', 'left', 'right', 'top', 'bottom']);
@@ -328,6 +328,10 @@ export const primitive3dIconSlugSchema = z.enum([
 export const DEFAULT_PRIMITIVE_3D_COLOR = '#6C4CF1';
 export const DEFAULT_VOXEL_PARTICLE_PALETTE = ['#84CC16', '#8B5CF6'] as const;
 export const DEFAULT_FACE_DECAL_COLOR = '#FFFFFF';
+/** Macro 3D Phase 3 (v0.13.7): UI defaults for PBR attenuation + machined surface patterns. */
+export const DEFAULT_ATTENUATION_COLOR = '#FFFFFF';
+export const DEFAULT_PATTERN_PRIMARY_COLOR = '#8A93A5';
+export const DEFAULT_PATTERN_SECONDARY_COLOR = '#4B5261';
 export const DEFAULT_FACE_DECAL_BACKGROUND_COLOR = '#241C3D';
 const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex color.');
 
@@ -376,7 +380,7 @@ export const rigPartSchema = z.object({
   geometryPathData: z.string().max(16000).optional(),
   extrudeDepth: z.number().min(0.02).max(2).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
-  tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
+  tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(128).optional(),
   tubeRadius: z.number().min(0.005).max(0.5).optional(),
   colorSlot: z.enum(['body', 'belly', 'accent', 'ink', 'paper', 'metal']).default('body'),
   offsetX: z.number().min(-100).max(100).default(0),
@@ -532,6 +536,8 @@ export const layerEasingSchema = z.enum([
   'springBouncy',
   'overshootSnap',
   'elasticBounce',
+  'step',
+  'stepEnd',
 ]);
 export type LayerEasing = z.infer<typeof layerEasingSchema>;
 
@@ -806,10 +812,10 @@ export const layerSoundCueSchema = z.enum([
 export type LayerSoundCue = z.infer<typeof layerSoundCueSchema>;
 
 /* Phase 5 — Motion Systems: explicit, independently timed property keyframes (not entrance presets). */
-export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx']);
+export const motionChannelSchema = z.enum(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'morphProgress', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx', 'explodeProgress', 'glbClipProgress']);
 export type MotionChannel = z.infer<typeof motionChannelSchema>;
 
-export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold', 'expoOut', 'expoInOut', 'quintOut', 'quintInOut']);
+export const motionEasingSchema = z.enum(['linear', 'easeIn', 'easeOut', 'easeInOut', 'springGentle', 'springBouncy', 'overshootSnap', 'elasticBounce', 'hold', 'expoOut', 'expoInOut', 'quintOut', 'quintInOut', 'step', 'stepEnd']);
 export type MotionEasing = z.infer<typeof motionEasingSchema>;
 
 export const springSpecSchema = z.object({
@@ -999,11 +1005,19 @@ export const pbrOverridesSchema = z.object({
   iridescenceIOR: z.number().min(1).max(2.33).optional(),
   envMapIntensity: z.number().min(0).max(2).optional(),
   specularIntensity: z.number().min(0).max(1).optional(),
+  // Macro 3D (v0.13.5): advanced PBR (three MeshPhysicalMaterial).
+  anisotropy: z.number().min(0).max(1).optional(),
+  anisotropyRotation: z.number().min(0).max(6.283).optional(),
+  ior: z.number().min(1).max(2.5).optional(),
+  thickness: z.number().min(0).max(5).optional(),
+  attenuationColor: hexColorSchema.optional(),
+  attenuationDistance: z.number().min(0.01).max(10).optional(),
+  dispersion: z.number().min(0).max(1).optional(),
 });
 export type PbrOverrides = z.infer<typeof pbrOverridesSchema>;
 
 export const proceduralSurfacePatternSchema = z.object({
-  kind: z.enum(['veins', 'stripes', 'scales', 'cells']),
+  kind: z.enum(['veins', 'stripes', 'scales', 'cells', 'brushedLinear', 'brushedRadial', 'wovenCarbon', 'knurledDiamond', 'machinedStripes']),
   primaryColor: hexColorSchema,
   secondaryColor: hexColorSchema,
   scale: z.number().min(1).max(32).default(6),
@@ -1024,6 +1038,63 @@ export const surfaceMapSchema = z.object({
   proceduralPattern: proceduralSurfacePatternSchema.optional(),
 });
 export type SurfaceMap = z.infer<typeof surfaceMapSchema>;
+
+/** Macro 3D (v0.13.5): per-part exploded-assembly transform, gated by layer.explodeProgress. */
+export const partExplodeConfigSchema = z.object({
+  offset: z.tuple([z.number().min(-6).max(6), z.number().min(-6).max(6), z.number().min(-6).max(6)]),
+  rotDeg: z.number().min(-360).max(360).optional(),
+  scaleMul: z.number().min(0.1).max(3).optional(),
+  startPct: z.number().min(0).max(0.95).optional(),
+  endPct: z.number().min(0.05).max(1).optional(),
+  easing: layerEasingSchema.optional(),
+  bezier: easingBezierSchema.optional(),
+}).superRefine((cfg, ctx) => {
+  if ((cfg.startPct ?? 0) >= (cfg.endPct ?? 1)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['endPct'], message: 'explode endPct must be greater than startPct.' });
+});
+export type PartExplodeConfig = z.infer<typeof partExplodeConfigSchema>;
+
+export const partMotionChannelSchema = z.enum(['posX', 'posY', 'posZ', 'rotX', 'rotY', 'rotZ', 'scale', 'opacity', 'spinSpeed']);
+export type PartMotionChannel = z.infer<typeof partMotionChannelSchema>;
+
+const PART_CHANNEL_BOUNDS: Record<PartMotionChannel, { min: number; max: number }> = {
+  posX: { min: -12, max: 12 }, posY: { min: -12, max: 12 }, posZ: { min: -12, max: 12 },
+  rotX: { min: -720, max: 720 }, rotY: { min: -720, max: 720 }, rotZ: { min: -720, max: 720 },
+  scale: { min: 0.01, max: 10 }, opacity: { min: 0, max: 1 }, spinSpeed: { min: -8, max: 8 },
+};
+
+export const partMotionKeyframeSchema = z.object({
+  id: z.string().min(1).max(120),
+  timeSec: z.number().min(0).max(30),
+  channel: partMotionChannelSchema,
+  value: z.number().min(-10000).max(1000000),
+  easing: layerEasingSchema.optional(),
+  bezier: easingBezierSchema.optional(),
+}).superRefine((key, ctx) => {
+  const bounds = PART_CHANNEL_BOUNDS[key.channel];
+  if (key.value < bounds.min || key.value > bounds.max) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['value'], message: `${key.channel} must be between ${bounds.min} and ${bounds.max}.` });
+  }
+});
+export type PartMotionKeyframe = z.infer<typeof partMotionKeyframeSchema>;
+
+/* Macro 3D Phase 2 (v0.13.6): declarative named sub-mesh control for uploaded
+   CustomGlb models (proposal 5.2). `explode` reuses the Group3D PartExplode
+   config (driven by the layer's explodeProgress); `oscillate` reuses the
+   Group3D 6-DOF oscillate schema; `coupledToPartId` names a sibling override. */
+export const glbNodeOverrideSchema = z.object({
+  nodeName: z.string().min(1).max(120),
+  explode: partExplodeConfigSchema.optional(),
+  spinAxis: z.enum(['x', 'y', 'z']).optional(),
+  spinSpeed: z.number().min(-8).max(8).optional(),
+  coupledToPartId: z.string().min(1).max(120).optional(),
+  gearRatio: z.number().min(-32).max(32).optional(),
+  oscillate: group3dOscillateSchema.optional(),
+  motionKeyframes: z.array(partMotionKeyframeSchema).max(64).optional(),
+  visible: z.boolean().optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  pbr: pbrOverridesSchema.optional(),
+});
+export type GlbNodeOverride = z.infer<typeof glbNodeOverrideSchema>;
 
 export const group3dPartSchema = z.object({
   id: z.string().min(1).max(60),
@@ -1047,13 +1118,13 @@ export const group3dPartSchema = z.object({
   extrudeDepth: z.number().min(0).max(2).optional(),
   bevelSize: z.number().min(0).max(0.4).optional(),
   bevelThickness: z.number().min(0).max(0.4).optional(),
-  bevelSegments: z.number().int().min(1).max(8).optional(),
+  bevelSegments: z.number().int().min(1).max(12).optional(),
   subdivisions: z.number().int().min(0).max(4).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
-  tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
+  tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(128).optional(),
   tubeRadius: z.number().min(0.005).max(0.5).optional(),
   tubeTaper: z.number().min(0).max(1).optional(),
-  geometrySegments: z.number().int().min(8).max(96).optional(),
+  geometrySegments: z.number().int().min(8).max(128).optional(),
   pointWeight: z.number().min(0).max(1).optional(),
   text3dString: z.string().max(48).optional(),
   text3dFontFamily: z.string().max(120).optional(),
@@ -1079,6 +1150,14 @@ export const group3dPartSchema = z.object({
   oscillate: group3dOscillateSchema.optional(),
   deform3d: deform3dSchema.optional(),
   spinSpeed: z.tuple([z.number().min(-5).max(5), z.number().min(-5).max(5), z.number().min(-5).max(5)]).optional(),
+  // Macro 3D (v0.13.5): exploded-assembly config (gated by layer.explodeProgress).
+  explode: partExplodeConfigSchema.optional(),
+  // Gear coupling: this part spins with its parent's motionKeyframes.rot* about couplingAxis.
+  coupledToPartId: z.string().min(1).max(60).optional(),
+  gearRatio: z.number().min(-32).max(32).optional(),
+  couplingAxis: z.enum(['x', 'y', 'z']).optional(),
+  // Per-part keyframes (pos/rot/scale/opacity/spin), beat-local time like layer keyframes.
+  motionKeyframes: z.array(partMotionKeyframeSchema).max(64).optional(),
   /* Phase C (R5.8): GLB intelligence. A hinge swings a part about its own pivot
      by an angle that eases in over the beat; a translate slides it along an
      axis. Both are pure functions of beat progress, so Stage and export agree. */
@@ -1542,7 +1621,7 @@ export const stageLayerSchema = z.object({
   text3dFontSize: z.number().min(16).max(400).default(120),
   thingInstance: thingInstanceSchema.optional(),
   partTemplates3d: z.record(z.string().min(1).max(60), group3dPartTemplateSchema).optional(),
-  parts3d: z.array(group3dPartSchema).min(1).max(64).optional(),
+  parts3d: z.array(group3dPartSchema).min(1).max(128).optional(),
   /* Phase C (R5.8): explode a Group3D. Every part slides outward from the group
      centre by `distance` times its own direction, eased over the beat. */
   explode3d: z
@@ -1571,12 +1650,21 @@ export const stageLayerSchema = z.object({
   zDepth: z.number().min(-240).max(240).default(0),
   perspectivePx: z.number().min(120).max(4000).default(960),
   spinSpeed: z.number().min(-3).max(3).default(0),
+  // Macro 3D (v0.13.5): exploded-assembly progress on model3d layers (keyframeable).
+  explodeProgress: z.number().min(0).max(1).optional(),
   castShadow3d: z.boolean().default(true),
   // Phase 2c 3D fidelity (absent = legacy 1.06 exposure / 2.15 key):
   exposure3d: z.number().min(0.4).max(2.2).optional(),
   keyLightIntensity3d: z.number().min(0).max(5).optional(),
   shadowSoftness3d: z.number().min(1).max(12).optional(),
   glbDataUrl: z.string().optional(),
+  // Macro 3D Phase 2 (v0.13.6): deterministic GLB clip scrubbing + per-node overrides.
+  glbClipName: z.string().max(120).optional(),
+  glbClipIndex: z.number().int().min(0).max(63).optional(),
+  glbClipProgress: z.number().min(0).max(1).optional(),
+  glbClipMode: z.enum(['keyframed', 'playOnce', 'loop', 'pingPong']).optional(),
+  glbClipSpeed: z.number().min(-4).max(4).optional(),
+  glbNodeOverrides: z.array(glbNodeOverrideSchema).max(64).optional(),
   primitiveShape: primitive3dShapeSchema.default('roundedCube'),
   knotP: z.number().int().min(1).max(12).default(2),
   knotQ: z.number().int().min(1).max(12).default(3),
@@ -1631,10 +1719,10 @@ export const stageLayerSchema = z.object({
   extrudeDepth: z.number().min(0).max(2).default(0.25),
   bevelSize: z.number().min(0).max(0.4).optional(),
   bevelThickness: z.number().min(0).max(0.4).optional(),
-  bevelSegments: z.number().int().min(1).max(8).optional(),
+  bevelSegments: z.number().int().min(1).max(12).optional(),
   subdivisions: z.number().int().min(0).max(4).optional(),
   latheProfile: z.array(z.object({ r: z.number().min(0).max(2), y: z.number().min(-2).max(2) })).min(2).max(64).optional(),
-  tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(64).optional(),
+  tubePoints: z.array(z.object({ x: z.number().min(-3).max(3), y: z.number().min(-3).max(3), z: z.number().min(-3).max(3) })).min(2).max(128).optional(),
   tubeRadius: z.number().min(0.005).max(0.5).default(0.06),
   tubeTaper: z.number().min(0).max(1).default(0),
   // World engine H: layers in the same beat with the same frameId share one centre and scale (tentacles around a bell).
@@ -1645,7 +1733,7 @@ export const stageLayerSchema = z.object({
   csgToolShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).default('sphere'),
   csgToolOffset: z.tuple([z.number().min(-0.6).max(0.6), z.number().min(-0.6).max(0.6), z.number().min(-0.6).max(0.6)]).default([0.35, 0.2, 0]),
   csgToolScale: z.number().min(0.2).max(1.2).default(0.8),
-  geometrySegments: z.number().int().min(8).max(96).default(32),
+  geometrySegments: z.number().int().min(8).max(128).default(32),
 
   // Layer effects (Stage: CSS filter/drop-shadow/backdrop-filter; export: Canvas2D equivalents).
   shadow: layerShadowSchema.optional(),
@@ -1769,6 +1857,47 @@ export const stageLayerSchema = z.object({
 });
 export type StageLayer = z.infer<typeof stageLayerSchema>;
 
+/** Macro 3D (v0.13.5): a target reference resolves to a layer (and optional part) at evaluation time. */
+export const cameraTargetRefSchema = z.object({
+  layerId: z.string().min(1).max(60),
+  partId: z.string().min(1).max(60).optional(),
+  offset: z.tuple([z.number().min(-6).max(6), z.number().min(-6).max(6), z.number().min(-6).max(6)]).optional(),
+});
+export type CameraTargetRef = z.infer<typeof cameraTargetRefSchema>;
+
+/** Macro 3D (v0.13.5): one timed spline stop (2-16 per path). `atPct` must strictly increase. */
+export const cameraStopSchema = z.object({
+  atPct: z.number().min(0).max(1),
+  position: z.object({
+    x: z.number().min(-12).max(12),
+    y: z.number().min(-12).max(12),
+    z: z.number().min(-12).max(12),
+  }),
+  lookAt: z.object({
+    x: z.number().min(-12).max(12),
+    y: z.number().min(-12).max(12),
+    z: z.number().min(-12).max(12),
+  }).optional(),
+  lookAtTarget: cameraTargetRefSchema.optional(),
+  focusTarget: cameraTargetRefSchema.optional(),
+  focalLengthMm: z.number().min(16).max(200).optional(),
+  rollDeg: z.number().min(-45).max(45).optional(),
+  aperture: z.number().min(1.2).max(16).optional(),
+  dof: z.number().min(0).max(1).optional(),
+  focusDistance: z.number().min(0).max(1).optional(),
+  easing: layerEasingSchema.optional(),
+  bezier: easingBezierSchema.optional(),
+});
+export type CameraStop = z.infer<typeof cameraStopSchema>;
+
+/** Validates a stop list: strictly increasing atPct (bounds already enforced by the schema). */
+export function cameraStopListIssue(stops: ReadonlyArray<{ atPct: number }>): string | undefined {
+  for (let i = 1; i < stops.length; i++) {
+    if (stops[i].atPct <= stops[i - 1].atPct) return `splineStops atPct must strictly increase (stop ${i} is not after stop ${i - 1}).`;
+  }
+  return undefined;
+}
+
 /** Camera 2.0: within-beat moves in the pro model (push/pull/pan/tilt/orbit/handheld/dolly-zoom). */
 export const cameraMoveSchema = z.enum(['static', 'pushIn', 'pullOut', 'panLeft', 'panRight', 'tiltUp', 'tiltDown', 'orbitLeft', 'orbitRight', 'handheld', 'dollyZoom']);
 export type CameraMove = z.infer<typeof cameraMoveSchema>;
@@ -1835,6 +1964,20 @@ export const cameraRigSchema = z.object({
     z: z.number().min(-12).max(12),
   })).min(2).max(8).optional(),
   splineFocalMm: z.array(z.number().min(16).max(200)).min(2).max(8).optional(),
+  // Macro 3D (v0.13.5): near/far planes. Absent = the legacy rig (0.1 / 60);
+  // authored values clamp to these bounds and auto-tighten together on macro shots.
+  nearPlane: z.number().min(0.002).max(1).optional(),
+  farPlane: z.number().min(5).max(500).optional(),
+  // Authoring space for splineStops positions/targets. localToLayer requires spaceLayerId.
+  cameraSpace: z.enum(['world', 'localToLayer']).optional(),
+  spaceLayerId: z.string().min(1).max(60).optional(),
+  spaceInheritRotation: z.boolean().optional(),
+  // Live look-at / focus targets (world distance feeds DOF). lagSec blends from the
+  // rest pose to the live target across 0..0.5s from the beat start (deterministic).
+  lookAtTarget: cameraTargetRefSchema.extend({ lagSec: z.number().min(0).max(0.5).optional() }).optional(),
+  focusTarget: cameraTargetRefSchema.extend({ lagSec: z.number().min(0).max(0.5).optional() }).optional(),
+  // Macro 3D: timed stops take precedence over splinePoints / splineLookAt / splineFocalMm.
+  splineStops: z.array(cameraStopSchema).min(2).max(16).optional(),
 });
 export type CameraRig = z.infer<typeof cameraRigSchema>;
 
@@ -2087,6 +2230,46 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
       cursor = beat.layers.find((candidate) => candidate.id === cursor)?.parentLayerId;
     }
   }
+  // Macro 3D (v0.13.5): camera stop monotonicity + local-space requirement + live target refs.
+  const stops = beat.camera?.splineStops;
+  if (stops) {
+    const stopIssue = cameraStopListIssue(stops);
+    if (stopIssue) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['camera', 'splineStops'], message: stopIssue });
+  }
+  if (beat.camera?.cameraSpace === 'localToLayer' && !beat.camera.spaceLayerId) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['camera', 'spaceLayerId'], message: 'spaceLayerId is required when cameraSpace is localToLayer.' });
+  }
+  const checkTargetRef = (ref: { layerId: string; partId?: string } | undefined, field: 'lookAtTarget' | 'focusTarget') => {
+    if (!ref) return;
+    const layer = beat.layers.find((candidate) => candidate.id === ref.layerId);
+    if (!layer) { ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['camera', field, 'layerId'], message: `camera.${field} references missing layer ${ref.layerId}.` }); return; }
+    if (ref.partId && layer.parts3d && !layer.parts3d.some((part) => part.id === ref.partId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['camera', field, 'partId'], message: `camera.${field} references missing part ${ref.partId}.` });
+    }
+  };
+  checkTargetRef(beat.camera?.lookAtTarget, 'lookAtTarget');
+  checkTargetRef(beat.camera?.focusTarget, 'focusTarget');
+  for (const stop of stops ?? []) {
+    checkTargetRef(stop.lookAtTarget, 'lookAtTarget');
+    checkTargetRef(stop.focusTarget, 'focusTarget');
+  }
+  for (const layer of beat.layers) {
+    if (layer.parts3d) {
+      for (const part of layer.parts3d) {
+        if (part.coupledToPartId && !layer.parts3d.some((candidate) => candidate.id === part.coupledToPartId)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'parts3d'], message: `Part ${part.id} couples to missing part ${part.coupledToPartId}.` });
+        }
+      }
+    }
+    if (layer.glbNodeOverrides) {
+      const nodeNames = new Set(layer.glbNodeOverrides.map((override) => override.nodeName));
+      for (const override of layer.glbNodeOverrides) {
+        if (override.coupledToPartId && !nodeNames.has(override.coupledToPartId)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'glbNodeOverrides'], message: `GLB node ${override.nodeName} couples to missing node override ${override.coupledToPartId}.` });
+        }
+      }
+    }
+  }
 });
 export type BeatNode = z.infer<typeof beatNodeSchema>;
 
@@ -2199,7 +2382,7 @@ export const motionDocSchema = z.object({
       x: z.number().min(-12).max(12),
       y: z.number().min(-12).max(12),
       z: z.number().min(-12).max(12),
-    })).min(2).max(8),
+    })).min(2).max(8).optional(),
     // Milestone B (Phase 5 item 5): film-wide spline lookAt + focal companions.
     lookAt: z.array(z.object({
       x: z.number().min(-12).max(12),
@@ -2207,6 +2390,21 @@ export const motionDocSchema = z.object({
       z: z.number().min(-12).max(12),
     })).min(2).max(8).optional(),
     focalMm: z.array(z.number().min(16).max(200)).min(2).max(8).optional(),
+    // Macro 3D (v0.13.5): timed stops take precedence over points/lookAt/focalMm.
+    stops: z.array(cameraStopSchema).min(2).max(16).optional(),
+    nearPlane: z.number().min(0.002).max(1).optional(),
+    farPlane: z.number().min(5).max(500).optional(),
+    cameraSpace: z.enum(['world', 'localToLayer']).optional(),
+    spaceLayerId: z.string().min(1).max(60).optional(),
+    spaceInheritRotation: z.boolean().optional(),
+  }).superRefine((path, ctx) => {
+    if (path.stops) {
+      const issue = cameraStopListIssue(path.stops);
+      if (issue) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['stops'], message: issue });
+    }
+    if (path.cameraSpace === 'localToLayer' && !path.spaceLayerId) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['spaceLayerId'], message: 'spaceLayerId is required when cameraSpace is localToLayer.' });
+    }
   }).optional(),
   // Phase 8: project-authored rig definitions (built-ins live in code; custom
   // rigs authored by owner/agent via defineRig persist here).
@@ -3095,6 +3293,8 @@ export const aiFlightEntrySchema = z.object({
   phase: z.enum(['clarify', 'storyboard', 'build', 'judge', 'patch', 'vision_ref', 'tts', 'bg_gen', 'keytest']),
   provider: z.string(),
   model: z.string(),
+  /** Role-Based Multi-Model Routing (proposal 3.1): which role resolved this call. */
+  role: z.enum(['planner', 'builder', 'visionCritic']).optional(),
   httpStatus: z.number().nullable(),
   timing: z.object({
     ttftMs: z.number().nullable(),
@@ -3106,6 +3306,8 @@ export const aiFlightEntrySchema = z.object({
     .object({
       promptTokens: z.number().optional(),
       completionTokens: z.number().optional(),
+      /** Prompt-cache read tokens actually served by the provider (honest telemetry, proposal 0.5.4). */
+      cachedTokens: z.number().optional(),
       reasoningCharsStripped: z.number().optional(),
     })
     .optional(),

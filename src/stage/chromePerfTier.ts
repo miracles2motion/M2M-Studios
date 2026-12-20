@@ -3,6 +3,8 @@ export type ResolvedChromePerfTier = 'low' | 'balanced' | 'cinema';
 
 export interface ChromeTierProfile {
   tier: ResolvedChromePerfTier;
+  /** Macro 3D vertex budget for procedural geometry built under this tier. */
+  maxVertices: number;
   maxDpr: number;
   shadows: boolean;
   shadowMapSize: number;
@@ -109,6 +111,7 @@ export function getChromeTierProfile(tier: ResolvedChromePerfTier): ChromeTierPr
     case 'low':
       return {
         tier: 'low',
+        maxVertices: 60_000,
         maxDpr: 1,
         shadows: false,
         shadowMapSize: 512,
@@ -122,6 +125,7 @@ export function getChromeTierProfile(tier: ResolvedChromePerfTier): ChromeTierPr
     case 'balanced':
       return {
         tier: 'balanced',
+        maxVertices: 120_000,
         maxDpr: 1.5,
         shadows: true,
         shadowMapSize: 512,
@@ -135,6 +139,7 @@ export function getChromeTierProfile(tier: ResolvedChromePerfTier): ChromeTierPr
     case 'cinema':
       return {
         tier: 'cinema',
+        maxVertices: 200_000,
         maxDpr: 2,
         shadows: true,
         shadowMapSize: 1024,

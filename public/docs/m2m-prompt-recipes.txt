@@ -1,6 +1,6 @@
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.13.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -89,6 +89,23 @@ the traced palette, hide the source raster (opacity 0), and keep the
 outer silhouette intact — no specks < 15px², ≤12 layers. Then place the
 traced group inside the beat's HeroCanvas (0..1000 artboard) so reflow
 keeps it aspect-locked.
+```
+
+## Recipe 9 — Drive a live Studio session over MCP
+
+```
+Connect your agent to the M2M Studio MCP Server (v0.13.3 shipped):
+
+  stdio:   npm run mcp:stdio          # local CLI transport
+  HTTP:    npm run mcp:http            # Streamable HTTP → POST http://localhost:8787/mcp
+
+Claude Code / Gemini CLI (mcpServers) or Cursor (.cursor/mcp.json):
+  "m2m": { "command": "npx", "args": ["tsx", "/path/to/M2M-Studios/mcp-server/src/index.ts"] }
+
+Then ask: "List the M2M resources, read m2m://docs/llms-full.txt, compose these two
+SceneTrees with composeBeatsFromSceneTrees, reflow the film to 9:16, and validate
+the exported MotionDoc." — 13 tools, 6 resources, 4 prompts; LLM-backed tools
+(look-dev, vision critic) answer with a requiresStudioSession envelope.
 ```
 
 ## Tips that measurably improve results

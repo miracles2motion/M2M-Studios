@@ -7,17 +7,22 @@ import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
 import { applyClearScreenReset, buildCoDirectorCacheBlocks, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, isTechnicalExplanationRequest, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn, visibleConversationReply } from '../ai/coDirectorBrain';
 import { buildCacheBlocks, type PromptCacheBlock } from '../ai/cachePolicy';
-import { buildBeatUserContext, buildStaticBuildContext, contextTier } from '../ai/buildContext';
-import { compileNativeBeat, extractNativeBeat } from '../ai/nativeBeat';
-import { classifyProviderError, computeRetryDelayMs, isVisionInputRejection, isVisionUnavailableReply } from '../ai/providerErrors';
+import { buildBatchUserContext, buildBeatUserContext, buildStaticBuildContext, contextTier } from '../ai/buildContext';
+import { compileNativeBeat, compileNativeBeats, extractNativeBeat } from '../ai/nativeBeat';
+import { classifyProviderError, computeRetryDelayMs, isDailyQuotaFailure, isVisionInputRejection, isVisionUnavailableReply } from '../ai/providerErrors';
+import { addSpend, emptyBuildSpend, estimateBuildSpend, formatLiveSpend, formatSpendSummary, BUILD_BATCH_SIZE, type BuildSpendLive } from '../ai/spendEstimate';
+import { buildCriticSystemPrompt, contactSheetToPngDataUrl, runVisionStoryboardCritic } from '../layout/visionCritic';
+import { buildStoryboardContactSheet } from '../layout/contactSheet';
+import { losslessSanitizeDoc } from '../layout/sanitizer';
+import { auditBeatGeometry } from '../layout/geometryAudit';
+import { replaceBeatAtomic } from '../layout/ratchet';
 import { isProviderCapacityFailure, isProviderRecoveryReason, PROVIDER_CAPACITY_BACKOFF_MS, providerRecoveryMessage } from '../ai/providerRecovery';
 import { applyTasteSkillToDoc, buildSkillPromptPack, enforceSkillRulesOnDoc, getSkillById, resolveNamedSkillRequest } from '../marketplace/tasteSkillsRegistry';
 import { autoFixLowContrastText, hydrateDocSkillComponents, pruneDuplicateSkillChrome } from '../ops/hydrateSkillComponents';
 import { describeDocChange, isPendingEditConfirmation, plainCommitMessage, scopeDocToBeat, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { analyzeReferenceVideoFile, buildReferenceCloneDecompositionPrompt } from '../ai/referenceVideoCloner';
-import { buildJudgeRevisionInstruction, describeChangedBeatsForJudge, judgeFixPolicy, runBlindJudge, type JudgeTransport } from '../ai/designJudge';
 import { streamByokOpenUI, type StreamOpenUIOutcome } from '../ai/streamClient';
-import { JUDGE_VERDICT_CONTRACT, noteStructuredOutputRejected, structuredOutputRejected } from '../ai/structuredOutput';
+import { noteStructuredOutputRejected, structuredOutputRejected } from '../ai/structuredOutput';
 import { cloneVisionGateMessage, enrichDiscoveredModel, resolveModelVision, subscribeVisionCapabilities, visionCapabilityRevision } from '../ai/modelCapabilityCatalog';
 import { computeMessageBudget, resolveRequestMaxOutputTokens } from '../ai/messageBudget';
 import { chatRailLibrary, buildStoryboardSystemPrompt, OpenUIRailCardRenderer } from '../openui/chatRailLibrary';
@@ -28,16 +33,17 @@ import { searchOpenverseCc0Audio, fetchCachedAudioBytes, resolveCuratedCc0MusicL
 import { requestAllBeatsTtsVoiceover } from '../audio/liveStudioAudioPlayer';
 import { completeRemainingVoiceover, remainingVoiceoverBeatIds } from '../audio/voiceoverState';
 import { markEndpointTextOnly } from '../stage/captureStageSnapshot';
-import { useStudioStore, type ByokConfig } from '../store/studioStore';
+import { useStudioStore, type ByokConfig, type LookDevStudy } from '../store/studioStore';
+import { buildLookDevUserPrompt, compileLookDevStudy, parseLookDevStudies } from '../ai/lookDev';
 import { getSharedTraceClient, rasterFromDataUrl } from '../vector/traceV2/traceClient';
 import { parseAssetLibrary, removeAsset, resolveProjectAsset } from '../assets/projectAssetLibrary';
-import { AI_PROVIDER_PRESETS, ensureIntentLedger, implementationPlanStatusSchema, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type ImplementationPlan, type MotionDoc, type ProjectRecord, type RailEntry } from '../types/motionDoc';
+import { AI_PROVIDER_PRESETS, ensureIntentLedger, implementationPlanStatusSchema, isDarkStageMood, type AIFlightEntry, type AspectRatio, type DiscoveredModel, type ImplementationPlan, type ImplementationPlanBeat, type MotionDoc, type ProjectRecord, type RailEntry } from '../types/motionDoc';
 import { extractOwnerDecision, guardFinishedBeats, buildHandoverPacket } from '../ai/continuity';
 import { advanceAfterHandover, advancePlanAfterCommit, applyRevisionPreservingProgress, awaitingBeat, beatsNeedingRehandover, buildPlanStructureInstruction, flagUnmetCloneContracts, formatPlanChecklist, formatPlanForPrompt, handOverPlan, isBuildRequest, isCompletePlanRequest, markBeatBuilding, markBeatNeedsChange, nextPendingBeat, planBeatReplacementRequested, planFromStoryboardCode, planSummaryText, preparePlanBeatRetry, reconcilePlanWithDoc, resolveBuildRetryTarget, tickAwaitingBeat, withBeatStatus, withPlanStatus } from '../ai/implementationPlan';
 import { applyModelBrief, draftCreativeBrief, enforceBriefTokens } from '../ai/creativeBrief';
 import { extractModelBriefStatement } from '../ai/modelBrief';
 import { REVIEW_SYSTEM_PROMPT, buildReviewInstruction, reviewVerdict } from '../ai/beatReview';
-import { auditBeatQuality, auditDocQuality, buildRepairInstruction, formatAuditSummary } from '../ai/qualityLoop';
+import { auditBeatQuality, auditDocQuality, formatAuditSummary } from '../ai/qualityLoop';
 import { dealMusicBed, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { applyLaunchFloor } from '../ai/launchFloor';
@@ -133,7 +139,7 @@ export function buildTruncationRetryPrompt(original: string): string {
 /** Historical API retained for callers; missing scenes are never fabricated. */
 export function enforceVectorSequencePostcondition(candidate: MotionDoc, _base: MotionDoc, _prompt: string): MotionDoc { return candidate; }
 
-interface Generation { phase?: 'storyboard' | 'build' | 'judge' | 'patch' | 'conversation'; id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; partialReply?: string; committedAny?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string } }
+interface Generation { phase?: 'storyboard' | 'build' | 'judge' | 'patch' | 'conversation'; id: string; project: ProjectRecord; signature: string; controller: AbortController; transactionId: string; replyId: string; attempt: number; committing: boolean; loggedRequests: Set<string>; prompt: string; failoverNote?: string; chunkedRebuild?: boolean; replyText?: string; partialReply?: string; committedAny?: boolean; lastAttempt?: { outcome: StreamOpenUIOutcome; system: string }; /** Live token/request spend for the pre-build HUD + Build Spend Summary (proposal 0.5.4). */ spend?: BuildSpendLive; spendStartedAt?: number; route?: { providerId: string; model: string; role?: 'planner' | 'builder' | 'visionCritic' } }
 
 type RailCardAction = { type: string; params: Record<string, unknown>; humanFriendlyMessage: string };
 
@@ -375,7 +381,17 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
   const configuredForStreaming = (config: ByokConfig) => Boolean(config.model.trim() && (config.apiKey.trim() || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/.test(config.baseUrl)));
   const canStream = configuredForStreaming(byok);
   const discovered = profiles[byok.providerId]?.discoveredModels.find((model) => model.id === byok.model);
+  const lookDevState = useStudioStore((s) => s.lookDev);
   const visionCapability = (config = state().byok) => resolveModelVision(config.providerId, config.model, config.visionPreference, state().byokProfiles[config.providerId]?.discoveredModels.find((model) => model.id === config.model), config.baseUrl);
+
+  /** Proposal 3.1: optional per-role model override from the BYOK Vault (unset = Primary model, zero-friction). */
+  const roleRoute = (role: 'planner' | 'builder' | 'visionCritic'): { byok: ByokConfig; discoveredModel: DiscoveredModel; role: 'planner' | 'builder' | 'visionCritic' } | undefined => {
+    const st = state();
+    const overrideModel = st.modelRoles?.[role];
+    if (!overrideModel || overrideModel === st.byok.model) return undefined;
+    const raw = st.byokProfiles[st.byok.providerId]?.discoveredModels.find((model) => model.id === overrideModel);
+    return { byok: { ...st.byok, model: overrideModel }, discoveredModel: enrichDiscoveredModel(st.byok.providerId, raw ?? { id: overrideModel, label: overrideModel }), role };
+  };
   const vision = () => visionCapability().allowed;
   const selectedVision = visionCapability(byok);
 
@@ -386,7 +402,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     if (echo) state().appendRailMessage('user', text);
     const ownerDecision = extractOwnerDecision(text); if (ownerDecision) state().recordIntentDecision(ownerDecision);
     const replyId = state().appendRailCard({ text: '' });
-    const g: Generation = { id: crypto.randomUUID(), project, signature: JSON.stringify(project.doc), controller: new AbortController(), transactionId, replyId, attempt: 0, committing: false, loggedRequests: new Set(), prompt: text };
+    const g: Generation = { id: crypto.randomUUID(), project, signature: JSON.stringify(project.doc), controller: new AbortController(), transactionId, replyId, attempt: 0, committing: false, loggedRequests: new Set(), prompt: text, spend: emptyBuildSpend(), spendStartedAt: Date.now() };
     generationRef.current = g; setIsStreaming(true); setRetryPrompt('');
     // Phase 2.5: conversation/draft turns report "responding" — never clobber an active build.
     if (project.implementationPlan?.status !== 'building') state().setAgentActivity({ kind: 'responding' });
@@ -452,17 +468,21 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     // Record the provider ACTUALLY used: after a failover the store's byok has
     // switched, while this turn's closures still hold the original (F12).
     const liveByok = state().byok;
-    state().recordAIFlight({ turnId: `${g.id}-${index}`, generationId: g.id, requestId: outcome.requestId, attemptIndex: index, at: Date.now(), phase, provider: liveByok.providerId, model: liveByok.model, httpStatus: outcome.httpStatus, finishReason: outcome.finishReason, inputChars: system.length, snapshot,
-      timing: { ttftMs: outcome.ttftMs, totalMs: outcome.totalMs, streamChunks: outcome.streamChunks, aborted: outcome.aborted }, usage: { promptTokens: outcome.promptTokens, completionTokens: outcome.completionTokens, reasoningCharsStripped: outcome.reasoningCharsStripped },
+    state().recordAIFlight({ turnId: `${g.id}-${index}`, generationId: g.id, requestId: outcome.requestId, attemptIndex: index, at: Date.now(), phase, role: g.route?.role, provider: g.route?.providerId ?? liveByok.providerId, model: g.route?.model ?? liveByok.model, httpStatus: outcome.httpStatus, finishReason: outcome.finishReason, inputChars: system.length, snapshot,
+      timing: { ttftMs: outcome.ttftMs, totalMs: outcome.totalMs, streamChunks: outcome.streamChunks, aborted: outcome.aborted }, usage: { promptTokens: outcome.promptTokens, completionTokens: outcome.completionTokens, cachedTokens: outcome.cachedPromptTokens, reasoningCharsStripped: outcome.reasoningCharsStripped },
       promptDigest: { systemPromptHash: digest(system), aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, beatCount: g.project.doc.beats.length, lockedPaths: Object.keys(g.project.doc.locks).filter((key) => g.project.doc.locks[key]) }, rawModelOutput: outcome.rawText,
       requestedMaxOutputTokens: outcome.requestedMaxOutputTokens, reasoningEffort: outcome.reasoningEffort, userPromptChars: outcome.userPromptChars, transport: outcome.transport, proxyDebug: outcome.proxyDebug,
       openUiParse: { validStatements: compiled?.telemetry.validStatements ?? 0, recoveredStatements: compiled?.telemetry.recoveredStatements ?? 0, syntaxWarnings: compiled?.telemetry.syntaxWarnings ?? [], unknownComponents: compiled?.telemetry.unknownComponents ?? [] },
       linterReactions: { autoHealed: compiled?.telemetry.autoHealed ?? [], rejectedOps: compiled?.telemetry.rejectedOps ?? [], autoRetryTriggered: retried }, error: outcome.error, execution, ...diagnostics }, g.project.id);
   };
-  const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel }, cacheBlocks?: PromptCacheBlock[], temperatureOverride?: number) => {
+  const request = async (g: Generation, system: string, text: string, imageDataUrl?: string, creative = false, override?: { byok: ByokConfig; discoveredModel?: DiscoveredModel; role?: 'planner' | 'builder' | 'visionCritic' }, cacheBlocks?: PromptCacheBlock[], temperatureOverride?: number) => {
     const activeByok = override?.byok ?? byok;
     const rawDiscovered = override ? override.discoveredModel : state().byokProfiles[activeByok.providerId]?.discoveredModels.find((model) => model.id === activeByok.model) ?? discovered;
     const activeDiscovered = enrichDiscoveredModel(activeByok.providerId, rawDiscovered ?? { id: activeByok.model, label: activeByok.model });
+    // Role-Based Multi-Model Routing (3.1): record the resolved route so the
+    // flight log shows which role/provider/model served each call.
+    const routeRole = override?.role ?? (g.phase === 'storyboard' ? 'planner' : g.phase === 'build' || g.phase === 'patch' ? 'builder' : undefined);
+    g.route = { providerId: activeByok.providerId, model: activeDiscovered.id, ...(routeRole ? { role: routeRole } : {}) };
     const budget = computeMessageBudget({ systemChars: system.length, userChars: text.length, contextLength: activeDiscovered.contextLength, modelMaxOutputTokens: activeDiscovered.maxOutputTokens });
     const resolvedCacheBlocks: PromptCacheBlock[] = cacheBlocks && cacheBlocks.length > 0
       ? cacheBlocks
@@ -517,6 +537,14 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     outcome.userPromptChars = text.length;
     outcome.transport = /localhost|127\.0\.0\.1/.test(activeByok.baseUrl) ? 'local-direct' : 'proxy';
     g.lastAttempt = { outcome, system };
+    // Honest per-call spend telemetry (proposal 0.5.4): every upstream call
+    // folds its EXACT usage (incl. provider-reported cached prompt tokens)
+    // into the live HUD counters — no copy-pasted rows, no hidden calls.
+    g.spend = addSpend(g.spend ?? emptyBuildSpend(), {
+      promptTokens: outcome.promptTokens,
+      completionTokens: outcome.completionTokens,
+      cachedTokens: outcome.cachedPromptTokens,
+    });
     if (isProviderCapacityFailure(outcome) && !outcome.aborted && current(g, false)) {
       state().setLastStopReason(providerRecoveryMessage(g.phase === 'build' ? buildBeatRef.current ?? undefined : undefined));
     } else if (outcome.ok && isProviderRecoveryReason(state().activeProject?.lastStopReason)) state().clearLastStopReason();
@@ -588,6 +616,13 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     const phase = (label: string) => { const n = buildBeatRef.current; const plan = state().activeProject?.implementationPlan; if (n && plan && g.phase === 'build') state().setAgentActivity({ kind: 'building', beatN: n, beatM: plan.beats.length, label, phase: label.includes('motion') ? 'checking' : 'applying' }); };
     phase(audio ? 'Finding music & sounds…' : 'Directing the scene…');
     if (audio) try { const resolved = await resolveAudio(g, candidate); doc = resolved.doc; note = resolved.note; } catch (error) { if (!current(g)) throw error; doc = { ...candidate, audio: g.project.doc.audio }; note = 'Audio lookup failed; existing audio was preserved.'; }
+    // v0.13 P0 (proposal 0.5.1): Lossless Sanitizer runs on EVERY live commit
+    // (build, batch, chunked EditBatch, patch) — clampable fields are repaired,
+    // never rejected. Compile-path notices already ride the flight log's
+    // autoHealed, so this final sweep stays silent.
+    try {
+      doc = losslessSanitizeDoc(doc, { skill: doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined }).doc;
+    } catch { /* advisory — the schema gate downstream still validates */ }
     phase('Directing the motion…');
     if (extraNote) note = note ? `${note} ${extraNote}` : extraNote;
     // Internal quality machinery (brief token enforcement, motion/launch
@@ -758,88 +793,6 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     finish(receipt.status, `revised ${beatId}. ${receipt.message}`, compiled, receipt);
   };
 
-  // The committed change always stands; each failing verdict gets at most two scoped revisions.
-  const judgeGateCommitted = async (g: Generation, text: string, changedLayerIds: string[], mode: 'build' | 'patch', base: StreamOpenUIOutcome, system: string, targetBeatId?: string): Promise<void> => {
-    const fresh = state().activeProject;
-    if (!fresh || fresh.id !== g.project.id) return;
-    const beatId = targetBeatId ?? fresh.doc.beats.find((beat) => beat.layers.some((layer) => changedLayerIds.includes(layer.id)))?.id ?? fresh.doc.beats[0]?.id;
-    if (!beatId) return;
-    const beatIndex = fresh.doc.beats.findIndex((beat) => beat.id === beatId);
-    let judgeDiag: Pick<AIFlightEntry, 'judgeRawText' | 'judgeOutcome' | 'judgeScore' | 'effectiveConfig'> | undefined;
-    let lastCompiled: OpenUICompileResult | undefined;
-    const finish = (status: NonNullable<AIFlightEntry['execution']>['status'], message: string, compiled?: OpenUICompileResult) => {
-      if (!current(g, false)) return;
-      log(g, { ...base, requestId: `${base.requestId}:judge` }, system, mode, { status, message: `Judge gate: ${message}` }, compiled, undefined, false, judgeDiag);
-    };
-    const transport: JudgeTransport = async (sys, user, imageDataUrl) => {
-      const liveByok = state().byok;
-      const raw = discovered?.id === liveByok.model ? discovered : { id: liveByok.model, label: liveByok.model, supportsStructuredOutput: discovered?.supportsStructuredOutput };
-      const enriched = enrichDiscoveredModel(liveByok.providerId, raw);
-      const budget = computeMessageBudget({ systemChars: sys.length, userChars: user.length, contextLength: enriched.contextLength, modelMaxOutputTokens: enriched.maxOutputTokens });
-      const max = resolveRequestMaxOutputTokens(budget, liveByok.providerId === 'anthropic' || liveByok.baseUrl.includes('api.anthropic.com'));
-      const structured = enriched.supportsStructuredOutput === true && !structuredOutputRejected(liveByok.providerId, liveByok.model);
-      let outcome = await streamByokOpenUI({ byok: liveByok, system: sys, userPrompt: user, imageDataUrl, temperature: 0.1, maxOutputTokens: max, supportsReasoning: enriched.supportsReasoning, signal: g.controller.signal, ...(structured ? { structuredContract: JUDGE_VERDICT_CONTRACT } : {}) });
-      let used: 'structured' | 'prompted-fallback' | 'none' = structured ? 'structured' : 'none';
-      if (structured && !outcome.ok && outcome.httpStatus && [400, 404, 415, 422].includes(outcome.httpStatus)) {
-        noteStructuredOutputRejected(liveByok.providerId, liveByok.model);
-        outcome = await streamByokOpenUI({ byok: liveByok, system: sys, userPrompt: user, imageDataUrl, temperature: 0.1, maxOutputTokens: max, supportsReasoning: enriched.supportsReasoning, signal: g.controller.signal });
-        used = 'prompted-fallback';
-      }
-      judgeDiag = { judgeRawText: outcome.rawText.slice(0, 8000), effectiveConfig: { temperature: 0.1, ...(max !== null ? { maxOutputTokens: max } : {}), transport: /localhost|127\.0\.0\.1/.test(liveByok.baseUrl) ? 'local-direct' : 'proxy', structuredMode: used }, ...(outcome.finishReason && /length|max_tokens/i.test(outcome.finishReason) ? { judgeOutcome: 'truncated' as const } : {}) };
-      if (!outcome.ok) judgeDiag.judgeOutcome = 'call-failed';
-      return outcome.rawText;
-    };
-    for (let round = 0; round <= 2; round++) {
-      const project = state().activeProject;
-      if (!project || project.id !== g.project.id || !current(g, false)) return;
-      const skill = project.doc.tasteSkillId ? getSkillById(project.doc.tasteSkillId) : undefined;
-      let image: string | undefined;
-      if (vision()) { try { const { renderCanonicalBeatSnapshot } = await import('../export/videoExportEngine'); const frames = await Promise.all([renderCanonicalBeatSnapshot(project.doc, beatId, 0.15), renderCanonicalBeatSnapshot(project.doc, beatId, 0.55), renderCanonicalBeatSnapshot(project.doc, beatId, 0.88)]); image = frames[1].dataUrl; if (typeof document !== 'undefined') { const imgs = await Promise.all(frames.map((frame) => new Promise<HTMLImageElement>((resolve, reject) => { const el = new Image(); el.onload = () => resolve(el); el.onerror = reject; el.src = frame.dataUrl; }))); const width = Math.max(160, Math.min(360, imgs[1].width || 320)); const height = Math.max(90, Math.round(width * ((imgs[1].height || 180) / Math.max(1, imgs[1].width || 320)))); const sheet = document.createElement('canvas'); sheet.width = width * 3; sheet.height = height; const ctx = sheet.getContext('2d'); if (ctx) { imgs.forEach((img, index) => ctx.drawImage(img, index * width, 0, width, height)); image = sheet.toDataURL('image/jpeg', 0.86); } } } catch { /* Text descriptions still allow a blind verdict if a frame cannot render. */ } }
-      let verdict: Awaited<ReturnType<typeof runBlindJudge>> = null;
-      try { verdict = await runBlindJudge(transport, describeChangedBeatsForJudge(project.doc, [], beatId), project.creativeBrief, skill, image, project.implementationPlan?.beats.find((beat) => beat.beatId === beatId) ?? project.implementationPlan?.beats[beatIndex], { dimensionProfile: project.doc.dimensionProfile, threeDMode: project.implementationPlan?.threeDMode ?? project.doc.threeDMode }); }
-      catch { judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: 'call-failed' }; }
-      if (!verdict) { if (!judgeDiag?.judgeOutcome) judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: 'unparseable' }; finish('failed', 'no structured verdict, so the committed change stands.', lastCompiled); return; }
-      let audit: ReturnType<typeof auditBeatQuality>;
-      try { audit = auditBeatQuality(project.doc, beatId, project.creativeBrief); } catch { /* advisory */ }
-      const basePolicy = judgeFixPolicy(round, verdict, project.creativeBrief?.subjectKind ?? 'general');
-      const qaFloor = skill ? 85 : 80;
-      const policy = basePolicy;
-      judgeDiag = { ...(judgeDiag ?? {}), judgeOutcome: policy === 'accept' ? 'parsed-pass' : 'parsed-fail', judgeScore: verdict.score };
-      if (policy === 'accept') { finish('passed', `passed (${verdict.score}/10${audit && audit.qa.score < qaFloor ? `; technical QA ${audit.qa.score}/100 is advisory` : ', subject recognized'}).`, lastCompiled); return; }
-      if (policy === 'ask-owner') { finish('failed', `judge still scored ${verdict.score}/10 after two scoped revisions; the committed change stands. Review this beat or ask for an edit.`, lastCompiled); return; }
-      const revision = buildJudgeRevisionInstruction(verdict, beatId);
-      const auditRepair = audit && (!audit.pass || audit.qa.score < qaFloor) ? `\n\n${buildRepairInstruction(audit, { beatId, request: text })}${audit.qa.score < qaFloor ? `\nQA score ${audit.qa.score}/100; target ${qaFloor}/100.` : ''}` : '';
-      const planBeat = project.implementationPlan?.beats.find((beat) => beat.beatId === beatId) ?? project.implementationPlan?.beats.find((beat) => beat.n === beatIndex + 1 && !beat.beatId);
-      const revisionSystem = project.implementationPlan && planBeat ? buildStaticBuildContext(skill).map((block) => block.text).join('\n\n') : system;
-      const model = enrichDiscoveredModel(state().byok.providerId, state().byokProfiles[state().byok.providerId]?.discoveredModels.find((item) => item.id === state().byok.model) ?? { id: state().byok.model, label: state().byok.model });
-      const revisionContext = project.implementationPlan && planBeat ? buildBeatUserContext({ doc: project.doc, plan: project.implementationPlan, beat: planBeat, tier: contextTier(model), targetId: beatId, revision: true, inspection: `${revision.instruction}${auditRepair}` }) : `${revision.instruction}${auditRepair}`;
-      let outcome = await request(g, revisionSystem, `${revisionContext}\n\nOriginal request: ${text}`, image, true, undefined, undefined, 0.25);
-      if (!outcome.ok) { log(g, outcome, revisionSystem, 'judge', { status: 'failed', message: `Judge revision provider failure (${outcome.httpStatus ?? 'no HTTP status'}): ${outcome.error?.code ?? 'unknown'} ${outcome.error?.message ?? ''}` }); finish('failed', `judge scored ${verdict.score}/10 but the revision request failed (${outcome.error?.code ?? outcome.httpStatus ?? 'unknown'}); the committed change stands.`, lastCompiled); return; }
-      let parsed = parseCoDirectorStream(outcome.rawText);
-      if (!parsed.openUiCode && !extractNativeBeat(outcome.rawText)) { finish('reply', `judge scored ${verdict.score}/10; no revision returned, committed change stands.`, lastCompiled); return; }
-      const latest = state().activeProject;
-      if (!latest || latest.id !== g.project.id || !current(g)) return;
-      let compiled = compileNativeBeat(outcome.rawText, { baseDoc: latest.doc, targetId: beatId, beatIndex, assetLibrary: latest.assetLibrary, revision: true, planBeat, nextPlanBeat: project.implementationPlan?.beats.find((item) => item.n === beatIndex + 2) }) ?? compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary, beatScope: { currentBeatId: beatId, allowCreateBeat: false, beatIndex } });
-      lastCompiled = compiled;
-      if (!compiled.ok && current(g, false)) {
-        const reason = compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable';
-        log(g, outcome, revisionSystem, 'judge', { status: 'rejected', message: `Judge revision schema failure: ${reason}; retrying once.` }, compiled);
-        outcome = await request(g, revisionSystem, `${revisionContext}\n\nPrevious revision was rejected: ${reason}. Return only the corrected native beat JSON for ${beatId}.`, image, true, undefined, undefined, 0.25);
-        if (!outcome.ok) { log(g, outcome, revisionSystem, 'judge', { status: 'failed', message: `Judge revision retry provider failure (${outcome.httpStatus ?? 'no HTTP status'}): ${outcome.error?.code ?? 'unknown'} ${outcome.error?.message ?? ''}` }); finish('failed', 'the revision retry failed; the committed change stands.', lastCompiled); return; }
-        parsed = parseCoDirectorStream(outcome.rawText);
-        compiled = compileNativeBeat(outcome.rawText, { baseDoc: latest.doc, targetId: beatId, beatIndex, assetLibrary: latest.assetLibrary, revision: true, planBeat, nextPlanBeat: project.implementationPlan?.beats.find((item) => item.n === beatIndex + 2) }) ?? compileOpenUILangToDoc({ rawModelOutput: parsed.openUiCode, baseDoc: latest.doc, isPatch: true, assetLibrary: latest.assetLibrary, beatScope: { currentBeatId: beatId, allowCreateBeat: false, beatIndex } });
-        lastCompiled = compiled;
-      }
-      if (!compiled.ok || !compiled.doc) { finish('rejected', `the judge revision was rejected (${compiled.telemetry.rejectedOps[0] ?? compiled.telemetry.syntaxWarnings[0] ?? 'unreadable'}). The committed change stands.`, compiled); return; }
-      const touchesOther = compiled.doc.beats.length !== latest.doc.beats.length || latest.doc.beats.some((beat) => beat.id !== beatId && JSON.stringify(beat) !== JSON.stringify(compiled.doc!.beats.find((item) => item.id === beat.id)));
-      if (touchesOther) { finish('rejected', 'the judge revision changed other beats, so it was not applied. The committed change stands.', compiled); return; }
-      const receipt = await apply(g, compiled.doc, `Judge revision: ${text}`, false, `Judge revision (was ${verdict.score}/10).`, beatId);
-      if (receipt.status !== 'committed') { finish(receipt.status, `judge revision was not applied; the committed change stands. ${receipt.message}`, compiled); return; }
-      const rebased = state().activeProject;
-      if (rebased && rebased.id === g.project.id) { g.project = rebased; g.transactionId = state().beginAgentStageStream() ?? g.transactionId; g.signature = JSON.stringify(rebased.doc); }
-    }
-  };
-
   const run = async (text: string, mode: 'conversation' | 'storyboard' | 'build' = 'conversation', blueprint?: { code: string; count: number }, referenceImage?: string) => {
     // All conversation-mode prompts route to the provider — no local canned replies.
     if (!canStream) { state().appendRailMessage('user', text); state().appendRailMessage('agent', 'Configure a provider and model for original creative direction. No canned film or built-in 3D asset was substituted. Manual vector tools and user GLB uploads remain available.'); return; }
@@ -903,14 +856,14 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         // the compact committed-beats summary, not the full rail history.
         const history = g.chunkedRebuild && round > 0 ? formatCommittedBeatsSummary(g.project.doc) : formatRecentRailHistory(g.project);
         const instruction = [history, round === scopedRound ? (truncationRetried ? buildTruncationRetryPrompt(text) : buildFirstBeatInstruction(text, plannedBeatTotal, targetDurationSec ?? undefined)) : `Current owner request: ${text}`, blueprint ? `Approved storyboard (${blueprint.count} shots). Construct these exact concepts as editable artwork; preserve the plan's count, timings and meaning:\n${blueprint.code}` : '', inspection, expected && round !== scopedRound ? `Required final complete beat count: ${expected}.` : ''].filter(Boolean).join('\n\n');
-        let outcome = await request(g, system, instruction, image, mode !== 'conversation', undefined, promptCacheBlocks);
+        let outcome = await request(g, system, instruction, image, mode !== 'conversation', mode === 'storyboard' ? roleRoute('planner') : mode === 'build' ? roleRoute('builder') : undefined, promptCacheBlocks);
         if (!outcome.ok && image && isVisionInputRejection({ status: outcome.httpStatus, code: outcome.error?.code, bodyText: outcome.error?.message }) && current(g)) {
           if (referenceImage) { log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The provider rejected reference image input; no text-only fallback was attempted.' }, undefined, snapshot); markEndpointTextOnly(byok.providerId, byok.model, byok.baseUrl); fail(g, 'The provider rejected image input for this model. Visual cloning stopped; choose a model with an eye icon in BYOK Vault. No text-only clone was attempted.'); return; }
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: 'failed', message: 'Image input was rejected. Retrying once with structured facts only.' }, undefined, snapshot);
           markEndpointTextOnly(byok.providerId, byok.model, byok.baseUrl); image = undefined; snapshot = snapshot ? { ...snapshot, source: 'none', hash: undefined } : undefined;
           const textCacheBlocks = buildCoDirectorCacheBlocks({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: false });
           const textSystem = textCacheBlocks.map((b) => b.text).join('\n\n');
-          outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation', undefined, textCacheBlocks);
+          outcome = await request(g, textSystem, instruction, undefined, mode !== 'conversation', mode === 'storyboard' ? roleRoute('planner') : mode === 'build' ? roleRoute('builder') : undefined, textCacheBlocks);
         }
         // OpenCode SessionRetry: transient provider failures (429, 5xx, idle/first-progress
         // timeout with zero output) automatically back off and retry up to 2 times on the
@@ -933,7 +886,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
             g.controller.signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true });
           });
           if (!current(g) || g.controller.signal.aborted) break;
-          outcome = await request(g, system, instruction, image, mode !== 'conversation', undefined, promptCacheBlocks);
+          outcome = await request(g, system, instruction, image, mode !== 'conversation', mode === 'storyboard' ? roleRoute('planner') : mode === 'build' ? roleRoute('builder') : undefined, promptCacheBlocks);
         }
         // If a model returns an empty stream or spends all tokens in hidden <think> tags without visible text, retry once with a direct-answer nudge.
         const initialParsed = outcome.ok ? parseCoDirectorStream(outcome.rawText) : null;
@@ -1205,8 +1158,11 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
           log(g, outcome, system, mode === 'build' ? 'build' : 'patch', { status: result.status, message: result.message, changedFields: result.changedFields, changedLayerIds: result.changedLayerIds }, compiled, snapshot);
           // Self-check: one review of a committed change (not chunked builds, which continue themselves). A model that cannot take images says so in the log.
           if (result.status === 'committed' && result.changedLayerIds.length && !g.chunkedRebuild && !chunkCommit) {
+            // v0.13 P0 cutover: the retired blind per-beat text Judge loop no
+            // longer runs. A vision-capable model still performs ONE review of
+            // the committed change; text-only models skip cleanly (never a
+            // blind text Judge).
             if (vision()) await reviewCommitted(g, text, result.changedLayerIds, mode === 'build' ? 'build' : 'patch', outcome, system);
-            else await judgeGateCommitted(g, text, result.changedLayerIds, mode === 'build' ? 'build' : 'patch', outcome, system);
           }
           // Chunked builds continue themselves: the owner asked for a film, not a first beat.
           const freshProject = state().activeProject;
@@ -1300,13 +1256,13 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
           ? `Revise the current Implementation Plan using the owner's notes. Return the COMPLETE revised StoryboardBlueprint. Change only what the notes ask for; preserve the intent of beats already built. Do not build anything — this turn only revises the plan.\n\nCURRENT PLAN:\n${formatPlanForPrompt(opts.basePlan!, 0)}\n\nOWNER NOTES: ${opts.revisionNotes}`
           : `Draft the Implementation Plan for this request: a StoryboardBlueprint whose beats each carry a headline, a narration line, and specific what-moves-and-camera direction (artwork construction, composition, choreography). Include the film's one-sentence promise and its sound plan. Do NOT build anything — this turn only plans. Never build from chat; direct handover requests to the Agreements drawer button ("Handover to Build").\n\nOwner request: ${text}`;
 
-      let outcome = await request(g, system, instruction, opts?.image, true, visualOverride);
+      let outcome = await request(g, system, instruction, opts?.image, true, visualOverride ?? roleRoute('planner'));
       // A provider that sends nothing within the first-progress budget gets one more attempt. The first attempt is logged.
       if (!outcome.ok && (outcome.error?.code === 'first_progress_timeout' && outcome.streamChunks === 0 || isProviderCapacityFailure(outcome)) && !outcome.aborted && current(g) && !visualConnectionChanged()) {
         if (isProviderCapacityFailure(outcome)) { await new Promise<void>((resolve) => { const timer = window.setTimeout(resolve, PROVIDER_CAPACITY_BACKOFF_MS); g.controller.signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true }); }); if (!current(g) || g.controller.signal.aborted) return null; }
         log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The provider sent nothing in time. Trying the plan once more.' });
 
-        outcome = await request(g, system, instruction, opts?.image, true, visualOverride);
+        outcome = await request(g, system, instruction, opts?.image, true, visualOverride ?? roleRoute('planner'));
       }
       if (visualConnectionChanged() && current(g)) {
         log(g, outcome, system, 'storyboard', { status: 'failed', message: 'The owner changed provider/model/connection or disabled image input during visual reference planning.' });
@@ -1380,6 +1336,33 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     const target = plan.beats.find((beat) => beat.n === n);
     const scoped = withBeatStatus(plan, n, beatStatus);
     state().setImplementationPlan({ ...withPlanStatus(scoped, 'paused'), ...(beatStatus === 'needs-change' && target?.beatId ? { needsChangeBeatId: target.beatId } : {}) }, { summary });
+  };
+
+  /**
+   * Smart 429 quota guard (proposal 0.5.4): a DAILY RPD/billing quota
+   * exhaustion halts the queue immediately — committed beats are preserved,
+   * no doomed Beat N+1 request is ever fired, and the owner gets the exact
+   * provider reason + reset window + a 1-tap switch-provider path.
+   */
+  const haltForDailyQuota = (g: Generation, reason: string, outcome?: StreamOpenUIOutcome): 'halted' => {
+    const project = state().activeProject;
+    const plan = project?.implementationPlan;
+    const savedBeats = plan ? plan.beats.filter((beat) => beat.status === 'done').length : 0;
+    if (outcome) {
+      g.spend = addSpend(g.spend ?? emptyBuildSpend(), { promptTokens: outcome.promptTokens, completionTokens: outcome.completionTokens, cachedTokens: outcome.cachedPromptTokens });
+      log(g, outcome, g.lastAttempt?.system ?? '', 'build', { status: 'failed', message: `Daily quota halt: ${reason}` });
+    }
+    if (plan) state().setImplementationPlan(withPlanStatus(plan, 'paused'), { summary: `Build halted: ${reason}`, source: 'system' });
+    state().setLastStopReason(reason);
+    state().setAgentActivity({ kind: 'needs-decision' });
+    const secondary = state().secondaryProviderId;
+    const secondaryNote = secondary && secondary !== state().byok.providerId ? ` A Quota-resume provider is configured (${secondary}): switch to it in Settings → BYOK Vault, then Resume from the next pending beat — the app never switches providers on its own.` : '';
+    state().appendRailMessage(
+      'agent',
+      `${reason}${outcome ? ` · ${formatLiveSpend(g.spend ?? emptyBuildSpend(), estimateBuildSpend({ beatCount: plan?.beats.length ?? 1, mode: state().quotaBuildMode, visionCritic: state().visionCriticEnabled }).requests)}` : ''} ${savedBeats} beat${savedBeats === 1 ? '' : 's'} saved — nothing half-built was lost. The queue is stopped, so no further requests will fire until quota resets.${secondaryNote} Open BYOK Vault to switch provider/model and resume from the next pending beat, or resume after the provider's quota window resets.`,
+    );
+    if (state().activeProject?.studioMode === 'build') state().setProjectStudioMode('plan', { requestUi: true });
+    return 'halted';
   };
 
   /**
@@ -1483,11 +1466,13 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       const system = promptCacheBlocks.map((block) => block.text).join('\n\n');
       const model = enrichDiscoveredModel(state().byok.providerId, state().byokProfiles[state().byok.providerId]?.discoveredModels.find((item) => item.id === state().byok.model) ?? { id: state().byok.model, label: state().byok.model });
       const instruction = buildBeatUserContext({ doc: freshProject.doc, plan: livePlan, beat, tier: contextTier(model), targetId: docBeatId, queueNotes, inspection: `${inspection}${targetInstruction}` });
-      let outcome = await request(g, system, instruction, undefined, true, undefined, promptCacheBlocks);
+      let outcome = await request(g, system, instruction, undefined, true, roleRoute('builder'), promptCacheBlocks);
       // OpenCode SessionRetry for plan beats: automatically retry transient 429/5xx/timeouts
       // AND zero-chunk reasoning-budget burns (finish: length, chunks: 0) before halting.
       for (let retryAttempt = 1; retryAttempt <= 2; retryAttempt++) {
         if (outcome.ok || outcome.aborted || !current(g)) break;
+        // Daily RPD/billing quota never clears on backoff — never burn a doomed retry.
+        if (isDailyQuotaFailure({ httpStatus: outcome.httpStatus, error: outcome.error })) break;
         if (isProviderCapacityFailure(outcome) && retryAttempt > 1) break;
         const invisibleBurn = outcome.error?.code === 'output_truncated' && outcome.streamChunks === 0 && !(outcome.rawText ?? '').trim();
         const zeroOutputTransient =
@@ -1510,7 +1495,12 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         const retryInstruction = invisibleBurn
           ? `${instruction}\n\nIMPORTANT: Your previous attempt exhausted its token limit before printing any visible output. Keep internal reasoning very brief and immediately emit native beat JSON for beat ${n} only.`
           : instruction;
-        outcome = await request(g, system, retryInstruction, undefined, true, undefined, promptCacheBlocks);
+        outcome = await request(g, system, retryInstruction, undefined, true, roleRoute('builder'), promptCacheBlocks);
+      }
+      // Smart 429: daily quota exhausted → halt the queue NOW (Beat N+1 never fires).
+      if (!outcome.ok && !outcome.aborted && current(g)) {
+        const dailyReason = isDailyQuotaFailure({ httpStatus: outcome.httpStatus, error: outcome.error });
+        if (dailyReason) return haltForDailyQuota(g, dailyReason, outcome);
       }
       let compiled: ReturnType<typeof compileOpenUILangToDoc> | undefined;
       let salvagedNote = '';
@@ -1616,10 +1606,10 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         fail(g, `Beat ${n} came back empty, so the plan is paused rather than ticking off work that isn't there. Retry this beat, or revise the plan.`, '', { buildBeatN: n });
         return 'halted';
       }
-      state().setAgentActivity({ kind: 'building', beatN: n, beatM: planAtStart.beats.length, label: 'Judging the committed beat…', detail: 'Checking composition and Skill fidelity; a low score gets a focused revision.', phase: 'judging' });
-      g.phase = 'judge';
-      await judgeGateCommitted(g, beat.title, result.changedLayerIds, 'build', outcome, system, docBeatNow?.id);
-      g.phase = 'build';
+      // v0.13 P0 cutover: the per-beat blind text Judge loop is gone. Visual QA
+      // runs once at end-of-film as the Single-Shot Vision Storyboard Critic;
+      // here we only report honest live spend in the Build status HUD.
+      state().setAgentActivity({ kind: 'building', beatN: n, beatM: planAtStart.beats.length, label: `Beat ${n} committed`, detail: formatLiveSpend(g.spend ?? emptyBuildSpend(), estimateBuildSpend({ beatCount: planAtStart.beats.length, mode: state().quotaBuildMode, visionCritic: state().visionCriticEnabled }).requests), phase: 'applying' });
       return 'committed';
     }
     pausePlanForBeat(n, 'pending', `Beat ${n} exceeded its correction budget. Plan paused.`);
@@ -1641,6 +1631,225 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       state().appendRailMessage('agent', remaining.length ? `Voiceover is still pending for ${remaining.length} beat(s); retry synthesis before exporting if you need the voice.` : 'Voiceover is ready to export.');
       return remaining.length === 0;
     } catch (error) { if (state().activeProject?.id === project.id) state().appendRailMessage('agent', `Voiceover is still pending; retry synthesis before exporting. ${error instanceof Error ? error.message : ''}`); return false; }
+  };
+
+  /**
+   * Batch / Quota-Saver grouping (proposal 0.5.2): the pending beats from
+   * `startN`, capped at BUILD_BATCH_SIZE, stopping at the first non-pending
+   * gap (needs-change beats stay parked for Re-handover).
+   */
+  const collectPendingBatch = (plan: ImplementationPlan, startN: number): number[] => {
+    const out: number[] = [startN];
+    for (const row of plan.beats) {
+      if (row.n <= startN) continue;
+      if (row.status !== 'pending') break;
+      out.push(row.n);
+      if (out.length >= BUILD_BATCH_SIZE) break;
+    }
+    return out;
+  };
+
+  /**
+   * ONE request carries 3–5 plan beats as compact SceneTrees (0.5.2). Valid
+   * beats commit atomically in a single apply; only the missing/truncated
+   * entries come back — the driver's next pass scopes its request to exactly
+   * those beats. Returns the committed beat numbers, `[]` when nothing
+   * committed (paused + fail card already raised), or `null` on quota halt.
+   */
+  const buildBeatBatch = async (g: Generation, ns: number[], queueNotes = ''): Promise<number[] | null> => {
+    const planAtStart = state().activeProject!.implementationPlan!;
+    const rows = ns.map((n) => planAtStart.beats.find((item) => item.n === n)).filter((row): row is ImplementationPlanBeat => Boolean(row));
+    if (rows.length < 2) {
+      const single = await buildOnePlanBeat(g, ns[0], queueNotes);
+      return single === 'committed' ? [ns[0]] : null;
+    }
+    const rowList = rows.map((row) => row.n).join(', ');
+    state().setImplementationPlan(markBeatBuilding(planAtStart, rows[0].n), { summary: `Batch-building beats ${rowList} of ${planAtStart.beats.length} (Quota-Saver).` });
+    state().setAgentActivity({ kind: 'building', beatN: rows[0].n, beatM: planAtStart.beats.length, label: `Batch-building beats ${rowList}`, detail: 'One request builds all beats in this batch.', phase: 'checking' });
+    g.phase = 'build';
+    buildBeatRef.current = rows[0].n;
+    const planned = estimateBuildSpend({ beatCount: planAtStart.beats.length, mode: 'batch', visionCritic: state().visionCriticEnabled });
+
+    const freshProject0 = state().activeProject!;
+    const skill0 = freshProject0.doc.tasteSkillId ? getSkillById(freshProject0.doc.tasteSkillId) : undefined;
+    const promptCacheBlocks = buildStaticBuildContext(skill0);
+    const system = promptCacheBlocks.map((block) => block.text).join('\n\n');
+    const model = enrichDiscoveredModel(state().byok.providerId, state().byokProfiles[state().byok.providerId]?.discoveredModels.find((item) => item.id === state().byok.model) ?? { id: state().byok.model, label: state().byok.model });
+    const rebuildNs = rows
+      .filter((row) => row.beatId && planBeatReplacementRequested(planAtStart, row.n, row.beatId) && (state().activeProject?.doc.beats.find((item) => item.id === row.beatId)?.layers.length ?? 0) > 0)
+      .map((row) => row.n);
+    const instruction = buildBatchUserContext({ doc: freshProject0.doc, plan: planAtStart, beats: rows, tier: contextTier(model), queueNotes });
+
+    let outcome = await request(g, system, instruction, undefined, true, roleRoute('builder'), promptCacheBlocks);
+    for (let retryAttempt = 1; retryAttempt <= 2; retryAttempt++) {
+      if (outcome.ok || outcome.aborted || !current(g)) break;
+      if (isDailyQuotaFailure({ httpStatus: outcome.httpStatus, error: outcome.error })) break;
+      if (isProviderCapacityFailure(outcome) && retryAttempt > 1) break;
+      const invisibleBurn = outcome.error?.code === 'output_truncated' && outcome.streamChunks === 0 && !(outcome.rawText ?? '').trim();
+      const zeroOutputTransient = (outcome.retryable || outcome.error?.code === 'first_progress_timeout' || outcome.error?.code === 'idle_timeout') && outcome.streamChunks === 0;
+      if (!invisibleBurn && !zeroOutputTransient) break;
+      const delayMs = isProviderCapacityFailure(outcome) ? PROVIDER_CAPACITY_BACKOFF_MS : invisibleBurn ? 1200 : Math.min(8000, computeRetryDelayMs(retryAttempt, outcome.retryAfterMs));
+      log(g, outcome, system, 'build', { status: 'failed', message: `Batch beats ${rowList}: transient provider issue (${outcome.error?.code ?? 'timeout'}); retrying (attempt ${retryAttempt + 1}/3).` }, undefined, undefined, true);
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, delayMs);
+        g.controller.signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true });
+      });
+      if (!current(g) || g.controller.signal.aborted) break;
+      outcome = await request(g, system, instruction, undefined, true, roleRoute('builder'), promptCacheBlocks);
+    }
+    if (!outcome.ok) {
+      if (!outcome.aborted && current(g)) {
+        const dailyReason = isDailyQuotaFailure({ httpStatus: outcome.httpStatus, error: outcome.error });
+        if (dailyReason) { haltForDailyQuota(g, dailyReason, outcome); return null; }
+      }
+      log(g, outcome, system, 'build', { status: outcome.aborted ? 'cancelled' : 'failed', message: `Batch build (beats ${rowList}) failed at the provider (${outcome.error?.code ?? outcome.httpStatus ?? 'no status'}); committed beats stand.` });
+      pausePlanForBeat(rows[0].n, 'pending', `Batch (beats ${rowList}) failed at the provider.`);
+      fail(g, `The batched build request failed, so the plan is paused with the beats that already exist preserved. Retry the plan, or revise the plan.`, '', { buildBeatN: rows[0].n });
+      return [];
+    }
+    const compiled = compileNativeBeats(outcome.rawText, { baseDoc: state().activeProject!.doc, planBeats: rows, assetLibrary: state().activeProject!.assetLibrary, rebuildNs });
+    if (!compiled) {
+      log(g, outcome, system, 'build', { status: 'rejected', message: `Batch build (beats ${rowList}) returned no native beats JSON; committed beats stand.` });
+      pausePlanForBeat(rows[0].n, 'pending', `Batch (beats ${rowList}) returned no beats JSON.`);
+      fail(g, `The provider answered, but not with the batched beats JSON, so nothing was applied and the plan is paused. Retry the plan to request these beats again.`, '', { buildBeatN: rows[0].n });
+      return [];
+    }
+    if (compiled.failed.length) {
+      log(g, outcome, system, 'build', { status: 'rejected', message: `Batch partial: committed ${compiled.ok.length}/${rows.length}; scoped retry next for beat(s) ${compiled.failed.map((f) => f.n).join(', ')} — ${compiled.failed.map((f) => `#${f.n} ${f.reason}`).join('; ')}`.slice(0, 4000) });
+    }
+    if (!compiled.ok.length) {
+      pausePlanForBeat(rows[0].n, 'pending', `Batch (beats ${rowList}) compiled 0 beats.`);
+      fail(g, `None of the batched beats validated, so the plan is paused and existing artwork stands. Retry the plan, or revise the plan.`, '', { buildBeatN: rows[0].n });
+      return [];
+    }
+    const receipt = await apply(g, compiled.doc, `Batch build: beat(s) ${compiled.ok.map((item) => item.n).join(', ')}`, false, `Batch committed ${compiled.ok.length}/${rows.length} beat(s).`);
+    log(g, outcome, system, 'build', { status: receipt.status, message: receipt.message, changedLayerIds: receipt.changedLayerIds, changedFields: receipt.changedFields });
+    if (receipt.status !== 'committed') {
+      if (current(g, false)) {
+        pausePlanForBeat(rows[0].n, 'pending', `Batch commit was not applied (${receipt.status}).`);
+        fail(g, `The batched beats did not commit (${receipt.message}), so the plan is paused with existing work preserved.`, '', { buildBeatN: rows[0].n });
+      }
+      return [];
+    }
+    state().setAgentActivity({ kind: 'building', beatN: rows[0].n, beatM: planAtStart.beats.length, label: `Batch committed ${compiled.ok.length}/${rows.length} beats`, detail: formatLiveSpend(g.spend ?? emptyBuildSpend(), planned.requests), phase: 'applying' });
+    return compiled.ok.map((item) => item.n);
+  };
+
+  /**
+   * Single-Shot Vision Storyboard Critic (proposal 0.5.1/0.5.4): ONE vision
+   * call over the whole-film contact sheet → at most 3 beat-scoped fixes,
+   * each committed through the schema + geometry RATCHET (a regressing fix
+   * rolls back to the original beat). Strictly skipped when the active model
+   * has no vision or the owner enabled Fast / Quota-Saver (Skip Critic) —
+   * never a blind text-Judge fallback. Returns a short rail note (or '').
+   */
+  const runEndOfFilmCritic = async (g: Generation): Promise<string> => {
+    if (!state().visionCriticEnabled || !vision() || g.controller.signal.aborted) return '';
+    const project = state().activeProject;
+    if (!project) return '';
+    try {
+      const sheet = buildStoryboardContactSheet(project.doc, { aspectRatio: project.doc.format.aspectRatio });
+      const png = await contactSheetToPngDataUrl(sheet.svg);
+      if (!png) return '';
+      state().setAgentActivity({ kind: 'building', label: 'Reviewing the finished film…', detail: 'Single-shot vision critique of the contact sheet.', phase: 'checking' });
+      const skill = project.doc.tasteSkillId ? getSkillById(project.doc.tasteSkillId) : undefined;
+      // Role-Based Multi-Model Routing (3.1): the Vision Critic role model is
+      // used when configured — and it MUST have vision. A blind role model
+      // skips the critic outright; the retired text Judge is never a fallback.
+      const criticRoute = roleRoute('visionCritic');
+      const criticByok = criticRoute?.byok ?? state().byok;
+      if (!visionCapability(criticByok).allowed) return ' The Vision Critic role model cannot see images — the critic was skipped (a vision request is never sent to a blind model; the text Judge stays retired).';
+      g.route = { providerId: criticByok.providerId, model: criticByok.model, role: 'visionCritic' };
+      let criticOutcome: StreamOpenUIOutcome | undefined;
+      const critic = await runVisionStoryboardCritic({
+        doc: project.doc,
+        byok: criticByok,
+        imageDataUrl: png,
+        aspectRatio: project.doc.format.aspectRatio,
+        skill,
+        sheet,
+        signal: g.controller.signal,
+        onOutcome: (outcome) => {
+          criticOutcome = outcome;
+          g.spend = addSpend(g.spend ?? emptyBuildSpend(), { promptTokens: outcome.promptTokens, completionTokens: outcome.completionTokens, cachedTokens: outcome.cachedPromptTokens });
+        },
+      });
+      if (criticOutcome) log(g, criticOutcome, buildCriticSystemPrompt(), 'vision_ref', { status: critic.error ? 'failed' : critic.pass ? 'passed' : 'committed', message: critic.error ? `Vision critic: ${critic.error}` : `Vision critic ${critic.pass ? 'passed' : `returned ${critic.findings.length} finding(s)`}.` });
+      if (critic.error || g.controller.signal.aborted) return '';
+      const actionable = critic.findings.filter((finding) => finding.beatId && finding.repairDirective).slice(0, 3);
+      if (!actionable.length) return critic.pass ? '' : ' The vision critic found nothing actionable to repair.';
+      const latest = state().activeProject;
+      if (!latest || latest.id !== project.id || !current(g)) return '';
+      const wantedIds = new Set(actionable.map((finding) => finding.beatId));
+      const planRows = (latest.implementationPlan?.beats ?? []).filter((row) => row.beatId && wantedIds.has(row.beatId));
+      if (!planRows.length) return ' The vision critic found issues, but no plan beats matched for repair.';
+      const repairSystem = buildStaticBuildContext(skill).map((block) => block.text).join('\n\n');
+      const directive = [
+        'The end-of-film vision critic found visual defects. Return ONLY {"beats":[…]} with one corrected beat per listed id — prefer a complete sceneTree rewrite of that beat; keep its exact id, role, durationSec and voiceoverLine.',
+        ...actionable.map((finding) => `- ${finding.beatId} [${finding.severity}]: ${finding.visualDefect} Fix: ${finding.repairDirective}`),
+      ].join('\n');
+      const repairOutcome = await request(g, repairSystem, directive, undefined, true, roleRoute('builder'), undefined, 0.2);
+      if (!repairOutcome.ok) {
+        if (!repairOutcome.aborted && current(g)) {
+          const dailyReason = isDailyQuotaFailure({ httpStatus: repairOutcome.httpStatus, error: repairOutcome.error });
+          if (dailyReason) { haltForDailyQuota(g, dailyReason, repairOutcome); return ' The vision critic requested repairs, but daily quota halted the queue before they could run.'; }
+        }
+        log(g, repairOutcome, repairSystem, 'vision_ref', { status: 'failed', message: 'Vision critic repair request failed; the built film stands unchanged.' });
+        return ' The vision critic requested repairs, but the repair request failed — the built film stands unchanged.';
+      }
+      const repaired = compileNativeBeats(repairOutcome.rawText, { baseDoc: latest.doc, planBeats: planRows, assetLibrary: latest.assetLibrary });
+      if (!repaired || !repaired.ok.length) {
+        log(g, repairOutcome, repairSystem, 'vision_ref', { status: 'rejected', message: 'Vision critic repair returned no usable beats; the built film stands unchanged.' });
+        return ' The vision critic requested repairs, but no repair beat validated — the built film stands unchanged.';
+      }
+      // Ratchet gate per repaired beat: a fix that regresses geometry QA rolls
+      // back to the original beat (proposal: replaceBeatAtomic + Ratchet).
+      const aspectRatio = latest.doc.format.aspectRatio;
+      let ratcheted = latest.doc;
+      const kept: string[] = [];
+      const rolledBack: string[] = [];
+      for (const ok of repaired.ok) {
+        const original = ratcheted.beats.find((beat) => beat.id === ok.id);
+        const candidate = repaired.doc.beats.find((beat) => beat.id === ok.id);
+        if (!original || !candidate) continue;
+        const verdict = replaceBeatAtomic(ratcheted, ok.id, candidate, { baseline: { beat: original, findings: auditBeatGeometry(original, ratcheted, { aspectRatio }) }, aspectRatio });
+        if (verdict.ok) { ratcheted = verdict.doc; kept.push(ok.id); } else rolledBack.push(ok.id);
+      }
+      if (!kept.length) {
+        log(g, repairOutcome, repairSystem, 'vision_ref', { status: 'rejected', message: 'Every vision-critic repair was rolled back by the quality ratchet; the built film stands unchanged.' });
+        return ' The vision critic suggested fixes, but the quality ratchet rolled them all back — the built film stands unchanged.';
+      }
+      const receipt = await apply(g, ratcheted, `Vision critic repair: ${kept.join(', ')}`, false, `Vision critic repaired ${kept.length} beat(s)${rolledBack.length ? `; rolled back ${rolledBack.length}` : ''}.`);
+      log(g, repairOutcome, repairSystem, 'vision_ref', { status: receipt.status, message: `Vision critic repair: ${receipt.message}`, changedLayerIds: receipt.changedLayerIds });
+      if (receipt.status !== 'committed') return ' The vision critic repairs did not commit — the built film stands unchanged.';
+      return ` The vision critic reviewed the film and repaired ${kept.length} beat${kept.length === 1 ? '' : 's'}.`;
+    } catch {
+      return ''; // Critic is advisory — never block film completion.
+    }
+  };
+
+  /** End-of-film receipt: Skill QA floor → clone contracts → Vision Critic → voiceover → final message + honest Build Spend Summary. */
+  const completeBuiltFilm = async (g: Generation, plan: ImplementationPlan): Promise<void> => {
+    const fresh = state().activeProject!;
+    const flagged = flagUnmetCloneContracts(plan, fresh.doc);
+    if (fresh.doc.tasteSkillId) {
+      const finalAudit = auditDocQuality(fresh.doc, { brief: fresh.creativeBrief });
+      if (finalAudit.qa.score < 85) {
+        const weakest = plan.beats.map((beat) => ({ beat, audit: (beat.beatId ? fresh.doc.beats.find((item) => item.id === beat.beatId) : fresh.doc.beats[beat.n - 1]) ? auditBeatQuality(fresh.doc, (beat.beatId ?? fresh.doc.beats[beat.n - 1]?.id)!, fresh.creativeBrief) : undefined })).filter((entry) => entry.audit).sort((a, b) => a.audit!.qa.score - b.audit!.qa.score)[0]?.beat;
+        const next = weakest ? { ...markBeatNeedsChange(plan, weakest.n), status: 'paused' as const } : { ...plan, status: 'paused' as const };
+        const exact = [formatAuditSummary(finalAudit), ...finalAudit.rejectedOps.map((op) => `Rejected operation: ${op}`), ...finalAudit.overlaps.map((overlap) => overlap.message)].filter(Boolean).join('; ');
+        state().setImplementationPlan(next, { summary: exact.slice(0, 4000), source: 'system' });
+        state().setLastStopReason(exact.slice(0, 4000));
+        state().appendRailMessage('agent', `The artwork is saved, but final Skill QA is ${finalAudit.qa.score}/100 (target 85). ${weakest ? `Beat ${weakest.n} needs a focused revision before completion; earlier work is preserved.` : 'Review the remaining quality findings before completing the film.'}\n${exact.slice(0, 2000)}`);
+        return;
+      }
+    }
+    if (flagged.flagged.length) state().setImplementationPlan(flagged.plan, { summary: 'Clone contract check flagged beat(s) ' + flagged.flagged.join(', ') + '.', source: 'system' });
+    const criticNote = await runEndOfFilmCritic(g);
+    const voiceReady = await completeBuildVoiceover(g);
+    const spend = g.spend ?? emptyBuildSpend();
+    const summary = formatSpendSummary({ builtBeats: plan.beats.length, totalBeats: plan.beats.length, spend, elapsedMs: Date.now() - (g.spendStartedAt ?? Date.now()) });
+    state().appendRailMessage('agent', '✓ The film is built — all ' + plan.beats.length + ' beats.\n\n' + formatPlanChecklist(flagged.flagged.length ? flagged.plan : plan) + criticNote + '\n\n' + summary + (voiceReady ? '\n\nPlay it from the top, export it, or ask me for edits beat by beat.' : '\n\nThe visual cut is ready; retry the pending voiceover before exporting with narration.'));
   };
 
   const runPlanDriver = async (fromN: number) => {
@@ -1678,56 +1887,51 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
             }
             if (liveNow.status !== 'complete') state().setImplementationPlan(withPlanStatus(liveNow, 'complete'), { summary: 'Implementation plan complete: every beat is on the canvas.' });
             const voiceReady = await completeBuildVoiceover(g);
-            state().appendRailMessage('agent', '✓ The film is built — all ' + liveNow.beats.length + ' beats, one at a time.\n\n' + formatPlanChecklist(liveNow.status === 'complete' ? liveNow : { ...liveNow, status: 'complete' }) + (voiceReady ? '\n\nPlay it from the top, export it, or ask me for edits beat by beat.' : '\n\nThe visual cut is ready; retry the pending voiceover before exporting with narration.'));
+            state().appendRailMessage('agent', '✓ The film is built — all ' + liveNow.beats.length + ' beats.\n\n' + formatPlanChecklist(liveNow.status === 'complete' ? liveNow : { ...liveNow, status: 'complete' }) + (voiceReady ? '\n\nPlay it from the top, export it, or ask me for edits beat by beat.' : '\n\nThe visual cut is ready; retry the pending voiceover before exporting with narration.'));
             return;
           }
           n = nx.n;
           continue;
         }
         lastBuiltN = n;
-        const built = await buildOnePlanBeat(g, n, boundary.notes);
-        if (built !== 'committed') return;
+        // Batch / Quota-Saver (0.5.2): default mode carries up to 5 pending
+        // SceneTree beats per request; Single-Beat keeps the legacy 1-beat path.
+        const batchNs = state().quotaBuildMode === 'batch' ? collectPendingBatch(liveNow, n) : [n];
+        const builtNs = batchNs.length > 1
+          ? await buildBeatBatch(g, batchNs, boundary.notes)
+          : (await buildOnePlanBeat(g, n, boundary.notes)) === 'committed' ? [n] : null;
+        if (!builtNs?.length) return;
         // Driver liveness is "not stopped, not superseded, same project" —
         // never transaction currency: a beat commit closes the transaction
         // by design, so judging currency here would read every successful
         // beat as a cancellation and halt silently after beat 1.
         if (!current(g, false)) return;
-        // Re-base the generation onto the canvas just committed.
-        const committedProject = state().activeProject!;
-        g.project = committedProject;
-        g.transactionId = state().beginAgentStageStream() ?? g.transactionId;
-        g.signature = JSON.stringify(committedProject.doc);
-        const fresh = state().activeProject!;
-        const livePlan = fresh.implementationPlan!;
-        const planTarget = livePlan.beats.find((beat) => beat.n === n);
-        const docBeatNow = (planTarget?.beatId ? fresh.doc.beats.find((beat) => beat.id === planTarget.beatId) : undefined) ?? fresh.doc.beats.find((beat) => beat.id === `beat-${n}`) ?? fresh.doc.beats[n - 1];
-        const advanced = advancePlanAfterCommit(livePlan, n, docBeatNow?.id);
-        if (advanced.plan !== livePlan && (planTarget?.status !== 'done' || planTarget.beatId !== docBeatNow?.id)) state().setImplementationPlan(advanced.plan, { summary: 'Beat ' + n + ' of ' + livePlan.beats.length + ' committed: ' + (livePlan.beats.find((beat) => beat.n === n)?.title ?? '') + '.' });
-        if (advanced.outcome === 'complete') {
-          const flagged = flagUnmetCloneContracts(advanced.plan, fresh.doc);
-          if (fresh.doc.tasteSkillId) {
-            const finalAudit = auditDocQuality(fresh.doc, { brief: fresh.creativeBrief });
-            if (finalAudit.qa.score < 85) {
-              const weakest = advanced.plan.beats.map((beat) => ({ beat, audit: (beat.beatId ? fresh.doc.beats.find((item) => item.id === beat.beatId) : fresh.doc.beats[beat.n - 1]) ? auditBeatQuality(fresh.doc, (beat.beatId ?? fresh.doc.beats[beat.n - 1]?.id)!, fresh.creativeBrief) : undefined })).filter((entry) => entry.audit).sort((a, b) => a.audit!.qa.score - b.audit!.qa.score)[0]?.beat;
-              const next = weakest ? { ...markBeatNeedsChange(advanced.plan, weakest.n), status: 'paused' as const } : { ...advanced.plan, status: 'paused' as const };
-              const exact = [formatAuditSummary(finalAudit), ...finalAudit.rejectedOps.map((op) => `Rejected operation: ${op}`), ...finalAudit.overlaps.map((overlap) => overlap.message)].filter(Boolean).join('; ');
-              state().setImplementationPlan(next, { summary: exact.slice(0, 4000), source: 'system' });
-              state().setLastStopReason(exact.slice(0, 4000));
-              state().appendRailMessage('agent', `The artwork is saved, but final Skill QA is ${finalAudit.qa.score}/100 (target 85). ${weakest ? `Beat ${weakest.n} needs a focused revision before completion; earlier work is preserved.` : 'Review the remaining quality findings before completing the film.'}\n${exact.slice(0, 2000)}`);
-              return;
-            }
-          }
-          if (flagged.flagged.length) state().setImplementationPlan(flagged.plan, { summary: 'Clone contract check flagged beat(s) ' + flagged.flagged.join(', ') + '.', source: 'system' });
-          const voiceReady = await completeBuildVoiceover(g);
-          state().appendRailMessage('agent', '✓ The film is built — all ' + advanced.plan.beats.length + ' beats, one at a time.\n\n' + formatPlanChecklist(flagged.flagged.length ? flagged.plan : advanced.plan) + (voiceReady ? '\n\nPlay it from the top, export it, or ask me for edits beat by beat.' : '\n\nThe visual cut is ready; retry the pending voiceover before exporting with narration.'));
+        // Re-base the generation onto the canvas just committed — per batch
+        // entry (partial commits are real: valid beats tick done, missing
+        // ones stay pending for a strictly scoped follow-up request).
+        let advanced: { plan: ImplementationPlan; outcome: 'continue' | 'complete' } | undefined;
+        for (const doneN of builtNs) {
+          const committedProject = state().activeProject!;
+          g.project = committedProject;
+          g.transactionId = state().beginAgentStageStream() ?? g.transactionId;
+          g.signature = JSON.stringify(committedProject.doc);
+          const freshLoop = state().activeProject!;
+          const liveLoop = freshLoop.implementationPlan!;
+          const planTarget = liveLoop.beats.find((beat) => beat.n === doneN);
+          const docBeatNow = (planTarget?.beatId ? freshLoop.doc.beats.find((beat) => beat.id === planTarget.beatId) : undefined) ?? freshLoop.doc.beats.find((beat) => beat.id === `beat-${doneN}`) ?? freshLoop.doc.beats[doneN - 1];
+          advanced = advancePlanAfterCommit(liveLoop, doneN, docBeatNow?.id);
+          if (advanced.plan !== liveLoop && (planTarget?.status !== 'done' || planTarget.beatId !== docBeatNow?.id)) state().setImplementationPlan(advanced.plan, { summary: 'Beat ' + doneN + ' of ' + liveLoop.beats.length + ' committed: ' + (liveLoop.beats.find((beat) => beat.n === doneN)?.title ?? '') + '.' });
+        }
+        if (advanced?.outcome === 'complete') {
+          await completeBuiltFilm(g, advanced.plan);
           return;
         }
         if (consumePauseAtBoundary()) return;
-        justCompletedN = n;
-        const next = nextPendingBeat(advanced.plan);
+        justCompletedN = builtNs[builtNs.length - 1];
+        const next = nextPendingBeat(advanced!.plan);
         if (!next) {
-          const flagged = beatsNeedingRehandover(advanced.plan);
-          if (flagged.length) state().setImplementationPlan(withPlanStatus(advanced.plan, 'paused'), { summary: 'Build parked: beat(s) ' + flagged.map((b) => b.n).join(', ') + ' need changes.' });
+          const flagged = beatsNeedingRehandover(advanced!.plan);
+          if (flagged.length) state().setImplementationPlan(withPlanStatus(advanced!.plan, 'paused'), { summary: 'Build parked: beat(s) ' + flagged.map((b) => b.n).join(', ') + ' need changes.' });
           return;
         }
         n = next.n;
@@ -1764,10 +1968,131 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
    * driver via advanceAfterHandover. Re-handover rebuilds only needs-change
    * beats; done beats are never rebuilt. Chat wording never calls this.
    */
+  /** Proposal 2.1: ONE request → 2–3 compiled Beat-1 studies → owner picks a direction. */
+  const startLookDev = async (project: ProjectRecord, plan: ImplementationPlan): Promise<void> => {
+    state().setLookDev({ status: 'generating', studies: [] });
+    const g = begin('Look-Dev Beat 1', false);
+    g.phase = 'storyboard'; // planner role (Role-Based Routing 3.1)
+    const skill = project.doc.tasteSkillId ? getSkillById(project.doc.tasteSkillId) : undefined;
+    const blocks = buildStaticBuildContext(skill);
+    const system = blocks.map((block) => block.text).join('\n\n');
+    const beat1Row = plan.beats.find((row) => row.n === 1);
+    const briefText = [
+      project.creativeBrief?.subject,
+      project.creativeBrief?.visualThesis,
+      beat1Row?.headline,
+      beat1Row?.visualDirection,
+      beat1Row?.voiceoverLine,
+    ].filter(Boolean).join(' — ');
+    const allows3d = project.doc.threeDMode !== '2d-only';
+    const count: 2 | 3 = allows3d ? 3 : 2;
+    const instruction = buildLookDevUserPrompt({ beat1Brief: briefText || plan.title, count, aspectRatio: project.doc.format.aspectRatio, allows3d });
+    const outcome = await request(g, system, instruction, undefined, true, undefined, blocks);
+    if (!outcome.ok) {
+      log(g, outcome, system, 'storyboard', { status: 'failed', message: 'Look-Dev request failed; Beat 1 will build with the batch instead.' });
+      const daily = isDailyQuotaFailure({ httpStatus: outcome.httpStatus, error: outcome.error });
+      if (daily && current(g)) { haltForDailyQuota(g, daily, outcome); finish(g); return; }
+      state().setLookDev({ status: 'idle', studies: [] });
+      if (!outcome.aborted && current(g)) state().appendRailMessage('agent', 'Look-Dev could not reach the provider — skipping the gate and handing over normally (Beat 1 builds with the batch).');
+      finish(g);
+      if (current(g) === false || !generationRef.current) handoverPlan();
+      return;
+    }
+    const parsed = parseLookDevStudies(outcome.rawText, count);
+    if (parsed.error) {
+      log(g, outcome, system, 'storyboard', { status: 'rejected', message: `Look-Dev parse failed: ${parsed.error}` });
+      state().setLookDev({ status: 'idle', studies: [] });
+      state().appendRailMessage('agent', `Look-Dev returned no usable studies (${parsed.error}) — handing over normally.`);
+      finish(g);
+      handoverPlan();
+      return;
+    }
+    const beatId = beat1Row?.beatId ?? project.doc.beats[0]?.id;
+    const baseBeat = project.doc.beats.find((beat) => beat.id === beatId) ?? project.doc.beats[0];
+    const compiled: { study: (typeof parsed.studies)[number]; layers: MotionDoc['beats'][number]['layers'] }[] = [];
+    for (const study of parsed.studies) {
+      const result = compileLookDevStudy(study, { doc: project.doc, beatId, skill });
+      if ('error' in result) continue;
+      compiled.push({ study, layers: result.layers });
+    }
+    if (!compiled.length) {
+      log(g, outcome, system, 'storyboard', { status: 'rejected', message: 'Look-Dev: every study failed local compilation.' });
+      state().setLookDev({ status: 'idle', studies: [] });
+      state().appendRailMessage('agent', 'Look-Dev studies did not compile locally — handing over normally.');
+      finish(g);
+      handoverPlan();
+      return;
+    }
+    const { renderCanonicalBeatSnapshot } = await import('../export/videoExportEngine');
+    const studies: LookDevStudy[] = [];
+    for (const item of compiled) {
+      let thumbDataUrl: string | undefined;
+      try {
+        const tempDoc: MotionDoc = { ...project.doc, beats: project.doc.beats.map((beat) => (beat.id === beatId ? { ...baseBeat, layers: item.layers } : beat)) };
+        thumbDataUrl = (await renderCanonicalBeatSnapshot(tempDoc, beatId, 0.55)).dataUrl;
+      } catch { thumbDataUrl = undefined; }
+      studies.push({ id: item.study.id, title: item.study.title, direction: item.study.direction, sceneTree: item.study.sceneTree, thumbDataUrl });
+    }
+    log(g, outcome, system, 'storyboard', { status: 'committed', message: `Look-Dev: ${studies.length} Beat-1 directions compiled in ONE call.` });
+    state().setLookDev({ status: 'ready', studies });
+    state().updateRailCard(g.replyId, { text: `Beat 1 Look-Dev ready — ${studies.length} distinct directions compiled from a single call. Pick one below (or skip); the choice is yours, nothing was applied yet.` });
+    finish(g);
+  };
+
+  /** Proposal 2.1: commit the chosen direction as Beat 1, then continue the deferred handover. */
+  const useLookDevDirection = async (studyId: string): Promise<void> => {
+    const project = state().activeProject;
+    const study = state().lookDev.studies.find((item) => item.id === studyId);
+    const plan = project?.implementationPlan;
+    if (!project || !plan || !study || isStreaming) return;
+    const beat1Row = plan.beats.find((row) => row.n === 1);
+    const targetId = beat1Row?.beatId ?? project.doc.beats[0]?.id;
+    const g = begin(`Use Look-Dev direction ${studyId}`, false);
+    g.phase = 'build';
+    const compiled = compileNativeBeat(JSON.stringify({ beat: { id: targetId, sceneTree: study.sceneTree } }), {
+      baseDoc: project.doc,
+      targetId,
+      beatIndex: 0,
+      planBeat: beat1Row,
+    });
+    if (!compiled?.ok || !compiled.doc) {
+      fail(g, `Direction ${studyId} could not commit: ${compiled ? compiled.telemetry.syntaxWarnings.join(' ') || compiled.telemetry.rejectedOps.join(' ') || 'compile failed' : 'no result'}`);
+      finish(g);
+      return;
+    }
+    const receipt = await apply(g, compiled.doc, `Look-Dev direction ${studyId} locked for Beat 1`, false, `Look-Dev direction ${studyId} could not be applied; Beat 1 is unchanged.`);
+    if (receipt.status !== 'committed') { finish(g); return; }
+    const nextPlan: ImplementationPlan = {
+      ...plan,
+      beats: plan.beats.map((row) => (row.n === 1 ? { ...row, status: 'done', beatId: targetId, updatedAt: Date.now() } : row)),
+      updatedAt: Date.now(),
+    };
+    state().setImplementationPlan(nextPlan, { summary: `Look-Dev direction ${studyId} locked for Beat 1.`, source: 'user' });
+    state().setLookDev({ status: 'idle', studies: [] });
+    state().appendRailMessage('agent', `Direction ${studyId} locked — Beat 1 is committed. Handing over to build Beats 2–${nextPlan.beats.length} in Quota-Saver batches.`);
+    finish(g);
+    handoverPlan();
+  };
+
+  /** Proposal 2.1: opt out of the gate — Beat 1 builds with the batch as usual. */
+  const skipLookDev = (): void => {
+    state().setLookDev({ status: 'idle', studies: [] });
+    state().setLookDevFirst(false);
+    state().appendRailMessage('agent', 'Look-Dev skipped — Beat 1 will build with the batch.');
+  };
+
   const handoverPlan = () => {
     const project = state().activeProject;
     const plan = project?.implementationPlan;
     if (!plan || isStreaming) return;
+    // Beat-1 Look-Dev gate (proposal 2.1): while the toggle is on and Beat 1 is
+    // still unbuilt, handover first buys the single Look-Dev call.
+    const beat1Row = plan.beats.find((row) => row.n === 1);
+    if (state().lookDevFirst && beat1Row && beat1Row.status !== 'done') {
+      if (state().lookDev.status === 'idle') { void startLookDev(project, plan); return; }
+      if (state().lookDev.status === 'generating') return;
+      // status 'ready': the owner may still press Handover to skip the choice.
+    }
     const rehandover = beatsNeedingRehandover(plan);
     if (plan.status !== 'draft' && plan.status !== 'paused' && !rehandover.length) return;
     state().setProjectBlueprint({ approved: true, shotsSummary: planSummaryText(plan) });
@@ -1783,7 +2108,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     });
     state().setImplementationPlan(handed, { summary: (rehandover.length ? 'Re-handed over ' + rehandover.length + ' changed beat(s): ' : 'Handed over to Build: ') + plan.title + '.', source: 'user' });
     setPlanExpanded(false);
-    state().appendRailMessage('agent', rehandover.length ? 'Re-handed over — rebuilding only the ' + rehandover.length + ' changed beat(s) in Build. Finished beats stay as they are.' : 'Handed over to Build — building every beat back-to-back, one at a time. Watch it in Build; pause or stop from the bottom bar there.');
+    state().appendRailMessage('agent', rehandover.length ? 'Re-handed over — rebuilding only the ' + rehandover.length + ' changed beat(s) in Build. Finished beats stay as they are.' : state().quotaBuildMode === 'batch' ? 'Handed over to Build — building in Quota-Saver batches (up to 5 SceneTree beats per request, so a 10-beat film fits in a handful of calls). Watch it in Build; pause or stop from the bottom bar there.' : 'Handed over to Build — building every beat back-to-back, one at a time. Watch it in Build; pause or stop from the bottom bar there.');
     const advanced = advanceAfterHandover(handed);
     if (!advanced.beats.some((beat) => beat.status === 'building')) {
       state().appendRailMessage('agent', 'Every beat is already built — nothing to hand over.');
@@ -2281,7 +2606,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
     )}
     <div className={showGreeting ? 'm2m-plan-column m2m-plan-hero' : 'm2m-plan-column'}>
     {transaction?.pending && <div className="m2m-agent-confirm" role="status"><strong>Replacement preview, not applied</strong><p>{receipt ? plainCommitMessage(receipt) : 'A preview is waiting for your decision.'}</p><button type="button" className="m2m-btn m2m-btn-primary" onClick={() => { const result = state().confirmAgentStageStream(transaction.id); state().appendRailMessage('agent', result ? plainCommitMessage(result) : 'The proposal expired.'); }}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => { state().cancelAgentStageStream(transaction.id); state().appendRailMessage('agent', 'Proposal discarded. Your original document is unchanged.'); }}>Keep Current</button></div>}
-    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <RailEntryView key={entry.id} entry={entry} onAction={stableCardAction} onSendContext={(payload) => void run(payload)} />)}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span></div>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void (planOnly ? runDirectorTurn(retryPrompt) : run(retryPrompt))}>Retry Provider Request</button>}{isProviderRecoveryReason(lastProviderReason) && <button type="button" className="m2m-btn" onClick={switchProvider}>Switch provider &amp; retry</button>}</div>
+    <div ref={feedRef} className="m2m-scroll m2m-agent-feed">{activeProject.rail.map((entry) => <RailEntryView key={entry.id} entry={entry} onAction={stableCardAction} onSendContext={(payload) => void run(payload)} />)}{lookDevState.status === 'generating' && <div className="m2m-agent-message" data-testid="lookdev-generating" role="status">Generating 2–3 Beat-1 Look-Dev directions (one call)…</div>}{lookDevState.status === 'ready' && <div className="m2m-agent-message" data-testid="lookdev-studies" style={{ width: '100%' }}><div style={{ fontWeight: 600, marginBottom: 6 }}>Beat 1 Look-Dev — pick a direction (+1 call spent; nothing applied yet)</div><div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>{lookDevState.studies.map((study) => <div key={study.id} style={{ flex: '0 0 auto', width: 196, border: '1px solid var(--m2m-border-subtle)', borderRadius: 8, padding: 8, background: 'var(--m2m-bg-inset)' }}>{study.thumbDataUrl ? <img src={study.thumbDataUrl} alt={`${study.title} preview`} style={{ width: '100%', borderRadius: 6, display: 'block' }} /> : <div style={{ height: 108, borderRadius: 6, background: 'var(--m2m-border-subtle)' }} />}<div style={{ fontSize: 12, fontWeight: 600, marginTop: 6 }}>{study.id}. {study.title}</div>{study.direction && <div style={{ fontSize: 11, opacity: 0.75, marginTop: 2 }}>{study.direction}</div>}<button type="button" className="m2m-btn m2m-btn-primary" style={{ marginTop: 6, width: '100%', fontSize: 11, padding: '5px 8px' }} onClick={() => void useLookDevDirection(study.id)}>Use Direction {study.id}</button></div>)}</div><button type="button" className="m2m-btn" style={{ marginTop: 8, fontSize: 11 }} onClick={skipLookDev}>Skip Look-Dev — build Beat 1 with the batch</button></div>}{isStreaming && <div data-testid="director-thinking-bubble" className="m2m-agent-message" role="status"><span className="m2m-director-dots" aria-label="AI Director is working"><span /><span /><span /><span /></span></div>}{retryPrompt && !isStreaming && <button type="button" className="m2m-btn" onClick={() => void (planOnly ? runDirectorTurn(retryPrompt) : run(retryPrompt))}>Retry Provider Request</button>}{isProviderRecoveryReason(lastProviderReason) && <button type="button" className="m2m-btn" onClick={switchProvider}>Switch provider &amp; retry</button>}</div>
     {showGreeting && (
       <div className="m2m-agent-greeting m2m-hero-greeting"><span className="m2m-hero-logo"><BrandLogo alt="M2" style={{ height: '28px' }} /></span><span>{greetingText()}</span></div>
     )}

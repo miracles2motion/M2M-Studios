@@ -237,10 +237,13 @@ function applyChannel(layer: StageLayer, channel: MotionChannel, value: number):
     case 'zDepth': layer.zDepth = clamp(value, -240, 240); layer.z = layer.zDepth; break;
     case 'perspectivePx': layer.perspectivePx = clamp(value, 120, 4000); break;
     case 'formationProgress': layer.formationProgress = clamp(value, 0, 1); break;
+    // Macro 3D (v0.13.5): exploded-assembly + GLB clip progress (keyframeable).
+    case 'explodeProgress': layer.explodeProgress = clamp(value, 0, 1); break;
+    case 'glbClipProgress': layer.glbClipProgress = clamp(value, 0, 1); break;
   }
 }
 
-const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx'];
+const KEYFRAME_CHANNELS: MotionChannel[] = ['x', 'y', 'scale', 'rotationDeg', 'opacity', 'widthPct', 'blurPx', 'vectorTrimStart', 'vectorTrimEnd', 'vectorRepeaterCopies', 'vectorStrokeWidth', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'formationProgress', 'letterSpacingEm', 'scrollX', 'scrollY', 'heightPct', 'cornerRadiusPx', 'explodeProgress', 'glbClipProgress'];
 
 function readNumericChannel(layer: StageLayer, channel: string): number | undefined {
   switch (channel) {
@@ -266,6 +269,8 @@ function readNumericChannel(layer: StageLayer, channel: string): number | undefi
     case 'perspectivePx': return layer.perspectivePx ?? 960;
     case 'rot3dZ': return layer.rot3dZ ?? 0;
     case 'formationProgress': return layer.formationProgress ?? 0;
+    case 'explodeProgress': return layer.explodeProgress ?? 0;
+    case 'glbClipProgress': return layer.glbClipProgress ?? 0;
     case 'letterSpacingEm': return layer.letterSpacingEm ?? 0;
     default: return undefined;
   }

@@ -1,0 +1,561 @@
+/**
+ * @m2m-studio/mcp-server — official MCP surface for M2M Studio (proposal Part 3.2).
+ *
+ * Canonical catalog (1:1 parity with the in-app Co-Director tools):
+ *   13 tools · 6 resources · 4 prompts
+ * Dual transports: stdio (default) and Streamable HTTP (POST /mcp, session-aware).
+ *
+ * Zero dependencies beyond the official Model Context Protocol SDK: the server
+ * reuses the app's real deterministic modules (Semantic Layout Compiler,
+ * Lossless Sanitizer, contact-sheet builder, reflow engine, Vector-Trace v2
+ * engine, skill registry, Zod contracts). The three LLM-backed tools return
+ * explicit `requiresStudioSession` envelopes — an MCP process never holds an
+ * API key.
+ */
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
+import { randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+
+import { motionDocSchema, type MotionDoc } from '../../src/types/motionDoc';
+import { compileSceneTree } from '../../src/layout/compiler';
+import { enforceCameraSafe } from '../../src/layout/cameraSafe';
+import { losslessSanitizeDoc } from '../../src/layout/sanitizer';
+import { buildStoryboardContactSheet } from '../../src/layout/contactSheet';
+import { reflowFilmOrientation, type ReflowTarget } from '../../src/layout/reflow';
+import { upgradeSkillToV21 } from '../../src/layout/skillV21';
+import { measureLayerBox } from '../../src/ops/layerBounds';
+import { measureTextBox } from '../../src/stage/textMeasure';
+import { traceRasterToVectors } from '../../src/vector/traceV2/engine';
+import type { TraceImageToVectorsOptions } from '../../src/vector/traceV2/types';
+import { SCHEMA_NODE_BUDGET, SCHEMA_PATH_BUDGET } from '../../src/vector/traceV2/stage6';
+import { getSkillById, listAllSkills } from '../../src/marketplace/tasteSkillsRegistry';
+
+/** Server version tracks the repo root package.json (never drifts from releases). */
+function rootPackageVersion(): string {
+  const candidates = [resolve(process.cwd(), 'package.json'), resolve(process.cwd(), '..', 'package.json')];
+  try { candidates.push(fileURLToPath(new URL('../../package.json', import.meta.url))); } catch { /* non-file module URL */ }
+  for (const candidate of candidates) {
+    try { return String(JSON.parse(readFileSync(candidate, 'utf8')).version); } catch { /* try next */ }
+  }
+  return '0.0.0';
+}
+export const MCP_SERVER_VERSION = rootPackageVersion();
+
+/** Tools that need a live model + BYOK key (never available inside MCP). */
+const LLM_BACKED = new Set(['generateBeatLookDevStudies', 'runVisionStoryboardCritic']);
+const MAX_BATCH = 5;
+
+const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
+const requiresSession = (tool: string, reason: string) => json({ ok: false, requiresStudioSession: true, tool, reason });
+
+function parseDoc(raw: string): MotionDoc {
+  return motionDocSchema.parse(JSON.parse(raw));
+}
+
+/** Minimal valid MotionDoc for deterministic tool probes (all schema defaults). */
+function probeDoc(overrides: Record<string, unknown> = {}): MotionDoc {
+  return motionDocSchema.parse({
+    title: 'MCP probe',
+    beats: [{ id: 'beat-1', role: 'premise', durationSec: 4, layers: [] }],
+    ...overrides,
+  });
+}
+
+function readWorkspaceFile(relative: string): string {
+  const candidates = [resolve(process.cwd(), relative), resolve(process.cwd(), '..', relative)];
+  try { candidates.push(fileURLToPath(new URL(`../../${relative}`, import.meta.url))); } catch { /* non-file module URL */ }
+  for (const candidate of candidates) {
+    try { return readFileSync(candidate, 'utf8'); } catch { /* try next */ }
+  }
+  throw new Error(`${relative} not found — run the MCP server from the M2M Studio repo root.`);
+}
+
+/** 1×1 transparent PNG (deterministic placeholder for m2m://project/storyboard.png). */
+const PLACEHOLDER_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+function compileOne(sceneTree: unknown, aspectRatio: string, beatId: string, base: MotionDoc) {
+  const compiled = compileSceneTree(sceneTree, { aspectRatio, doc: base, beatId, beatNumber: 1 });
+  if (!compiled.layers.length) return { error: `SceneTree "${beatId}" compiled to zero layers.`, diagnostics: compiled.diagnostics };
+  const locked = enforceCameraSafe({ ...base.beats[0], id: beatId, layers: compiled.layers }, { aspectRatio });
+  const withTree = { ...locked.beat, id: beatId, sceneTree };
+  const sanitized = losslessSanitizeDoc({ ...base, beats: [withTree] });
+  return { beat: sanitized.doc.beats[0], diagnostics: compiled.diagnostics, cameraNotes: [...locked.notes, ...locked.residual] };
+}
+
+/** Build a fully configured, transport-ready MCP server (fresh per session). */
+export async function createM2MServer(): Promise<McpServer> {
+  const server = new McpServer({ name: 'm2m-studio', version: MCP_SERVER_VERSION });
+
+  // ── 13 canonical tools ───────────────────────────────────────────────
+  server.registerTool(
+    'inspectSkillCatalog',
+    {
+      title: 'Inspect skill catalog',
+      description: 'List installed Taste Skills, or inspect one skill in detail (palette, grid, components, plates, critic rubric).',
+      inputSchema: {
+        skillId: z.string().optional().describe('Installed skill id; omit to list the whole catalog.'),
+        aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:5', '5:4']).optional(),
+      },
+    },
+    async ({ skillId }) => {
+      if (!skillId) {
+        return json({
+          ok: true,
+          skills: listAllSkills().map((skill) => ({ id: skill.id, name: skill.name, skillVersion: skill.skillVersion ?? '2.0' })),
+        });
+      }
+      const skill = getSkillById(skillId);
+      if (!skill) return json({ ok: false, error: `Unknown skill "${skillId}" — pass a skillId from the catalog.` });
+      return json({
+        ok: true,
+        skillId: skill.id,
+        skillVersion: skill.skillVersion ?? '2.0',
+        name: skill.name,
+        palette: skill.palette,
+        grid: skill.grid,
+        components: (skill.components ?? []).map((component) => ({ id: component.id, name: component.name, category: component.category })),
+        plates: (skill.plates ?? []).map((plate) => ({ id: plate.id, name: plate.name, flow: plate.flow })),
+        visualCriticRubric: skill.visualCriticRubric,
+      });
+    },
+  );
+
+  server.registerTool(
+    'composeBeatFromSceneTree',
+    {
+      title: 'Compile a SceneTree into a beat',
+      description:
+        'Deterministic compile pipeline: SceneTree JSON → Semantic Layout Compiler → Optical Type Fitter → Camera-Safe Lock → Lossless Sanitizer → beat.',
+      inputSchema: {
+        sceneTree: z.record(z.string(), z.unknown()).describe('SceneTree root (StageRoot grammar).'),
+        aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:5', '5:4']).default('16:9'),
+        beatId: z.string().default('beat-1'),
+      },
+    },
+    async ({ sceneTree, aspectRatio, beatId }) => {
+      const base = probeDoc({ format: { aspectRatio }, beats: [{ id: beatId, role: 'premise', durationSec: 4, layers: [] }] });
+      const result = compileOne(sceneTree, aspectRatio, beatId, base);
+      if ('error' in result) return json({ ok: false, error: result.error, diagnostics: result.diagnostics });
+      return json({ ok: true, beat: result.beat, diagnostics: result.diagnostics, cameraNotes: result.cameraNotes });
+    },
+  );
+
+  server.registerTool(
+    'composeBeatsFromSceneTrees',
+    {
+      title: 'Multi-Beat Batch Build (Quota-Saver)',
+      description:
+        'Batched atomic compile of up to 5 SceneTree beats in ONE deterministic pass (Multi-Beat Batch Build / Quota-Saver Mode). Returns per-beat composed/failed results.',
+      inputSchema: {
+        sceneTrees: z.array(z.object({ id: z.string(), sceneTree: z.record(z.string(), z.unknown()) })).min(1).max(5)
+          .describe('1–5 {id, sceneTree} entries — the same shape the batched Build driver sends.'),
+        aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:5', '5:4']).default('16:9'),
+      },
+    },
+    async ({ sceneTrees, aspectRatio }) => {
+      if (sceneTrees.length > MAX_BATCH) return json({ ok: false, error: `Batch limit is ${MAX_BATCH} beats per call.` });
+      const base = probeDoc({ format: { aspectRatio } });
+      const composed: unknown[] = [];
+      const failed: { id: string; error: string }[] = [];
+      for (const entry of sceneTrees) {
+        const result = compileOne(entry.sceneTree, aspectRatio, entry.id, base);
+        if ('error' in result) failed.push({ id: entry.id, error: result.error ?? 'compile failed' });
+        else composed.push({ id: entry.id, beat: result.beat });
+      }
+      return json({ ok: failed.length === 0, composed, failed, partial: failed.length > 0 && composed.length > 0 });
+    },
+  );
+
+  server.registerTool(
+    'measureSceneLayout',
+    {
+      title: 'Measure scene layout',
+      description: 'Dry-run measurement of a SceneTree (or an existing beat): per-layer bounds, text line counts and mid-word-break risk.',
+      inputSchema: {
+        sceneTree: z.record(z.string(), z.unknown()).optional(),
+        docJson: z.string().optional().describe('Full MotionDoc JSON when measuring an existing beatId.'),
+        beatId: z.string().optional(),
+        aspectRatio: z.enum(['16:9', '9:16', '1:1', '4:5', '5:4']).default('16:9'),
+      },
+    },
+    async ({ sceneTree, docJson, beatId, aspectRatio }) => {
+      let layers;
+      if (sceneTree) {
+        const base = probeDoc({ format: { aspectRatio } });
+        const compiled = compileSceneTree(sceneTree, { aspectRatio, doc: base, beatId: beatId ?? 'measure-dry-run', beatNumber: 1 });
+        layers = compiled.layers;
+      } else if (docJson && beatId) {
+        const doc = parseDoc(docJson);
+        const beat = doc.beats.find((candidate) => candidate.id === beatId);
+        if (!beat) return json({ ok: false, error: `Unknown beat "${beatId}".` });
+        layers = beat.layers;
+      } else {
+        return json({ ok: false, error: 'Provide sceneTree (dry-run) or docJson + beatId (existing beat).' });
+      }
+      const boxes = layers.map((layer) => {
+        const bounds = measureLayerBox(layer, aspectRatio as never);
+        let lineCount: number | undefined;
+        let midWordBreak: boolean | undefined;
+        if (layer.kind === 'text' && layer.text) {
+          const measured = measureTextBox({
+            text: layer.text,
+            fontSizePx: (layer.fontSizeMu ?? 5.4) * 10.8,
+            lineHeight: layer.lineHeight ?? 1.12,
+            maxWidthPx: ((layer.widthPct ?? 50) / 100) * 1920,
+            mu: 10.8,
+            hugContent: false,
+          });
+          lineCount = measured.lineCount;
+          midWordBreak = measured.midWordBreak;
+        }
+        return { id: layer.id, kind: layer.kind, bounds: { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom }, ...(lineCount !== undefined ? { lineCount, midWordBreak } : {}) };
+      });
+      return json({ ok: true, layers: boxes });
+    },
+  );
+
+  server.registerTool(
+    'generateBeatLookDevStudies',
+    {
+      title: 'Beat-1 look-dev studies',
+      description: 'Single-call gate: 2–3 distinct Beat-1 SceneTree studies in ONE LLM request. Requires a live model — returns a requiresStudioSession envelope from the MCP process.',
+      inputSchema: {
+        beat1Brief: z.string().min(1),
+        count: z.union([z.literal(2), z.literal(3)]).default(2),
+      },
+    },
+    async ({ count }) => requiresSession('generateBeatLookDevStudies', `Look-Dev generation (count=${count}) runs inside M2M Studio where the BYOK key lives.`),
+  );
+
+  server.registerTool(
+    'renderStoryboardContactSheet',
+    {
+      title: 'Storyboard contact-sheet metadata',
+      description: 'Deterministic contact-sheet artifact metadata (beat ids, grid, pixel size) for the vision critic and storyboards.',
+      inputSchema: {
+        docJson: z.string(),
+        phase: z.enum(['intro', 'mid', 'settled']).default('mid'),
+      },
+    },
+    async ({ docJson, phase }) => {
+      const doc = parseDoc(docJson);
+      const sheet = buildStoryboardContactSheet(doc, { aspectRatio: doc.format.aspectRatio });
+      return json({ ok: true, sheet: { beatIds: sheet.beatIds, width: sheet.width, height: sheet.height, phase } });
+    },
+  );
+
+  server.registerTool(
+    'runVisionStoryboardCritic',
+    {
+      title: 'Single-shot vision storyboard critic',
+      description: 'ONE vision pass over the whole-film contact sheet, ≤3 beat-scoped fixes. Requires a live model — returns a requiresStudioSession envelope from the MCP process.',
+      inputSchema: {
+        imageDataUrl: z.string().optional().describe('Contact-sheet PNG as a data URL.'),
+        rubric: z.array(z.string()).max(8).optional(),
+      },
+    },
+    async ({ imageDataUrl }) => {
+      if (!imageDataUrl) return json({ ok: false, error: 'imageDataUrl is required (renderStoryboardContactSheet first).' });
+      return requiresSession('runVisionStoryboardCritic', 'Vision review runs inside M2M Studio where the BYOK key lives.');
+    },
+  );
+
+  server.registerTool(
+    'replaceBeatAtomic',
+    {
+      title: 'Replace one beat atomically',
+      description: 'Lossless-Sanitized atomic beat replacement: the new beat is sanitized (clamped, never rejected) and every other beat stays byte-identical.',
+      inputSchema: {
+        docJson: z.string().describe('Full MotionDoc JSON.'),
+        beatJson: z.string().describe('Replacement beat JSON (must carry the target id).'),
+        beatId: z.string(),
+      },
+    },
+    async ({ docJson, beatJson, beatId }) => {
+      const rawDoc = JSON.parse(docJson) as { beats?: { id?: string }[] };
+      const rawBeat = JSON.parse(beatJson) as { id?: string };
+      if (rawBeat.id !== beatId) return json({ ok: false, error: `Beat id mismatch: ${rawBeat.id} ≠ ${beatId}.` });
+      const rawNext = { ...rawDoc, beats: (rawDoc.beats ?? []).map((item) => (item.id === beatId ? rawBeat : item)) };
+      const sanitized = losslessSanitizeDoc(motionDocSchema.parse(rawNext));
+      const original = motionDocSchema.parse(rawDoc);
+      const untouched = sanitized.doc.beats
+        .filter((item) => item.id !== beatId)
+        .every((item, i) => JSON.stringify(item) === JSON.stringify(original.beats.filter((b) => b.id !== beatId)[i]));
+      return json({ ok: true, doc: sanitized.doc, untouched });
+    },
+  );
+
+  server.registerTool(
+    'reflowFilmOrientation',
+    {
+      title: 'Reflow film orientation',
+      description: 'Deterministic 1-click orientation reflow (16:9 ⇄ 9:16, plus 1:1 / 4:5) with full recompile, clamp reports and a single undo step.',
+      inputSchema: {
+        docJson: z.string(),
+        targetAspectRatio: z.enum(['16:9', '9:16', '1:1', '4:5']),
+      },
+    },
+    async ({ docJson, targetAspectRatio }) => {
+      const doc = parseDoc(docJson);
+      const result = reflowFilmOrientation(doc, targetAspectRatio as ReflowTarget);
+      const invalid = result.diagnostics.find((line) => line.startsWith('reflow produced an invalid'));
+      if (invalid) return json({ ok: false, error: invalid, diagnostics: result.diagnostics });
+      return json({
+        ok: true,
+        doc: result.doc,
+        targetAspectRatio,
+        recompiled: result.recompiled,
+        skipped: result.skipped,
+        clamped: result.clamped,
+        diagnostics: result.diagnostics,
+        undoSteps: 1,
+      });
+    },
+  );
+
+  server.registerTool(
+    'traceImageToVectors',
+    {
+      title: 'Vector-Trace v2 raster → vectors',
+      description:
+        'Client-side Worker Vector-Trace v2 engine: RGBA raster → grouped vector layers with auto-budgeting (≤23,000 path chars / ≤1,900 nodes). Requires raster pixels — returns a requiresStudioSession envelope when no raster is supplied (never a text-only re-implementation).',
+      inputSchema: {
+        raster: z.object({
+          width: z.number().int().min(1).max(4096),
+          height: z.number().int().min(1).max(4096),
+          data: z.array(z.number().int().min(0).max(255)).describe('RGBA8 pixel data (length = width×height×4).'),
+        }).optional(),
+        mode: z.enum(['auto', 'celArt', 'logo', 'silhouette']).default('auto'),
+      },
+    },
+    async ({ raster, mode }) => {
+      if (!raster) return requiresSession('traceImageToVectors', 'Supply raster pixels (width, height, RGBA data) or run inside M2M Studio where the source media is decoded.');
+      if (raster.data.length !== raster.width * raster.height * 4) {
+        return json({ ok: false, error: `RGBA length ${raster.data.length} ≠ width×height×4 (${raster.width * raster.height * 4}).` });
+      }
+      const options: TraceImageToVectorsOptions = { mode };
+      const result = traceRasterToVectors({ width: raster.width, height: raster.height, data: new Uint8ClampedArray(raster.data) }, options);
+      return json({
+        ok: true,
+        mode: result.mode,
+        viewBox: result.viewBox,
+        palette: result.palette,
+        layerCount: result.layers.length,
+        layers: result.layers,
+        budgets: { pathChars: SCHEMA_PATH_BUDGET, nodes: SCHEMA_NODE_BUDGET },
+      });
+    },
+  );
+
+  server.registerTool(
+    'upgradeSkillToV21',
+    {
+      title: 'Upgrade a skill to v2.1',
+      description: 'Losslessly upgrades a skill package to Skill v2.1 (responsive grid, plate flows, aspect copy rules); re-running is a deep-equal no-op.',
+      inputSchema: { skillId: z.string().min(1) },
+    },
+    async ({ skillId }) => {
+      const skill = getSkillById(skillId);
+      if (!skill) return json({ ok: false, error: `Unknown skill "${skillId}".` });
+      const upgraded = upgradeSkillToV21(skill);
+      return json({ ok: true, skillId: upgraded.id, skillVersion: upgraded.skillVersion, changed: JSON.stringify(upgraded) !== JSON.stringify(skill), skill: upgraded });
+    },
+  );
+
+  server.registerTool(
+    'validateMotionDoc',
+    {
+      title: 'Validate a MotionDoc',
+      description: 'Full Zod validation of a MotionDoc against the canonical M2M contract.',
+      inputSchema: { docJson: z.string() },
+    },
+    async ({ docJson }) => {
+      const parsed = motionDocSchema.safeParse(JSON.parse(docJson));
+      if (!parsed.success) return json({ ok: false, issues: parsed.error.issues.slice(0, 20) });
+      return json({ ok: true, beatCount: parsed.data.beats.length, title: parsed.data.title });
+    },
+  );
+
+  server.registerTool(
+    'exportMotionDoc',
+    {
+      title: 'Export a MotionDoc',
+      description: 'Canonical, deterministic MotionDoc export (normalized JSON round-trip) for external agents and version control.',
+      inputSchema: { docJson: z.string() },
+    },
+    async ({ docJson }) => {
+      const doc = parseDoc(docJson);
+      return json({ ok: true, motionDoc: doc, serialized: JSON.stringify(doc) });
+    },
+  );
+
+  // ── 6 canonical resources ────────────────────────────────────────────
+  server.registerResource(
+    'project-current',
+    'm2m://project/current.json',
+    { title: 'Current project document', description: 'The active MotionDoc as canonical JSON (placeholder sample until a Studio session mounts).', mimeType: 'application/json' },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(probeDoc({ title: 'MCP sample project' })) }] }),
+  );
+
+  server.registerResource(
+    'project-storyboard',
+    'm2m://project/storyboard.png',
+    { title: 'Current storyboard PNG', description: 'Rendered storyboard contact-sheet PNG (placeholder frame until a Studio session mounts).', mimeType: 'image/png' },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'image/png', blob: PLACEHOLDER_PNG_BASE64 }] }),
+  );
+
+  server.registerResource(
+    'docs-llms-full',
+    'm2m://docs/llms-full.txt',
+    { title: 'llms-full.txt', description: 'The canonical full LLM capability document served by M2M Studio.', mimeType: 'text/plain' },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/plain', text: readWorkspaceFile('public/llms-full.txt') }] }),
+  );
+
+  server.registerResource(
+    'docs-skill-guide',
+    'm2m://docs/create-a-skill-guide.md',
+    { title: 'Create-a-skill guide', description: 'The official Skill authoring guide (versioned with the release).', mimeType: 'text/markdown' },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: readWorkspaceFile('public/docs/m2m-create-a-skill-guide.md') }] }),
+  );
+
+  server.registerResource(
+    'skills-index',
+    'm2m://skills/index.json',
+    { title: 'Skill index', description: 'All installed Taste Skills (id, name, version).', mimeType: 'application/json' },
+    async (uri) => ({
+      contents: [{
+        uri: uri.href,
+        mimeType: 'application/json',
+        text: JSON.stringify({ skills: listAllSkills().map((skill) => ({ id: skill.id, name: skill.name, skillVersion: skill.skillVersion ?? '2.0' })) }),
+      }],
+    }),
+  );
+
+  server.registerResource(
+    'skill-detail',
+    new ResourceTemplate('m2m://skills/{id}/skill.json', {
+      list: async () => ({ resources: listAllSkills().map((skill) => ({ uri: `m2m://skills/${skill.id}/skill.json`, name: skill.name, mimeType: 'application/json' })) }),
+    }),
+    { title: 'Skill package', description: 'One installed Taste Skill as canonical JSON.', mimeType: 'application/json' },
+    async (uri, variables) => {
+      const id = String(variables?.id ?? '');
+      const skill = getSkillById(id);
+      if (!skill) throw new Error(`Unknown skill "${id}".`);
+      return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(skill) }] };
+    },
+  );
+
+  // ── 4 canonical prompts ──────────────────────────────────────────────
+  server.registerPrompt(
+    'create-motion-film',
+    { title: 'Create a motion film', description: 'Draft a full implementation plan for an object-agnostic motion film.', argsSchema: { brief: z.string().describe('Subject + visual thesis'), filmLength: z.string().default('30 seconds') } },
+    ({ brief, filmLength }) => ({
+      messages: [{
+        role: 'user' as const,
+        content: { type: 'text' as const, text: `You are the M2M Director. Draft an implementation plan for a ${filmLength} object-agnostic film.\n\nBrief: ${brief.trim() || '(no brief provided)'}\n\nRules: 100% object-agnostic, SceneTree beats only, cache-stable Build prefix, Quota-Saver batching (≤5 beats per call), Look-Dev gate optional (+1 call).` },
+      }],
+    }),
+  );
+
+  server.registerPrompt(
+    'create-taste-skill-v21',
+    { title: 'Create a Taste Skill (v2.1)', description: 'Author or upgrade a Skill package to Skill v2.1.', argsSchema: { skillName: z.string(), skillId: z.string().default('') } },
+    ({ skillName, skillId }) => ({
+      messages: [{
+        role: 'user' as const,
+        content: { type: 'text' as const, text: `Author Taste Skill "${skillName}"${skillId ? ` (id: ${skillId})` : ''} at Skill v2.1: palette ramp, type ramp, motion signature, grid.byAspectRatio, plates with flow, components with responsive hints, copyRules and visualCriticRubric. Object-agnostic; deterministic; lossless upgrade from v2.0.` },
+      }],
+    }),
+  );
+
+  server.registerPrompt(
+    'reflow-to-vertical-9x16',
+    { title: 'Reflow to vertical 9:16', description: 'Reflow a finished film to vertical 9:16 with one undo step.', argsSchema: { note: z.string().default('') } },
+    ({ note }) => ({
+      messages: [{
+        role: 'user' as const,
+        content: { type: 'text' as const, text: `Reflow the current film to 9:16 using reflowFilmOrientation (single undo step, full recompile, clamp reports). Preserve every beat's meaning, narration and skill DNA.${note ? ` Owner note: ${note}` : ''}` },
+      }],
+    }),
+  );
+
+  server.registerPrompt(
+    'critique-storyboard',
+    { title: 'Critique a storyboard', description: 'Single-shot vision critique of the rendered contact sheet.', argsSchema: { focus: z.string().default('composition, contrast, caption legibility') } },
+    ({ focus }) => ({
+      messages: [{
+        role: 'user' as const,
+        content: { type: 'text' as const, text: `Run the Single-Shot Vision Storyboard Critic over the current contact sheet. Focus: ${focus}. Return at most 3 beat-scoped findings with visualDefect + repairDirective — never a whole-film rewrite, never a text-only judge.` },
+      }],
+    }),
+  );
+
+  return server;
+}
+
+/** stdio transport entry (default). */
+export async function startStdioServer(): Promise<void> {
+  const server = await createM2MServer();
+  await server.connect(new StdioServerTransport());
+}
+
+/**
+ * Streamable HTTP: POST /mcp (JSON-RPC), GET /mcp (SSE stream per session),
+ * DELETE /mcp (session termination). One McpServer per MCP session-id.
+ */
+export function createMcpHttpServer(): Server {
+  const transports = new Map<string, StreamableHTTPServerTransport>();
+  return createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/mcp', 'http://localhost');
+    if (url.pathname !== '/mcp') {
+      res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Not found. MCP endpoint: POST /mcp' }));
+      return;
+    }
+    const headerId = req.headers['mcp-session-id'];
+    const sessionId = typeof headerId === 'string' ? headerId : undefined;
+    try {
+      if (req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        let body: unknown = {};
+        const raw = Buffer.concat(chunks).toString('utf8');
+        if (raw) body = JSON.parse(raw);
+        let transport = sessionId ? transports.get(sessionId) : undefined;
+        if (!transport) {
+          if (!isInitializeRequest(body)) {
+            res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Bad Request: no valid MCP session' }, id: null }));
+            return;
+          }
+          const mcpServer = await createM2MServer();
+          const created: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: () => randomUUID(),
+            onsessioninitialized: (id) => { transports.set(id, created); },
+          });
+          transport = created;
+          await mcpServer.connect(created);
+        }
+        await transport.handleRequest(req, res, body);
+        return;
+      }
+      if ((req.method === 'GET' || req.method === 'DELETE') && sessionId && transports.has(sessionId)) {
+        await transports.get(sessionId)!.handleRequest(req, res);
+        return;
+      }
+      res.writeHead(405, { 'content-type': 'application/json', allow: 'POST' }).end(JSON.stringify({ error: 'Method not allowed' }));
+    } catch (error) {
+      if (!res.headersSent) {
+        res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: error instanceof Error ? error.message : 'Internal error' }, id: null }));
+      }
+    }
+  });
+}
+
+export { LLM_BACKED };
