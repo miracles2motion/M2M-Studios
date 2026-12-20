@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.13.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -25,7 +25,7 @@ templates prove the quality bar; imitate their structure in your own JSON.
 | Create / duplicate / trash / restore projects | HUMAN (workspace ops) |
 | Import project JSON | HUMAN clicks; **your JSON is the input** |
 | Export project.json (+ flight recorder diagnostics) | HUMAN; you may receive one back for restyling — beats/layers inside `doc` are yours to edit |
-| Auto-layout containers (`autoLayout` with `sizing: "fixed" | "hug"`) & native text `boxStyle` pills | **JSON** (`row`, `column`, `stack`, `grid`, `hug`) |
+| Auto-layout containers (`autoLayout` with `sizing: "fixed" \| "hug"`) & native text `boxStyle` pills | **JSON** (`row`, `column`, `stack`, `grid`, `hug`) |
 | GLSL `ShaderStage3D` (`liquidChrome`, `liquidGlass`, `volumetricAurora`, `flutedGlass`, `causticsField`, `sdfMetaballs`, `particleRibbon`, or `custom` GLSL) | **JSON** (`model3d` with `assembly3d: "ShaderStage3D"` + `customFragmentShader`) + Studio Palette |
 | Multi-stop 2D/2.5D camera (`camera.camera2dPath`) & deterministic 2D particles (`shapeKind: "particleBurst"`) | **JSON** + Studio Palette (`Particle Burst`) |
 | Dynamic widgets (`cardChrome: "none"`, `revealStartSec`/`revealDurationSec`/`itemColors`) & Detach to Layers | **JSON** + Inspector (`Detach Widget to Editable Layers`) |
@@ -135,6 +135,7 @@ Trash (HUMAN).
 - **Multi-Beat Batch Build + Token/Request Budget HUD** — `composeBeatsFromSceneTrees` compiles 3–5 SceneTree beats per request (default ON) with honest per-call request/token/cached telemetry and an immediate daily-429 queue halt.
 - **Beat-1 Look-Dev Studies** — SHIPPED (v0.13.3): `generateBeatLookDevStudies` returns 2–3 distinct compiled Beat-1 studies in ONE call behind the "Look-Dev Beat 1 First (+1 call)" toggle.
 - **Role-Based Model Routing + M2M Studio MCP Server** — SHIPPED (v0.13.3): optional Planner/Builder/Vision-Critic roles in BYOK Vault (`role`/`provider`/`model` on every `aiFlightLog` entry) and the `@m2m-studio/mcp-server` package over `stdio` + Streamable HTTP `POST /mcp` (13 tools · 6 resources · 4 prompts).
+- **Macro 3D (exploded assembly + macro lens camera)** — SHIPPED (v0.13.5–v0.13.7): per-beat `camera.splineStops` (2–16 timed stops) + adaptive near/far + live `lookAtTarget`/`focusTarget` (Group3D part or CustomGlb node) with `explodeProgress`-driven Group3D assemblies (part keyframes, gear coupling), shared-contract CustomGlb clip scrubbing + named `glbNodeOverrides` (v0.13.6), and the Studio UI + `inspectLayer` agent parity (Advanced Engine macro rows, explode slider, PBR/pattern panels, GLB scene-graph tree) shipped in v0.13.7 — JSON + Inspector + agent ops, shared Stage + export code path.
 
 ## The honest "cannot" list (do not fake these)
 

@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.13.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -59,7 +59,7 @@ Companion files:
 | `typography` | object | See §1.3 |
 | `audio` | object | Music, SFX, voiceover. See §1.4 |
 | `brandKit` | object | Colours/logo. See §1.5 |
-| `watermark` | object | `{ enabled, tier: "free"|"pro", position: "bottomRight"|"bottomLeft"|"topRight", opacity }` |
+| `watermark` | object | `{ enabled, tier: "free"\|"pro", position: "bottomRight"\|"bottomLeft"\|"topRight", opacity }` |
 | `beats` | array (≥1) | The scenes, in playback order. See §2 |
 | `rigDefinitions` | array | Advanced: rigged characters. See §6 |
 | `componentDefinitions` | array | Advanced: reusable groups. Prefer per-beat `groupId` instead. |
@@ -227,12 +227,12 @@ Common fields (defaults in brackets):
 | `layoutParentId` | string ≤120 | Same-beat auto-layout parent; child x/y/width follow layout. See §5d. |
 | `layoutWeight` | number 0.1–12 | Remaining row/column space is distributed proportionally across weighted children after fixed sizes and gaps/margins; stack weights scale relative to the maximum. |
 | `alignSelf` | enum | `auto` · `start` · `center` · `end` · `stretch`; overrides parent alignment. |
-| `margin` | object | `{ top?, right?, bottom?, left?, unit?: "pct"|"mu" }`, 0–50 per edge; parent-percent by default, or MU (1 MU = 1% of the shorter stage edge). |
+| `margin` | object | `{ top?, right?, bottom?, left?, unit?: "pct"\|"mu" }`, 0–50 per edge; parent-percent by default, or MU (1 MU = 1% of the shorter stage edge). |
 | `autoContrastOnBeatGround` | boolean | Optional: adapt global text/metric chrome to the current beat ground; automatic for folio/counter/watermark/chrome IDs or names. |
-| `trackMatte` / `hideMatteSource` | object / boolean | `{ sourceLayerId, mode: "alpha"|"alphaInverted"|"luma"|"lumaInverted" }` masks content through a same-beat source; set `hideMatteSource: true` on the source to hide it from normal rendering while keeping it available to its matte. Stage previews text/native vector and shape sources, including grouped descendants; Canvas also supports raster media. |
+| `trackMatte` / `hideMatteSource` | object / boolean | `{ sourceLayerId, mode: "alpha"\|"alphaInverted"\|"luma"\|"lumaInverted" }` masks content through a same-beat source; set `hideMatteSource: true` on the source to hide it from normal rendering while keeping it available to its matte. Stage previews text/native vector and shape sources, including grouped descendants; Canvas also supports raster media. |
 | `cardChrome` | enum | `glass` · `solid` · `minimal` (widget/card surface) |
 | `soundCue` | enum | `auto` `none` `tactileTap` `glassSelect` `mechanicalClick` `counterTicks` `softWhoosh` `riserUp` `dropDown` `successChime` `warningPulse` `notifyBell`; `soundVolume`, `soundPitch` |
-| `cursorChoreography` | object | Optional on `cursor` layers; replaces the single glide. `{ waypoints: [{ tSec, xPct, yPct, click?, label? (≤40), keys? (≤24, e.g. "Enter"), zoom? }] (1–32), style: arrow\|dot\|hand, autoZoom?, labelVisible?, labelBgColor? (#RRGGBB), labelTextColor? (#RRGGBB) }` — label colours default to brand-accent fill + WCAG-checked ink }`. Clicks fire the ripple + tactileTap/mechanicalClick foley. |
+| `cursorChoreography` | object | Optional on `cursor` layers; replaces the single glide. `{ waypoints: [{ tSec, xPct, yPct, click?, label? (≤40), keys? (≤24, e.g. "Enter"), zoom? }] (1–32), style: arrow\\|dot\\|hand, autoZoom?, labelVisible?, labelBgColor? (#RRGGBB), labelTextColor? (#RRGGBB) }` — label colours default to brand-accent fill + WCAG-checked ink }`. Clicks fire the ripple + tactileTap/mechanicalClick foley. |
 | `frameAssetLayerId` etc. | widgetData | Optional on `BrowserFrame`/`DeviceFrameCard`: `frameAssetLayerId` (sibling media/logo layer id, same beat) or `frameMediaUrl` (user-upload bytes only) + `frameMediaKind` (image\|gif\|video) + `frameMediaFit` (cover\|contain\|fill) renders live media inside the frame in Stage and export. |
 | `morphId` | string ≤40 | Same `morphId` on layers in adjacent beats = magic-move morph. |
 | `motionTarget` | object | `{ dxPct, dyPct, dScale, dRotDeg }` drift across the beat. |
@@ -240,8 +240,8 @@ Common fields (defaults in brackets):
 | `explodeProgress` | number 0–1 | Exploded-assembly factor for Group3D parts carrying `explode` (v0.13.5); keyframeable channel, default `0` = rest pose, `1` = full explode. Object-agnostic: no explode config → no effect. |
 | `glbClipProgress` | number 0–1 | Normalized position on a procedural GLB layer's first clip (v0.13.5, Phase 2 contract); keyframeable, default `0`. |
 | `motionModifiers` | array | §5 oscillators. |
-| `particleBurst` | object | `{ kind: "confetti"|"sparkle", count, startSec, durationSec, spreadPct, seed }` |
-| `textRangeAnimator` | object | Optional unified per-unit kinetic type animation (see §5): `{ preset: baselineMaskRise|trackingPull|wordStagger|charWave, unit: character|word|line, origin: leading|center|edges|randomSeeded, shape: rampUp|triangle|smooth, startPct 0–1, endPct 0–1, offsetPct −1–1, letterSpacingEm −0.2–0.5, seed }`. Explicit fields override the preset; absent = legacy entrance. |
+| `particleBurst` | object | `{ kind: "confetti"\|"sparkle", count, startSec, durationSec, spreadPct, seed }` |
+| `textRangeAnimator` | object | Optional unified per-unit kinetic type animation (see §5): `{ preset: baselineMaskRise\|trackingPull\|wordStagger\|charWave, unit: character\|word\|line, origin: leading\|center\|edges\|randomSeeded, shape: rampUp\|triangle\|smooth, startPct 0–1, endPct 0–1, offsetPct −1–1, letterSpacingEm −0.2–0.5, seed }`. Explicit fields override the preset; absent = legacy entrance. |
 | `letterSpacingEm` | number −0.2–0.5 | Optional extra tracking (em) added to the archetype spacing in Stage and export; also a keyframeable `motionKeyframes` channel. |
 | `lineHeight` | number `0.7..2.4` | Optional exact em multiplier for `kind: "text"`; overrides legacy `lineHeightOverride` and the `heightScale` leading multiplier. Omit to retain archetype-based legacy leading (including its 1.25 Stage/Canvas floor). Used for `/` lines and wrapping in Stage, `measureTextBox`, auto-layout and MP4 Export. |
 | `locked` | boolean | Leave false. |
@@ -463,9 +463,12 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 ## 5. Advanced motion (optional)
 
 - `motionKeyframes`: `[{ id, timeSec (0–30, within beat), channel, value, easing }]`,
-  channels: `x` `y` `scale` `rotationDeg` `opacity` `widthPct` `vectorTrimStart`
-  `vectorTrimEnd` `vectorRepeaterCopies` `vectorStrokeWidth` `morphProgress`
-  `rot3dX` `rot3dY` `zDepth` `formationProgress` `letterSpacingEm` `explodeProgress` `glbClipProgress` (v0.13.5; both 0–1). Ids unique per layer. An `auto` keyframe easing inherits the layer/document/Skill; authored explicit keyframe easing stays intact. The native TypeScript motion floor enriches still heroes with restrained motion without WASM or a Python sandbox.
+  channels (exact `motionChannelSchema` order): `x` `y` `scale` `rotationDeg`
+  `opacity` `widthPct` `blurPx` `vectorTrimStart` `vectorTrimEnd`
+  `vectorRepeaterCopies` `vectorStrokeWidth` `morphProgress` `rot3dX` `rot3dY`
+  `rot3dZ` `zDepth` `perspectivePx` `formationProgress` `letterSpacingEm`
+  `scrollX` `scrollY` `heightPct` `cornerRadiusPx` `explodeProgress`
+  `glbClipProgress` (last two v0.13.5, both 0–1). Ids unique per layer. An `auto` keyframe easing inherits the layer/document/Skill; authored explicit keyframe easing stays intact. The native TypeScript motion floor enriches still heroes with restrained motion without WASM or a Python sandbox.
 - **Unified text range animator (`textRangeAnimator`)**: one shared evaluator drives per-unit (`character` | `word` | `line`) `opacity`, rise, `blurPx`, `scale`, `rotationDeg` plus `letterSpacingEm` over the entrance window. Cascade order comes from `origin` (`leading` first-to-last, `center` center-out, `edges` edges-in, `randomSeeded` deterministic shuffle by `seed`); per-unit weight shape comes from `shape` (`rampUp` linear rise, `triangle` up-down wave, `smooth` eased). `startPct`/`endPct` bound the cascade window, `offsetPct` shifts it; every unit settles by the window end with defaults. Presets: `baselineMaskRise` (overflow-cropped word risers), `trackingPull` (wide-to-settled tracking pull), `wordStagger` (classic word cascade), `charWave` (character triangle wave). Applies on `wordStagger` / `wordFocusDim` / `letterWave` / `none` (and any non-cascade entrance); `typewriter`, `scrambleDecode` and `highlightSweep` keep their legacy cascades. Stage preview and MP4 export evaluate the same poses.
 - `motionModifiers`: `[{ id, kind: "oscillate"|"pulse"|"spin"|"drift"|"bounce", channel: "x"|"y"|"scale"|"rotationDeg"|"opacity", amplitude, frequencyHz, phaseDeg, seed }]`.
 - `pathMotion`: `{ pathLayerId (same beat), startSec, durationSec, startProgress, endProgress, orientToPath, easing }`.

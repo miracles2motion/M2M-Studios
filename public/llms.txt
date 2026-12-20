@@ -1,6 +1,6 @@
 # M2M Studio
 
-> **Guide version: v0.13.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > M2M Studio is a browser-based, cinema-grade motion graphics and explainer film studio at https://m2m-studios.vercel.app. A film is a structured JSON document (a "MotionDoc") of beats and animated layers. Any AI assistant can author a complete film as ONE JSON file, which the human imports via Projects → Import JSON and can then play, edit and export to MP4. To create a film: read the core guide (small, start there), imitate the sample project, run the self-check list, and return a single raw MotionDoc JSON object (no export envelope, no markdown fences inside the file). AI-facing links below use plain-text .txt first; .md sources and .html pages remain published as mirrors. If the AI cannot read a link, the human can upload llms-full.txt. The Guide version is printed in each text guide; /version.json is only an optional version/hash manifest, not a source needed to build a film.
 
@@ -38,6 +38,7 @@
 - **Role-Based Multi-Model Routing:** optional Planner / Builder / Vision-Critic model overrides in Settings → BYOK Vault (unset = Primary model, zero-friction); every `aiFlightLog` entry records the resolved `role`, `provider` and `model`; a Vision-Critic role model without vision skips the critic cleanly (never a text-Judge fallback).
 - **MCP Server (`@m2m-studio/mcp-server`):** 13 tools · 6 resources · 4 prompts over `stdio` (`npm run mcp:stdio`) and Streamable HTTP (`npm run mcp:http` → `POST http://localhost:8787/mcp`). Claude Code / Cursor / Gemini CLI quickstart: add `"m2m": {"command": "npx", "args": ["tsx", "/path/to/M2M-Studios/mcp-server/src/index.ts"]}` (Claude Code `mcpServers`, Cursor `.cursor/mcp.json`, Gemini CLI `~/.gemini/settings.json` `mcpServers`).
 - Skill authoring: [m2m-create-a-skill-guide.md](https://m2m-studios.vercel.app/docs/m2m-create-a-skill-guide.md) — orientation-polymorphic Skill v2.1 templates with canonical enums (never `easeOutExpo`, no widescreen-only widths).
+- **Macro 3D shipped (v0.13.5–v0.13.7):** `camera.splineStops` macro lens stops + adaptive near/far + live `lookAtTarget`/`focusTarget` + Group3D exploded assembly (v0.13.5); deterministic CustomGlb clip scrubbing + named `glbNodeOverrides` (v0.13.6); Studio macro UI (camera space/targets/spline-stops rows, explode slider, PBR + machined-pattern panels, GLB scene-graph tree) + `inspectLayer` agent read op with real GLB node/clip names (v0.13.7). See the Macro 3D bullets above and spec §2.2/§3.2.
 
 ## For humans
 
