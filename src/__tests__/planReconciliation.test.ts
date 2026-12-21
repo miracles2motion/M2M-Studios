@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isCompletePlanRequest, planFromStoryboardCode, reconcilePlanWithDoc } from '../ai/implementationPlan';
+import { isCompletePlanRequest, reconcilePlanWithDoc } from '../ai/implementationPlan';
+import { planFromStoryboardCode } from '../ai/planParser';
+
 import { plainCommitMessage } from '../ai/changeReceipt';
 import { buildProjectJsonExport, serializeProjectJson, importProjectJson } from '../export/projectJson';
 import { createBlankProjectRecord } from '../data/starterProjects';

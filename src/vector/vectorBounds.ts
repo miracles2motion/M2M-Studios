@@ -2,6 +2,7 @@ import paper from 'paper';
 import { resolvePixelDimensions, type AspectRatio, type StageLayer } from '../types/motionDoc';
 import { createVectorGeometry, parseVectorViewBox } from './pathEditing';
 import { vectorPath } from './vectorScene';
+import { registerVectorInkMeasure } from '../ops/layerBounds';
 
 const cache = new Map<string, { left: number; top: number; right: number; bottom: number }>();
 
@@ -48,3 +49,7 @@ export function measureVectorInkBox(layer: StageLayer, aspect: AspectRatio): { l
   const top = Math.min(...points.map((p) => p[1])) / dims.height * 100; const bottom = Math.max(...points.map((p) => p[1])) / dims.height * 100;
   return { left, right, top, bottom, widthPct: right - left, heightPct: bottom - top };
 }
+
+// v0.14.0 (G1): register with layerBounds on load (studio/tests); layerBounds
+// itself stays paper-free so lint never drags the vector toolkit into entry JS.
+registerVectorInkMeasure(measureVectorInkBox);

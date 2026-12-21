@@ -6,11 +6,11 @@ import { SkillDetailSheet } from '../marketplace/SkillDetailSheet';
 import { M2M_CREATE_SKILL_GUIDE_MD } from '../marketplace/skillAuthoringGuide';
 import {
   collectSkillSlotTokens, compileTasteSkillImport, exportSkillPackage, fillSkillSlotTokens,
-  getSkillChromeLayers, importSkillJson, parseSkillFrontmatter, parseSkillFrontmatterWithDiagnostics, synthesizeSkillComponent,
+  getSkillChromeLayers, importSkillJson, importMarkdownSkill, parseSkillFrontmatter, parseSkillFrontmatterWithDiagnostics, synthesizeSkillComponent,
   TasteSkillFrontmatterSchema,
 } from '../marketplace/skillImport';
 import {
-  applyTasteSkillToDoc, getSkillById, importMarkdownSkill, listLibrarySkills, renderSkillMarkdown, saveSkillToLibrary,
+  applyTasteSkillToDoc, getSkillById, listLibrarySkills, renderSkillMarkdown, saveSkillToLibrary,
 } from '../marketplace/tasteSkillsRegistry';
 import type { SkillComponentRecipe } from '../marketplace/tasteSkillTypes';
 import { pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';

@@ -1,6 +1,5 @@
 import { ingestDocAssets, parseAssetLibrary } from '../assets/projectAssetLibrary';
 import { openDB, type IDBPDatabase } from 'idb';
-import { createStarterProjectRecord } from '../data/starterProjects';
 import {
   PROJECT_TRASH_RETENTION_MS,
   createEmptyIntentLedger,
@@ -57,7 +56,31 @@ export interface RecoverOptions {
   light?: boolean;
 }
 
+/**
+ * v0.14.0 (Gate G2): save-side validation stamp. When saveProject has run the
+ * document through motionDocSchema + normalizeMotionDoc and written the exact
+ * bytes it validated, it stamps `validatedAt === updatedAt` with
+ * `validationVersion`. recoverProjectRecord then skips the O(beats×layers)
+ * zod re-parse + normalize on open — an O(1) stamp check instead. Any record
+ * without a matching stamp (legacy saves, imports, other writers) falls
+ * through to the full validating path unchanged.
+ */
+const VALIDATION_STAMP_VERSION = 2;
+
 export function recoverProjectRecord(raw: unknown, opts?: RecoverOptions): ProjectRecord | null {
+  const stamped = raw as { validationVersion?: unknown; validatedAt?: unknown; updatedAt?: unknown; doc?: unknown } | null;
+  if (
+    stamped &&
+    stamped.validationVersion === VALIDATION_STAMP_VERSION &&
+    typeof stamped.validatedAt === 'number' &&
+    stamped.validatedAt === stamped.updatedAt &&
+    stamped.doc &&
+    typeof stamped.doc === 'object' &&
+    Array.isArray((stamped.doc as { beats?: unknown }).beats)
+  ) {
+    // Bytes unchanged since the save that validated + normalized them.
+    return migrateLoadedProjectRecord(stamped as unknown as ProjectRecord);
+  }
   const migrated = migrateLegacyVectorMacros(raw);
   const strict = projectRecordSchema.safeParse(migrated);
   if (strict.success) {
@@ -153,6 +176,9 @@ export async function listProjects(nowMs = Date.now()): Promise<ProjectRecord[]>
       typeof window !== 'undefined' && window.localStorage.getItem(FIRST_RUN_SEEDED_KEY) === '1';
     if (!alreadySeeded) {
       if (typeof window !== 'undefined') window.localStorage.setItem(FIRST_RUN_SEEDED_KEY, '1');
+      // v0.14.0 (G1): first-run seed loads the template registry lazily so the
+      // dashboard entry graph ships zero starter/lab film JSON.
+      const { createStarterProjectRecord } = await import('../data/starterProjects');
       const starter = createStarterProjectRecord('editorial-pacing-9x16');
       await saveProject(starter);
       return [starter];
@@ -243,7 +269,13 @@ export async function saveProject(project: ProjectRecord): Promise<ProjectRecord
     return sanitized;
   }
   const db = await getDb();
-  await db.put(STORE_PROJECTS, sanitized);
+  // G2: stamp the record only when the exact stored bytes validate, so the
+  // next open can trust them without a full schema re-parse.
+  const validated = motionDocSchema.safeParse(sanitized.doc).success;
+  const stamped = validated
+    ? ({ ...sanitized, validationVersion: VALIDATION_STAMP_VERSION, validatedAt: now } as ProjectRecord & { validationVersion: number; validatedAt: number })
+    : sanitized;
+  await db.put(STORE_PROJECTS, stamped);
   return sanitized;
 }
 

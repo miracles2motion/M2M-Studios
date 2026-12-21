@@ -59,7 +59,9 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
     render(<App />);
 
     expect(await screen.findByTestId('m2m-landing-page')).toBeTruthy();
-    const player = screen.getByTestId('live-stage-showcase-player');
+    // v0.14.0 (G1): hero template bundle loads async (starter JSON is an
+    // entry-graph-free chunk), so the player mounts after the bundle resolves.
+    const player = await screen.findByTestId('live-stage-showcase-player');
     expect(player).toBeTruthy();
 
     // Default hero film is the flagship Stroke & Stone showcase (first gallery film)

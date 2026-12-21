@@ -2,10 +2,10 @@ import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { applyThemeVariables } from './design/m2mTokens';
 import { CommandPaletteModal } from './shell/CommandPaletteModal';
-import { LandingPage } from './shell/LandingPage';
-import { LlmGuideModal } from './shell/LlmGuideModal';
 import { useStudioStore } from './store/studioStore';
 
+const LlmGuideModal = lazy(() => import('./shell/LlmGuideModal').then((m) => ({ default: m.LlmGuideModal })));
+const LandingPage = lazy(() => import('./shell/LandingPage').then((m) => ({ default: m.LandingPage })));
 const ProjectsHub = lazy(() => import('./shell/ProjectsHub').then((m) => ({ default: m.ProjectsHub })));
 const SettingsScreen = lazy(() => import('./shell/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 const StudioEditor = lazy(() => import('./shell/StudioEditor').then((m) => ({ default: m.StudioEditor })));
@@ -31,7 +31,10 @@ export const App: React.FC = () => {
         </Routes>
       </Suspense>
       <CommandPaletteModal />
-      <LlmGuideModal />
+      {/* v0.14.0 (G1): the guide modal pulls the taste-skill registry — async chunk. */}
+      <Suspense fallback={null}>
+        <LlmGuideModal />
+      </Suspense>
     </BrowserRouter>
   );
 };

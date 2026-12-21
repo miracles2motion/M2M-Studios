@@ -25,14 +25,12 @@ import type {
   TasteSkillSpec,
 } from './tasteSkillTypes';
 import { pickReadableInk, wcagContrastRatio } from './wcagContrast';
-import { dump } from 'js-yaml';
-import { compileTasteSkillImport, encodeSkillRecipes, getSkillChromeLayers } from './skillImport';
+import { getSkillChromeLayers } from './skillChrome';
+import { resolveSkillStageMode } from '../ops/skillStageMode';
 import { remapSkillThingReferences, resolveSkillThingDefinitions } from './skillThingReferences';
 import { resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode } from '../stage/stageContrast';
 import { resolveSkillPaletteTokens, skillPaletteForMode } from './skillPalette';
-import { resolveSkillStageMode } from '../ops/hydrateSkillComponents';
 import { globalChromeRole } from '../stage/globalLayers';
-export { TasteSkillFrontmatterSchema, parseSkillFrontmatter, parseSkillFrontmatterWithDiagnostics, importMarkdownSkillWithDiagnostics, importSkillJson, exportSkillPackage, isSkillPackageJson, getSkillChromeLayers } from './skillImport';
 
 const LIBRARY_STORAGE_KEY = 'm2m_taste_skill_library_v1';
 
@@ -152,6 +150,82 @@ function compactSkillGridPlates(spec: Omit<TasteSkillSpec, 'skillMarkdown'>, inc
   return out;
 }
 
+/**
+ * v0.14.0 (G1): js-yaml-compatible frontmatter serializer for the skill
+ * markdown header — plain-safe scalars stay plain, everything else is a JSON
+ * double-quoted scalar (valid YAML, losslessly re-readable by js-yaml.load in
+ * skillImport). Keeps the taste-skill entry graph free of js-yaml (G1).
+ */
+function fmKey(key: string): string {
+  return /^[A-Za-z_][A-Za-z0-9_-]*$/.test(key) ? key : JSON.stringify(key);
+}
+function fmPlainOk(value: string): boolean {
+  if (!value) return false;
+  if (/^[\s]|[\s]$/.test(value)) return false;
+  if (/^- |^-\?|^[,:#[\]{}&*!|>'"%@`]/.test(value)) return false;
+  if (/:\s|\s#|\\$/.test(value)) return false;
+  if (/^(?:true|false|null|~|y|n|yes|no|on|off)$/i.test(value)) return false;
+  if (/^[+-]?(?:\d[\d_]*)(?:\.\d*)?(?:[eE][+-]?\d+)?$/.test(value)) return false;
+  if (/^(?:\.inf|\.nan|\.Inf|\.NaN)$/.test(value)) return false;
+  if (/[\n\t\r\u0000-\u001f\u007f-\u009f]/.test(value)) return false;
+  return true;
+}
+function fmScalar(value: unknown): string {
+  if (typeof value === 'boolean' || typeof value === 'number') return String(value);
+  const str = String(value);
+  return fmPlainOk(str) ? str : JSON.stringify(str);
+}
+function fmBlock(value: unknown, indent: number): string | null {
+  const pad = ' '.repeat(indent);
+  if (Array.isArray(value)) {
+    if (!value.length) return '[]';
+    return '\n' + value.map((item) => {
+      if (item !== null && typeof item === 'object') return pad + '- ' + (fmBlock(item, indent + 2) ?? '').trimStart();
+      return pad + '- ' + fmScalar(item);
+    }).join('\n');
+  }
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined);
+    if (!entries.length) return ' {}';
+    return '\n' + entries.map(([k, v]) => {
+      if (v !== null && typeof v === 'object' && !Array.isArray(v) && Object.keys(v as object).length) return `${pad}${fmKey(k)}:${fmBlock(v, indent + 2)}`;
+      if (Array.isArray(v) && v.length) return `${pad}${fmKey(k)}:${fmBlock(v, indent + 2)}`;
+      if (v !== null && typeof v === 'object' && !Array.isArray(v)) return `${pad}${fmKey(k)}: {}`;
+      if (Array.isArray(v) && !v.length) return `${pad}${fmKey(k)}: []`;
+      if (v === undefined) return null as unknown as string;
+      return `${pad}${fmKey(k)}: ${fmScalar(v)}`;
+    }).filter(Boolean).join('\n');
+  }
+  return fmScalar(value);
+}
+function dumpFrontmatter(value: Record<string, unknown>): string {
+  const lines: string[] = [];
+  for (const [k, v] of Object.entries(value)) {
+    if (v === undefined) continue;
+    if (v !== null && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v as object).length) { lines.push(`${fmKey(k)}: {}`); continue; }
+    if (Array.isArray(v) && !v.length) { lines.push(`${fmKey(k)}: []`); continue; }
+    if (v !== null && typeof v === 'object') { lines.push(`${fmKey(k)}:${fmBlock(v, 2)}`); continue; }
+    lines.push(`${fmKey(k)}: ${fmScalar(v)}`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * v0.14.0 (G1): the deflate recipe encoder lives in skillImport (fflate) —
+ * studio-only. The compact markdown branch needs it; registration happens when
+ * any marketplace/import module loads. Unbound = compact rendering unavailable
+ * (dashboard never renders compact skill markdown).
+ */
+type RecipeEncoder = (components: TasteSkillSpec['components']) => { encoding: string; data: string };
+let recipeEncoder: RecipeEncoder | null = null;
+export function registerRecipeEncoder(fn: RecipeEncoder | null): void {
+  recipeEncoder = fn;
+}
+function requireRecipeEncoder(): RecipeEncoder {
+  if (!recipeEncoder) throw new Error('Skill recipe encoder unavailable: load the marketplace import runtime first.');
+  return recipeEncoder;
+}
+
 export function renderSkillMarkdown(
   spec: Omit<TasteSkillSpec, 'skillMarkdown'> & { skillMarkdown?: string },
   options?: { lean?: boolean; compact?: boolean; inline?: boolean }
@@ -165,14 +239,14 @@ export function renderSkillMarkdown(
     return `- \`${c.id}\` (${c.category}): **${c.name}** — ${c.description}${slotText}`;
   });
 
-  const frontmatter = dump({
+  const frontmatter = dumpFrontmatter({
     id: spec.id, ...(spec.skillId ? { skillId: spec.skillId } : {}), ...(spec.skillVersion ? { skillVersion: spec.skillVersion } : {}), name: spec.name,
     dimensionProfile: spec.dimensionProfile, category: spec.category, autoinvoke: spec.autoinvoke, tagline: spec.tagline, ...(spec.visualThesis ? { visualThesis: spec.visualThesis } : {}),
     fontPairing: spec.fontPairing, motionSignature: spec.motionSignature, motionDna: spec.motionDna, tasteDials: spec.tasteDials,
     ...(spec.radiusPx !== undefined ? { radiusPx: spec.radiusPx } : {}), ...(spec.cornerRadius !== undefined ? { cornerRadius: spec.cornerRadius } : {}), ...(spec.radii ? { radii: spec.radii } : {}),
     palette: spec.palette, ...(spec.tokens && !options?.lean ? { tokens: spec.tokens } : {}), ...(spec.variableModes ? { variableModes: spec.variableModes } : {}),
     ...(spec.source !== 'builtin' ? { keywords: spec.keywords, antiSlopBans: spec.antiSlopBans, backgroundPreset: spec.backgroundPreset, stageMood: spec.stageMood } : {}),
-  }, { lineWidth: -1, noRefs: true, sortKeys: false }).trimEnd();
+  }).trimEnd();
   if (options?.lean) {
     const originalSheet = skillProseSections(spec.skillMarkdown, /^Component Cheat-Sheet\b/i)[0];
     const sheetProse = originalSheet ? boundedSkillProse(originalSheet, 2000) : undefined;
@@ -191,7 +265,7 @@ export function renderSkillMarkdown(
   }
   if (options?.compact) {
     const compactLines = spec.components.map((c) => `- \`${c.id}\` (${c.category}): ${c.name}`);
-    return ['---', frontmatter, '---', '', `# Taste Skill: ${spec.name}`, '', '## Component Cheat-Sheet', ...compactLines, '', AI_COMPONENT_EXTENSIBILITY_RULE, '', '## Authored Skill v2 Recipes', '```json skill-components', JSON.stringify(encodeSkillRecipes(spec.components)), '```'].join('\n');
+    return ['---', frontmatter, '---', '', `# Taste Skill: ${spec.name}`, '', '## Component Cheat-Sheet', ...compactLines, '', AI_COMPONENT_EXTENSIBILITY_RULE, '', '## Authored Skill v2 Recipes', '```json skill-components', JSON.stringify(requireRecipeEncoder()(spec.components)), '```'].join('\n');
   }
 
   const embedded = spec.source === 'builtin' ? [] : [
@@ -4246,11 +4320,6 @@ export function appendComponentToLibrarySkill(
   const updated: TasteSkillSpec = { ...updatedBase, skillMarkdown: markdown };
 
   return saveSkillToLibrary(updated, { collision: 'update' });
-}
-
-/** Markdown import is a deterministic, diagnostics-first Skill v2 compiler. */
-export function importMarkdownSkill(markdown: string, filename?: string): TasteSkillSpec {
-  return compileTasteSkillImport({ markdown, filename }).skill;
 }
 
 export function buildSkillPromptPack(

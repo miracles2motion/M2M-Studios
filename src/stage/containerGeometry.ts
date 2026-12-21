@@ -1,7 +1,7 @@
 import type { StageLayer } from '../types/motionDoc';
 import { unscaledLayerBoxPx, type TextBoxTypography } from '../types/layerBoxModel';
 import { resolveLayoutPadding, type LayoutOptions } from '../types/layoutContainers';
-import { parseVectorViewBox } from '../vector/pathEditing';
+import { parseVectorViewBox } from '../vector/viewBox';
 
 /** A frame is a parent only when it owns children; ordinary SVG contour groups remain independent. */
 export function isCardContainer(layer: StageLayer): boolean {

@@ -11,15 +11,14 @@ import {
   appendComponentToLibrarySkill,
   BUILTIN_TASTE_SKILLS,
   getSkillById,
-  importMarkdownSkill,
   listLibrarySkills,
   listMarketplaceSkills,
-  parseSkillFrontmatter,
   removeSkillFromLibrary,
   resetLibrarySkillToDefault,
   saveSkillToLibrary,
   toggleStarSkill,
 } from '../marketplace/tasteSkillsRegistry';
+import { importMarkdownSkill, parseSkillFrontmatter } from '../marketplace/skillImport';
 
 beforeEach(() => {
   window.localStorage.clear();

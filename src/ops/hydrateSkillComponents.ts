@@ -1,12 +1,14 @@
-import { isDarkStageMood, layerEasingSchema, stageLayerSchema, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { layerEasingSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 import type { SkillComponentRecipe, SkillVariableModePalette, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { collectSkillSlotTokens, fillSkillSlotTokens, skillRecipeLayerName } from '../marketplace/skillImport';
 import { remapSkillThingReferences, resolveSkillThingDefinitions } from '../marketplace/skillThingReferences';
 import { pickReadableInk, wcagContrastRatio } from '../marketplace/wcagContrast';
-import { readableInkPair, relativeLuminance, resolveAccessibleStagePalette, resolveLayerBackingFill, resolveStageMode, resolveTextLayerColor } from '../stage/stageContrast';
+import { readableInkPair, resolveAccessibleStagePalette, resolveLayerBackingFill, resolveTextLayerColor } from '../stage/stageContrast';
 import { resolveSkillPaletteTokens, skillHex, skillPaletteForMode, type SkillColorMode } from '../marketplace/skillPalette';
 import { globalChromeRole } from '../stage/globalLayers';
 import { stripStyledTextMarkup } from '../text/styledTextMarkup';
+import { resolveSkillStageMode } from './skillStageMode';
+export { resolveSkillStageMode } from './skillStageMode';
 import { expandVectorMacro } from '../vector/proceduralMacros';
 
 export type ComponentRefStampLayer = Partial<StageLayer> & {
@@ -85,19 +87,6 @@ function paletteFor(options?: HydrateSkillOptions | TasteSkillSpec): Partial<Ski
 }
 
 /** The beat override is authoritative when enabled; only otherwise consult the document background. */
-export function resolveSkillStageMode(doc: MotionDoc, beat?: BeatNode | null, skill?: TasteSkillSpec): 'light' | 'dark' {
-  if (!skill) return resolveStageMode(doc, beat);
-  const modes = skill.variableModes ?? doc.brandKit.variableModes;
-  const override = beat?.backgroundOverride?.enabled ? beat.backgroundOverride : undefined;
-  const background = override ?? doc.background;
-  const color = skillHex(background.customBgColor);
-  const preferred = color ? relativeLuminance(color) >= 0.179 ? 'light' : 'dark' : isDarkStageMood(background.stageMood) ? 'dark' : 'light';
-  if (modes?.[preferred]) return preferred;
-  if (modes?.activeMode && modes[modes.activeMode]) return modes.activeMode;
-  if (modes?.dark) return 'dark';
-  if (modes?.light) return 'light';
-  return preferred;
-}
 
 function resolveSemantic(value: unknown, palette?: Partial<SkillVariableModePalette>): unknown {
   return resolveSkillPaletteTokens(value, palette);

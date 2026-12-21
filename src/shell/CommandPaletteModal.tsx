@@ -24,9 +24,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import '../ai/studioEdits';
-import { AUTHORING_TEMPLATES as STARTER_TEMPLATES } from '../data/starterProjects';
-import { applyTasteSkillToDoc, listAllSkills } from '../marketplace/tasteSkillsRegistry';
+import type { StarterTemplate } from '../data/starterProjects';
 import { studioCommandRegistry } from '../ops/studioCommandRegistry';
 import { useStudioStore } from '../store/studioStore';
 
@@ -68,6 +66,28 @@ export const CommandPaletteModal: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  // v0.14.0 (G1): the template registry (starter/lab film JSON) and the studio
+  // edit registry load only when the palette is first opened — never into the
+  // /projects entry payload.
+  const [showcaseTemplates, setShowcaseTemplates] = useState<readonly StarterTemplate[]>([]);
+  type TasteSkillEntry = Awaited<ReturnType<typeof import('../marketplace/tasteSkillsRegistry').listAllSkills>>[number];
+  const [tasteSkills, setTasteSkills] = useState<readonly TasteSkillEntry[]>([]);
+  useEffect(() => {
+    if (!isOpen || showcaseTemplates.length > 0) return;
+    let alive = true;
+    void import('../data/starterProjects').then((m) => {
+      if (alive) setShowcaseTemplates(m.AUTHORING_TEMPLATES);
+    });
+    // v0.14.0 (G1): the taste-skill registry (169 KB of skill data) is an async
+    // chunk — never part of the /projects entry payload.
+    void import('../marketplace/tasteSkillsRegistry').then((m) => {
+      if (alive) setTasteSkills(m.listAllSkills());
+    });
+    void import('../ai/studioEdits');
+    return () => {
+      alive = false;
+    };
+  }, [isOpen, showcaseTemplates.length]);
 
   const isStudioRoute = location.pathname.startsWith('/studio');
 
@@ -353,7 +373,7 @@ export const CommandPaletteModal: React.FC = () => {
     }
 
     // Built-in & My Library Taste Skills
-    for (const skill of listAllSkills()) {
+    for (const skill of tasteSkills) {
       const sourceLabel = skill.source === 'builtin' ? 'Built-in' : 'My Library';
       list.push({
         id: `taste-skill-${skill.id}`,
@@ -364,6 +384,7 @@ export const CommandPaletteModal: React.FC = () => {
         keywords: `taste skill ${skill.id} ${skill.name} ${skill.category} ${sourceLabel} ${skill.tagline} ${skill.keywords.join(' ')}`,
         run: async () => {
           if (activeProject) {
+            const { applyTasteSkillToDoc } = await import('../marketplace/tasteSkillsRegistry');
             mutateDoc('apply_taste_skill', `Applied Taste Skill "${skill.name}"`, (doc) =>
               applyTasteSkillToDoc(doc, skill)
             );
@@ -403,7 +424,7 @@ export const CommandPaletteModal: React.FC = () => {
       }
     );
 
-    for (const tpl of STARTER_TEMPLATES) {
+    for (const tpl of showcaseTemplates) {
       list.push({
         id: `open-tpl-${tpl.id}`,
         group: 'Create & Templates',
@@ -481,6 +502,8 @@ export const CommandPaletteModal: React.FC = () => {
     openProject,
     createBlankProject,
     claimOrOpenTemplate,
+    showcaseTemplates,
+    tasteSkills,
     navigate,
     theme,
     toggleTheme,

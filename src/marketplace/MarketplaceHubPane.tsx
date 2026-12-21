@@ -6,18 +6,8 @@ import { SkillArtworkPreview } from './SkillArtworkPreview';
 import { SkillDetailSheet } from './SkillDetailSheet';
 import { pickReadableInk } from './wcagContrast';
 import type { SkillImportDiagnostics, TasteSkillSpec } from './tasteSkillTypes';
-import {
-  availableSkillId,
-  getLibrarySkillById,
-  getSkillById,
-  listMarketplaceSkills,
-  listLibrarySkills,
-  removeSkillFromLibrary,
-  saveSkillToLibrary,
-  toggleStarSkill,
-  isSkillPackageJson,
-  skillRevisionKey,
-} from './tasteSkillsRegistry';
+import { availableSkillId, getLibrarySkillById, getSkillById, listMarketplaceSkills, listLibrarySkills, removeSkillFromLibrary, saveSkillToLibrary, toggleStarSkill, skillRevisionKey } from './tasteSkillsRegistry';
+import { isSkillPackageJson } from './skillImport';
 import { compileTasteSkillImport } from './skillImport';
 import { useSkillDeleteConfirmation } from './SkillDeleteConfirmation';
 import { CopyDiagnosticsButton } from '../shell/CopyDiagnosticsButton';

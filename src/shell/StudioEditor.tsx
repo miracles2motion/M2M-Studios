@@ -45,7 +45,10 @@ import { CharactersPanel } from '../inspector/CharactersPanel';
 import { InspectorPanel } from '../inspector/InspectorPanel';
 import { AgentRailPanel, BuildDriverHost } from '../rail/AgentRailPanel';
 import { StageViewport } from '../stage/StageViewport';
-import { useStudioStore } from '../store/studioStore';
+import { bindApplyVectorCommand, bindCreativeBriefDraft, bindRepairMotionDoc, bindTasteSkillRegistry, useStudioStore } from '../store/studioStore';
+import { repairMotionDoc } from '../ops/autoRepair';
+import { draftCreativeBrief } from '../ai/creativeBrief';
+import { applyVectorCommand } from '../vector/vectorCommands';
 import { TimelineDock } from '../timeline/TimelineDock';
 import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { SHEET_PEEK_PX, clampSheetHeight, nearestSheetSnap, sheetSnapHeightPx } from './sheetSnap';
@@ -56,7 +59,7 @@ import { AppToastHost, showAppToast } from './appToast';
 import { BrandLogo } from './LlmGuideModal';
 import { ProviderSettingsModal } from './ProviderSettingsModal';
 import { InEditorSkillPicker } from '../marketplace/InEditorSkillPicker';
-import { getSkillById } from '../marketplace/tasteSkillsRegistry';
+import { applySkillBeatDefaults, getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { StudioModeSwitch, writeStoredStudioMode, resolveOpenStudioMode, type StudioMode } from './StudioModeSwitch';
 import { BuildBottomBar } from './BuildBottomBar';
 import { canEnterBuild } from '../ai/implementationPlan';
@@ -139,6 +142,14 @@ export function writeStoredProMode(enabled: boolean): void {
 }
 
 export const StudioEditor: React.FC = () => {
+  // v0.14.0 (G1): bind the paper-backed vector runtime for executeVectorCommand.
+  bindApplyVectorCommand(applyVectorCommand);
+  // v0.14.0 (G1): bind the taste-skill registry (data + beat defaults).
+  bindTasteSkillRegistry({ getSkillById, applySkillBeatDefaults });
+  // v0.14.0 (G1): bind creative brief drafting (designDealers/copyLint data).
+  bindCreativeBriefDraft(draftCreativeBrief);
+  // v0.14.0 (G1): bind QA repair (autoRepair → layoutGuard/highlightFit).
+  bindRepairMotionDoc(repairMotionDoc);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const viewportMode = useStudioViewportMode();

@@ -6,6 +6,8 @@ import {
 } from '../types/motionDoc';
 import { createVectorGeometry, parseVectorViewBox, pointsToCubicSvgPath, roughenVectorPath, transformVectorPath, vectorPrimitiveToPath } from './pathEditing';
 import type { VectorPoint } from './pathEditing';
+import { vectorProperties } from './vectorSymbolSync';
+export { synchronizeVectorSymbols, vectorProperties } from './vectorSymbolSync';
 import { applyVectorModifiers } from './vectorModifiers';
 import { resolveGradientStops as resolveOklabStops } from './oklab';
 
@@ -141,15 +143,6 @@ export function vectorRenderPath(layer: StageLayer, timeSec = 0): string {
   return applyVectorModifiers(base, layer, layer.vectorViewBox, timeSec);
 }
 
-export function vectorProperties(layer: StageLayer): Partial<StageLayer> {
-  return Object.fromEntries(
-    Object.entries(layer).filter(
-      ([key]) =>
-        key.startsWith('vector') &&
-        !['vectorSymbolId', 'vectorSymbolSourceId', 'vectorSourceIds'].includes(key)
-    )
-  ) as Partial<StageLayer>;
-}
 
 export function resolveVectorSymbol(doc: MotionDoc, layer: StageLayer): StageLayer {
   if (layer.kind !== 'vector' || !layer.vectorSymbolSourceId) return layer;
@@ -162,51 +155,6 @@ export function resolveVectorSymbol(doc: MotionDoc, layer: StageLayer): StageLay
   return master ? { ...layer, ...vectorProperties(master) } : layer;
 }
 
-export function synchronizeVectorSymbols(doc: MotionDoc, previous?: MotionDoc): MotionDoc {
-  const all = doc.beats.flatMap((beat) => beat.layers);
-  const masters = new Map<string, StageLayer>();
-  for (const layer of all)
-    if (layer.kind === 'vector' && layer.vectorSymbolId && !layer.vectorSymbolSourceId) {
-      if (masters.has(layer.vectorSymbolId))
-        throw new Error(`Duplicate vector symbol master: ${layer.vectorSymbolId}`);
-      masters.set(layer.vectorSymbolId, layer);
-    }
-  if (previous) {
-    const before = previous.beats.flatMap((beat) => beat.layers);
-    for (const instance of all.filter((layer) => layer.vectorSymbolSourceId)) {
-      const old = before.find((layer) => layer.id === instance.id);
-      const master = masters.get(instance.vectorSymbolSourceId!);
-      const oldMaster = before.find(
-        (layer) =>
-          layer.vectorSymbolId === instance.vectorSymbolSourceId && !layer.vectorSymbolSourceId
-      );
-      if (
-        old &&
-        master &&
-        oldMaster &&
-        JSON.stringify(vectorProperties(master)) === JSON.stringify(vectorProperties(oldMaster)) &&
-        JSON.stringify(vectorProperties(instance)) !== JSON.stringify(vectorProperties(old))
-      ) {
-        masters.set(instance.vectorSymbolSourceId!, { ...master, ...vectorProperties(instance) });
-      }
-    }
-  }
-  return {
-    ...doc,
-    beats: doc.beats.map((beat) => ({
-      ...beat,
-      layers: beat.layers.map((layer) => {
-        if (layer.vectorSymbolId && !layer.vectorSymbolSourceId)
-          return masters.get(layer.vectorSymbolId) ?? layer;
-        if (!layer.vectorSymbolSourceId) return layer;
-        const master = masters.get(layer.vectorSymbolSourceId);
-        return master
-          ? { ...layer, ...vectorProperties(master) }
-          : { ...layer, vectorSymbolSourceId: undefined };
-      }),
-    })),
-  };
-}
 
 export function vectorLayerMatrix(
   layer: StageLayer,

@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatActiveTasteSkillLock } from '../ai/coDirectorBrain';
-import {
-  BUILTIN_TASTE_SKILLS,
-  applySkillVariationSeed,
-  applyTasteSkillToDoc,
-  enforceSkillRulesOnDoc,
-  getSkillById,
-  getSkillChromeLayers,
-} from '../marketplace/tasteSkillsRegistry';
+import { BUILTIN_TASTE_SKILLS, applySkillVariationSeed, applyTasteSkillToDoc, enforceSkillRulesOnDoc, getSkillById } from '../marketplace/tasteSkillsRegistry';
+import { getSkillChromeLayers } from '../marketplace/skillChrome';
 import { wcagContrastRatio } from '../marketplace/wcagContrast';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 import { motionDocSchema, stageLayerSchema, type StageLayer } from '../types/motionDoc';

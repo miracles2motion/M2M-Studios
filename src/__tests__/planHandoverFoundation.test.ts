@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { advanceAfterHandover, beatsNeedingRehandover, canEnterBuild, cloneReceiptForBeat, flagUnmetCloneContracts, handOverPlan, markBeatNeedsChange, planFromStoryboardCode } from '../ai/implementationPlan';
+import { advanceAfterHandover, beatsNeedingRehandover, canEnterBuild, cloneReceiptForBeat, flagUnmetCloneContracts, handOverPlan, markBeatNeedsChange } from '../ai/implementationPlan';
+import { planFromStoryboardCode } from '../ai/planParser';
+
 import { createBlankProjectRecord } from '../data/starterProjects';
 import {
   implementationPlanSchema,

@@ -17,7 +17,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { CURATED_GALLERY_TEMPLATES, LABS_AND_FIXTURE_TEMPLATES } from '../data/starterProjects';
+import { useStarterTemplateBundle } from '../data/useStarterTemplateBundle';
 import { importProjectJson, serializeProjectJson, triggerJsonDownload } from '../export/projectJson';
 import { createShareLink } from '../persist/shareService';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
@@ -31,7 +31,6 @@ import { M2M_ENGINE_VERSION, M2M_VERSION_TOOLTIP } from '../version';
 import { MarketplaceHubPane } from '../marketplace/MarketplaceHubPane';
 import { NewFilmFromSkillModal, type NewFilmFromSkillOptions } from '../marketplace/NewFilmFromSkillModal';
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
-import { applyTasteSkillToDoc, listMarketplaceSkills } from '../marketplace/tasteSkillsRegistry';
 import { BrandLogo } from './LlmGuideModal';
 import { ShareModal } from './ShareModal';
 import { AppToastHost, showAppToast } from './appToast';
@@ -48,7 +47,22 @@ export const ProjectsHub: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<HubTabId>('projects');
   const [templateSection, setTemplateSection] = useState<'curated' | 'labs'>('curated');
-  const visibleTemplates = templateSection === 'curated' ? CURATED_GALLERY_TEMPLATES : LABS_AND_FIXTURE_TEMPLATES;
+  // v0.14.0 (G1): taste-skill registry is an async chunk — never entry/hub JS.
+  const [marketplaceSkillCount, setMarketplaceSkillCount] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void import('../marketplace/tasteSkillsRegistry').then((m) => {
+      if (alive) setMarketplaceSkillCount(m.listMarketplaceSkills().length);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // v0.14.0 (G1): template registry is an async chunk, never entry JS.
+  const templateBundle = useStarterTemplateBundle();
+  const curatedGalleryTemplates = templateBundle?.CURATED_GALLERY_TEMPLATES ?? [];
+  const labsAndFixtureTemplates = templateBundle?.LABS_AND_FIXTURE_TEMPLATES ?? [];
+  const visibleTemplates = templateSection === 'curated' ? curatedGalleryTemplates : labsAndFixtureTemplates;
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [isSwiping, setIsSwiping] = useState(false);
   const [shareModalState, setShareModalState] = useState<{ title: string; url: string; modeLabel: string } | null>(null);
@@ -172,6 +186,7 @@ export const ProjectsHub: React.FC = () => {
       title: opts.title,
       aspectRatio: opts.aspectRatio,
     });
+    const { applyTasteSkillToDoc } = await import('../marketplace/tasteSkillsRegistry');
     mutateDoc('apply_taste_skill', `Applied Taste Skill "${skill.name}"`, (doc) =>
       applyTasteSkillToDoc(doc, skill, {
         colorSource: opts.colorSource,
@@ -509,7 +524,7 @@ export const ProjectsHub: React.FC = () => {
           >
             <span>Templates</span>
             <span className="m2m-badge m2m-mono" style={{ fontSize: '10px', padding: '1px 6px' }}>
-              {CURATED_GALLERY_TEMPLATES.length}
+              {curatedGalleryTemplates.length}
             </span>
           </button>
 
@@ -545,7 +560,7 @@ export const ProjectsHub: React.FC = () => {
           >
             <span>Marketplace</span>
             <span className="m2m-badge m2m-mono" style={{ fontSize: '10px', padding: '1px 6px' }}>
-              {listMarketplaceSkills().length}
+              {marketplaceSkillCount ?? 0}
             </span>
           </button>
 
@@ -919,8 +934,8 @@ export const ProjectsHub: React.FC = () => {
                     }}
                   >
                     {templateSection === 'curated'
-                      ? `Curated Films (${CURATED_GALLERY_TEMPLATES.length})`
-                      : `Labs & Fixtures (${LABS_AND_FIXTURE_TEMPLATES.length})`}
+                      ? `Curated Films (${curatedGalleryTemplates.length})`
+                      : `Labs & Fixtures (${labsAndFixtureTemplates.length})`}
                   </h2>
                 </div>
                 <div style={{ display: 'flex', gap: '6px' }}>
@@ -930,7 +945,7 @@ export const ProjectsHub: React.FC = () => {
                     style={{ height: '30px', padding: '0 12px', fontSize: '12px' }}
                     onClick={() => setTemplateSection('curated')}
                   >
-                    Curated ({CURATED_GALLERY_TEMPLATES.length})
+                    Curated ({curatedGalleryTemplates.length})
                   </button>
                   <button
                     type="button"
@@ -938,7 +953,7 @@ export const ProjectsHub: React.FC = () => {
                     style={{ height: '30px', padding: '0 12px', fontSize: '12px' }}
                     onClick={() => setTemplateSection('labs')}
                   >
-                    Labs & Fixtures ({LABS_AND_FIXTURE_TEMPLATES.length})
+                    Labs & Fixtures ({labsAndFixtureTemplates.length})
                   </button>
                 </div>
               </div>

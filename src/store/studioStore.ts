@@ -24,21 +24,17 @@ export interface ModelRoles {
   visionCritic?: string;
 }
 
-import { draftCreativeBrief } from '../ai/creativeBrief';
-import { applySkillBeatDefaults, getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { clearProviderVisionRejections, MODEL_CATALOG_VERSION, normalizeVisionPreference, restoreDiscoveredModelCatalog } from '../ai/modelCapabilityCatalog';
 import { isRetiredAsset, validateNewAuthoring } from '../ops/creationPolicy';
-import { applyVectorCommand, type VectorCommand } from '../vector/vectorCommands';
-import { synchronizeVectorSymbols } from '../vector/vectorScene';
+import type { VectorCommand } from '../vector/vectorCommands';
+import { synchronizeVectorSymbols } from '../vector/vectorSymbolSync';
 import {
   computeEffectivePlaybackDurationSec,
 } from '../audio/eventsBus';
 import { plannedTimingBeatIds, syncMeasuredVoiceoverTiming } from '../audio/voiceoverState';
-import { createBlankProjectRecord, createStarterProjectRecord } from '../data/starterProjects';
+import { createBlankProjectRecord } from '../data/blankProject';
 import { applyThemeVariables, type ThemeMode } from '../design/m2mTokens';
-import { expandRigAnchors } from '../export/projectJson';
-import { computeBeatReadTimeFloorSec, lintMotionDoc, type QAReport } from '../ops/lintMotionDoc';
-import { repairMotionDoc } from '../ops/autoRepair';
+import { computeBeatReadTimeFloorSec, lintMotionDoc, registerSkillQaCheckers, type QAReport } from '../ops/lintMotionDoc';
 import { transformDocAspectRatio } from '../ops/aspectTransform';
 import {
   deleteProject,
@@ -56,7 +52,7 @@ import {
 import { redactSecrets } from '../persist/redactSecrets';
 import { layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
 import { splitStyledTextLines } from '../text/styledTextMarkup';
-import { getDefaultWidgetData } from '../stage/widgets/MotionWidgets';
+import { getDefaultWidgetData } from '../stage/widgets/widgetDefaults';
 import {
   AI_PROVIDER_PRESETS,
   autoLayoutShrinkReport,
@@ -85,7 +81,82 @@ import {
 } from '../types/motionDoc';
 
 const MAX_UNDO_STEPS = 50;
+
+/**
+ * v0.14.0 (Gate G2): undo/redo history entries are PATCH records — a reference
+ * to the snapshot document plus the ids of the beats that edit changed — never
+ * full-document deep clones. Applying a step is an O(1) reference swap of the
+ * (structurally shared) documents, so a 2,500-beat project never pays a
+ * 2.4 MB JSON round-trip to undo or redo.
+ */
+export interface HistoryEntry {
+  doc: MotionDoc;
+  /** Beat ids whose object identity differs from the previous step (patch diff). */
+  changedBeatIds?: string[];
+}
+
+/** Ref-level beat diff between two structurally shared documents (O(beats), no clone). */
+function changedBeatIdsBetween(prevDoc: MotionDoc, nextDoc: MotionDoc): string[] {
+  if (prevDoc === nextDoc) return [];
+  const changed: string[] = [];
+  const prevById = new Map(prevDoc.beats.map((b) => [b.id, b] as const));
+  for (const beat of nextDoc.beats) {
+    if (prevById.get(beat.id) !== beat) changed.push(beat.id);
+  }
+  for (const beat of prevDoc.beats) {
+    if (!nextDoc.beats.some((b) => b.id === beat.id)) changed.push(beat.id);
+  }
+  return changed;
+}
 let navigationRequest = 0;
+
+/**
+ * v0.14.0 (G1): late-bound vector command runtime. `src/vector/vectorCommands`
+ * (paper/svgpath/boolean geometry) registers here from the studio shell, so the
+ * dashboard entry graph stays vector-toolkit-free. Unbound = command unavailable
+ * (the dashboard has no vector UI).
+ */
+type VectorCommandApply = (doc: import('../types/motionDoc').MotionDoc, cmd: VectorCommand) => import('../types/motionDoc').MotionDoc;
+let boundApplyVectorCommand: VectorCommandApply | null = null;
+export function bindApplyVectorCommand(fn: VectorCommandApply): void {
+  boundApplyVectorCommand = fn;
+}
+
+/**
+ * v0.14.0 (G1): late-bound taste-skill registry (data + apply logic, 169 KB).
+ * The studio shell binds it at boot so the /projects entry graph ships zero
+ * taste-skill data. Unbound on the dashboard: no skill-aware add-beat there.
+ */
+type SkillByIdFn = (id: string) => import('../marketplace/tasteSkillTypes').TasteSkillSpec | undefined;
+type ApplySkillBeatDefaultsFn = typeof import('../marketplace/tasteSkillsRegistry').applySkillBeatDefaults;
+let boundGetSkillById: SkillByIdFn | null = null;
+let boundApplySkillBeatDefaults: ApplySkillBeatDefaultsFn | null = null;
+export function bindTasteSkillRegistry(fns: { getSkillById: SkillByIdFn; applySkillBeatDefaults: ApplySkillBeatDefaultsFn }): void {
+  boundGetSkillById = fns.getSkillById;
+  boundApplySkillBeatDefaults = fns.applySkillBeatDefaults;
+}
+
+/**
+ * v0.14.0 (G1): late-bound creative brief drafting (creativeBrief →
+ * designDealers/copyLint prompt data). The studio binds it; unbound means no
+ * NEW brief is drafted on this action (the dashboard never drafts briefs).
+ */
+type DraftCreativeBriefFn = typeof import('../ai/creativeBrief').draftCreativeBrief;
+let boundDraftCreativeBrief: DraftCreativeBriefFn | null = null;
+export function bindCreativeBriefDraft(fn: DraftCreativeBriefFn): void {
+  boundDraftCreativeBrief = fn;
+}
+
+/**
+ * v0.14.0 (G1): late-bound QA repair (autoRepair → layoutGuard/highlightFit,
+ * ~40 KB). The studio binds it; unbound means the Fix-QA button is a no-op
+ * (the dashboard never runs repair).
+ */
+type RepairMotionDocFn = typeof import('../ops/autoRepair').repairMotionDoc;
+let boundRepairMotionDoc: RepairMotionDocFn | null = null;
+export function bindRepairMotionDoc(fn: RepairMotionDocFn): void {
+  boundRepairMotionDoc = fn;
+}
 
 export interface AgentStageTransaction {
   id: string;
@@ -464,8 +535,8 @@ export interface StudioState {
   vectorSnap: boolean;
   vectorError: string;
 
-  undoStack: MotionDoc[];
-  redoStack: MotionDoc[];
+  undoStack: HistoryEntry[];
+  redoStack: HistoryEntry[];
   qaReport: QAReport | null;
   agentStageTransaction: AgentStageTransaction | null;
   agentPreviewDoc: MotionDoc | null;
@@ -868,6 +939,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     const firstBeat = normalized.doc.beats[0];
     const qa = lintMotionDoc(normalized.doc);
+    // v0.14.0 (G1/G2): Asset3D lints (three) and skill-lock QA (taste-skill
+    // registry, 169 KB) live behind modules the dashboard entry graph must
+    // never load. Register both right after mount and refresh the report so
+    // studio QA matches the pre-split behaviour exactly.
+    void Promise.all([import('../ops/assetLints'), import('../marketplace/tasteSkillsRegistry')]).then(([assetLints, skillRegistry]) => {
+      registerSkillQaCheckers(skillRegistry);
+      void assetLints;
+      const current = get().activeProject;
+      if (current?.id === normalized.id) set({ qaReport: lintMotionDoc(current.doc) });
+    });
     set({
       activeProject: normalized,
       selectedBeatId: firstBeat?.id ?? null,
@@ -971,6 +1052,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!templateId || templateId === 'blank') {
       return get().createBlankProject(opts);
     }
+    // v0.14.0 (G1): the template registry (starter/lab film JSON) never sits in
+    // the entry graph — load it only when a template project is actually created.
+    const { createStarterProjectRecord } = await import('../data/starterProjects');
     const record = createStarterProjectRecord(templateId);
     if (record.doc.beats.some((beat) => beat.layers.some((layer) => isRetiredAsset(layer, record.doc.thingDefinitions)))) throw new Error('This archived template uses retired built-in 3D objects. Existing projects remain playable; choose a vector template or upload your own GLB.');
     const request = ++navigationRequest;
@@ -1156,7 +1240,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const sanitizedRecord: ProjectRecord = {
       ...record,
       projectOrigin: 'imported',
-      doc: normalizeMotionDoc(expandRigAnchors(normalizeMotionDoc(motionDocSchema.parse(record.doc)))),
+      // v0.14.0 (G1): rig expansion pulls the rig-library data (53 KB) —
+      // load it only when an imported project actually arrives (async action).
+      doc: normalizeMotionDoc((await import('../export/projectJson')).expandRigAnchors(normalizeMotionDoc(motionDocSchema.parse(record.doc)))),
     };
     const saved = await saveProject(sanitizedRecord);
     const prevList = get().projects;
@@ -1409,11 +1495,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   setVectorTool: (tool, continueLayerId) => set({ vectorMode: true, vectorTool: tool, vectorContinueLayerId: continueLayerId ?? null, vectorSelectedNodes: [], vectorError: '', isPlaying: false, editingLayerId: null, isOrbitMode: false }),
   setVectorSelectedNodes: (nodes) => set({ vectorSelectedNodes: [...new Set(nodes)].filter((n) => n >= 0 && n < 2048) }),
   executeVectorCommand: (operation, options = {}, layerIds) => {
+    // v0.14.0 (G1): applyVectorCommand pulls pathEditing (paper/svgpath) into
+    // the graph — the studio binds it at boot so the /projects entry chunk
+    // never ships the vector workbench runtime.
+    if (!boundApplyVectorCommand) return false;
     const state = get(); const doc = state.activeProject?.doc;
     if (!doc) return false;
     const ids = layerIds ?? (state.selectedLayerIds.length ? state.selectedLayerIds : state.selectedLayerId ? [state.selectedLayerId] : []);
     try {
-      const next = applyVectorCommand(doc, { operation, layerIds: ids, options });
+      const next = boundApplyVectorCommand(doc, { operation, layerIds: ids, options });
       get().mutateDoc(`vector_${operation}`, `Vector ${operation}`, () => next);
       set({ vectorError: '', vectorSelectedNodes: ['set', 'nodeType', 'moveNode', 'moveHandle', 'alignNodes'].includes(operation) ? state.vectorSelectedNodes : [] });
       return true;
@@ -1430,12 +1520,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().cancelAgentStageStream();
 
     // Perf: one deep clone per edit instead of two. prevSnapshot reuses the
-    // live doc reference: the updater only ever sees draftClone, and every
-    // updater in the codebase returns fresh objects, so proj.doc stays intact
-    // as the undo snapshot. (90-project machines felt the double stringify.)
+    // v0.14.0 (G2): no draft clone. Every updater in the codebase returns
+    // fresh objects, so proj.doc stays intact as the undo snapshot and the
+    // updater result shares untouched beat/layer references with it — which is
+    // exactly what the patch-diff history (changedBeatIdsBetween) needs. The
+    // 90-project machines also felt the old double JSON stringify here.
     const prevSnapshot: MotionDoc = proj.doc;
-    const draftClone: MotionDoc = JSON.parse(JSON.stringify(proj.doc));
-    const parsedDraft = motionDocSchema.parse(updater(draftClone));
+    const rawNext: MotionDoc = updater(proj.doc);
+    const changedBeatIds = changedBeatIdsBetween(prevSnapshot, rawNext);
+    const parsedDraft = motionDocSchema.parse(rawNext);
     const shrinkWarnings = autoLayoutShrinkReport(parsedDraft);
     // Imports still open unlocked via normalizeMotionDoc. Once an owner sets a
     // lock in-editor, preserve it across subsequent edits/synthesis; only an
@@ -1484,7 +1577,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     const qa = lintMotionDoc(nextDoc);
 
-    const nextUndo = [...get().undoStack, prevSnapshot].slice(-MAX_UNDO_STEPS);
+    const nextUndo: HistoryEntry[] = [...get().undoStack, { doc: prevSnapshot, changedBeatIds }].slice(-MAX_UNDO_STEPS);
     const now = Date.now();
     const updatedProject: ProjectRecord = {
       ...proj,
@@ -1737,7 +1830,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (!validated.success) { get().cancelLayerDrag(); set({ vectorError: 'Invalid geometry. The drag was rolled back.' }); return; }
     const normalizedDoc = synchronizeVectorSymbols(normalizeMotionDoc(validated.data), dragStartDocSnapshot);
     const qa = lintMotionDoc(normalizedDoc);
-    const nextUndo = [...get().undoStack, dragStartDocSnapshot].slice(-MAX_UNDO_STEPS);
+    const nextUndo: HistoryEntry[] = [...get().undoStack, { doc: dragStartDocSnapshot, changedBeatIds: changedBeatIdsBetween(dragStartDocSnapshot, normalizedDoc) }].slice(-MAX_UNDO_STEPS);
     const now = Date.now();
     const updated: ProjectRecord = {
       ...activeProject,
@@ -1880,8 +1973,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       0,
       proj.doc.beats.findIndex((b) => b.id === selId)
     );
-    const skill = proj.doc.tasteSkillId ? getSkillById(proj.doc.tasteSkillId) : undefined;
-    const newBeat: BeatNode = applySkillBeatDefaults<BeatNode>({
+    const skill = proj.doc.tasteSkillId && boundGetSkillById ? boundGetSkillById(proj.doc.tasteSkillId) : undefined;
+    const newBeat: BeatNode = (boundApplySkillBeatDefaults ?? ((b: BeatNode) => b))<BeatNode>({
       id: `beat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
       role: 'mechanism',
       durationSec: 3.0,
@@ -1985,7 +2078,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   fixQaIssues: () => {
     const doc = get().activeProject?.doc;
     if (!doc) return;
-    const { doc: next, notes } = repairMotionDoc(doc);
+    if (!boundRepairMotionDoc) return;
+    const { doc: next, notes } = boundRepairMotionDoc(doc);
     if (!notes.length) return;
     get().mutateDoc('fix_qa_issues', `Fixed ${notes.length} issue${notes.length === 1 ? '' : 's'} from the QA report`, () => next);
   },
@@ -1994,10 +2088,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().cancelAgentStageStream();
     const { undoStack, redoStack, activeProject } = get();
     if (!activeProject || undoStack.length === 0) return;
-    const previousDoc = undoStack[undoStack.length - 1];
+    const previousEntry = undoStack[undoStack.length - 1];
+    const previousDoc = previousEntry.doc;
     const nextUndo = undoStack.slice(0, -1);
-    const currentSnapshot: MotionDoc = JSON.parse(JSON.stringify(activeProject.doc));
-    const nextRedo = [...redoStack, currentSnapshot].slice(-MAX_UNDO_STEPS);
+    // G2: push the live doc reference (structurally shared, immutable) — zero
+    // full-doc deep-clones on the undo path.
+    const nextRedo: HistoryEntry[] = [...redoStack, { doc: activeProject.doc, changedBeatIds: previousEntry.changedBeatIds }].slice(-MAX_UNDO_STEPS);
     const qa = lintMotionDoc(previousDoc);
 
     const updated: ProjectRecord = {
@@ -2038,10 +2134,11 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     get().cancelAgentStageStream();
     const { undoStack, redoStack, activeProject } = get();
     if (!activeProject || redoStack.length === 0) return;
-    const restoredDoc = redoStack[redoStack.length - 1];
+    const restoredEntry = redoStack[redoStack.length - 1];
+    const restoredDoc = restoredEntry.doc;
     const nextRedo = redoStack.slice(0, -1);
-    const currentSnapshot: MotionDoc = JSON.parse(JSON.stringify(activeProject.doc));
-    const nextUndo = [...undoStack, currentSnapshot].slice(-MAX_UNDO_STEPS);
+    // G2: same reference-swap contract as undo — no deep clone.
+    const nextUndo: HistoryEntry[] = [...undoStack, { doc: activeProject.doc, changedBeatIds: restoredEntry.changedBeatIds }].slice(-MAX_UNDO_STEPS);
     const qa = lintMotionDoc(restoredDoc);
 
     const updated: ProjectRecord = {
@@ -2565,7 +2662,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       agentStageTransaction: null,
       agentPreviewDoc: null,
       agentLastReceipt: { ...receipt, status: 'committed', message: bind && !receipt.changedLayerIds.length ? receipt.message : `Applied ${receipt.changedLayerIds.length} layer change(s). Updated ${receipt.changedFields.join(', ')}.` },
-      undoStack: [...get().undoStack, tx.baseDoc].slice(-MAX_UNDO_STEPS),
+      undoStack: [...get().undoStack, { doc: tx.baseDoc, changedBeatIds: changedBeatIdsBetween(tx.baseDoc, updatedProject.doc) }].slice(-MAX_UNDO_STEPS),
       redoStack: [],
       selectedBeatId: nextBeat?.id ?? null,
       selectedLayerId: null,
@@ -2671,7 +2768,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       ...proj,
       updatedAt: Date.now(),
       intentLedger,
-      creativeBrief: blueprint.approved && !proj.creativeBrief ? draftCreativeBrief(proj.doc, blueprint.shotsSummary, proj.id) : proj.creativeBrief,
+      creativeBrief: blueprint.approved && !proj.creativeBrief && boundDraftCreativeBrief ? boundDraftCreativeBrief(proj.doc, blueprint.shotsSummary, proj.id) : proj.creativeBrief,
       blueprint: {
         shotsSummary: redactSecrets(blueprint.shotsSummary),
         approved: blueprint.approved,

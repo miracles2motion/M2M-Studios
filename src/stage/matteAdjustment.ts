@@ -3,6 +3,7 @@ import { splitStyledTextLines, stripStyledTextMarkup } from '../text/styledTextM
 import { vectorSvgMarkup } from '../vector/vectorRendering';
 import { resolveVectorSymbol } from '../vector/vectorScene';
 import type { MotionDoc } from '../types/motionDoc';
+export { resolveTrackMatteSource, hiddenMatteSourceIdsFor } from './matteSources';
 
 /**
  * Phase 6 (C2a) — shared track-matte + adjustment-layer helpers.
@@ -82,14 +83,6 @@ export function adjustmentCanvasFilter(
 }
 
 /** Find the same-beat matte source layer. Self-references and missing ids resolve to undefined (matte ignored). */
-export function resolveTrackMatteSource(
-  layers: readonly StageLayer[],
-  layer: StageLayer
-): StageLayer | undefined {
-  const sourceId = layer.trackMatte?.sourceLayerId;
-  if (!sourceId || sourceId === layer.id) return undefined;
-  return layers.find((candidate) => candidate.id === sourceId);
-}
 
 /**
  * Pure per-pixel matte math. Mutates `content` alpha in place; `matte` is read-only.
@@ -182,15 +175,6 @@ export function releasePooledCanvases(): void {
  * consumer layer (next to its `trackMatte`) or on the referenced source layer —
  * matching the public spec wherever the flag is authored.
  */
-export function hiddenMatteSourceIdsFor(layers: readonly StageLayer[]): Set<string> {
-  const ids = new Set<string>();
-  for (const candidate of layers) {
-    if (!candidate.trackMatte) continue;
-    const src = resolveTrackMatteSource(layers, candidate);
-    if (src && (src.hideMatteSource || candidate.hideMatteSource) && src.kind !== 'model3d') ids.add(src.id);
-  }
-  return ids;
-}
 
 export interface PctBox {
   left: number;

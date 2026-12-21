@@ -8,9 +8,9 @@ import type {
   SoundPack,
   TransitionPreset,
 } from '../types/motionDoc';
-import { mapLayerSoundCueToSpriteSlice, type SndSpriteSliceName } from './foleySynth';
+import { mapLayerSoundCueToSpriteSlice, type SndSpriteSliceName } from './foleyCues';
 import { cursorChoreographyClicks, cursorClickCueForIndex } from '../stage/primitives';
-import { computeBeatVoiceCadence, measureScriptSpeechTiming } from './voiceCatalog';
+import { computeBeatVoiceCadence, measureScriptSpeechTiming } from './voiceTiming';
 import { isBeatTimingFixed, scaleBeatTiming, syncMeasuredVoiceoverTiming, synthesizedBeatDuration } from './voiceoverState';
 
 /**

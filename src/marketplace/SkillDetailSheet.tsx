@@ -28,20 +28,8 @@ import { stageLayerSchema } from '../types/motionDoc';
 import { parseVectorViewBox, vectorPrimitiveToPath } from '../vector/pathEditing';
 import { skillPreview3dLabel, skillPreviewGeometry, skillPreviewLayerWidth, skillPreviewTransform, skillPreviewWidgetReadout, SKILL_PREVIEW_STAGE_HEIGHT, SKILL_PREVIEW_STAGE_WIDTH } from './skillPreviewGeometry';
 import { vectorSvgMarkup } from '../vector/vectorRendering';
-import {
-  appendComponentToLibrarySkill,
-  buildSkillPromptPack,
-  getBuiltinSkillById,
-  isSkillInLibrary,
-  listMarketplaceSkills,
-  resetLibrarySkillToDefault,
-  removeSkillFromLibrary,
-  toggleStarSkill,
-  exportSkillPackage,
-  fullSkillMarkdown,
-  skillMarkdownTokenCounts,
-  formatSkillTokenCount,
-} from './tasteSkillsRegistry';
+import { appendComponentToLibrarySkill, buildSkillPromptPack, getBuiltinSkillById, isSkillInLibrary, listMarketplaceSkills, resetLibrarySkillToDefault, removeSkillFromLibrary, toggleStarSkill, fullSkillMarkdown, skillMarkdownTokenCounts, formatSkillTokenCount } from './tasteSkillsRegistry';
+import { exportSkillPackage } from './skillImport';
 
 export interface SkillDetailSheetProps {
   skill: TasteSkillSpec;

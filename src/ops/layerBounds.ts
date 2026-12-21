@@ -3,7 +3,6 @@ import {
   type AspectRatio,
   type StageLayer,
 } from '../types/motionDoc';
-import { measureVectorInkBox } from '../vector/vectorBounds';
 import { unscaledLayerBoxPx, type TextBoxTypography } from '../types/layerBoxModel';
 import { layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
 
@@ -120,13 +119,34 @@ export interface LayerBounds {
  *  - `layer.scale`, `layer.heightScale`, and `layer.rotationDeg`
  *  - `layer.motionTarget` keyframe drift (`dxPct`, `dyPct`, `dScale`)
  */
+type VectorInkMeasure = (layer: StageLayer, aspectRatio: AspectRatio) => { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number };
+let vectorInkMeasure: VectorInkMeasure | null = null;
+/** Registered by src/vector/vectorBounds.ts so this module (and the lint entry graph) stays paper-free. */
+export function registerVectorInkMeasure(fn: VectorInkMeasure | null): void {
+  vectorInkMeasure = fn;
+}
+
+/** Pre-registration estimate in stage-percent space: the layer box itself — good enough for dashboard QA; exact paper ink bounds arrive once the studio registers. */
+function fallbackVectorInkBox(layer: StageLayer, _aspectRatio: AspectRatio): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
+  const widthPct = Math.max(1, layer.widthPct);
+  const heightPct = Math.max(1, widthPct * (layer.heightScale || 1) * 0.5);
+  const left = layer.x - widthPct / 2;
+  const right = layer.x + widthPct / 2;
+  const top = layer.y - heightPct / 2;
+  const bottom = layer.y + heightPct / 2;
+  return { left, right, top, bottom, widthPct, heightPct };
+}
+
 export function measureLayerBox(
   layer: StageLayer,
   aspectRatio: AspectRatio,
   typography?: TextBoxTypography
 ): LayerBounds {
   if (layer.kind === 'vector') {
-    const bounds = measureVectorInkBox(layer, aspectRatio);
+    // v0.14.0 (G1): the paper-backed ink measurement registers from
+    // src/vector/vectorBounds.ts (studio/tests load it); until then fall back to
+    // a viewBox-derived box so dashboard-side QA still gets a sane estimate.
+    const bounds = vectorInkMeasure ? vectorInkMeasure(layer, aspectRatio) : fallbackVectorInkBox(layer, aspectRatio);
     return { ...bounds, isOutsideStage: bounds.left < 0 || bounds.right > 100 || bounds.top < 0 || bounds.bottom > 100 };
   }
   const { width: W, height: H } = resolvePixelDimensions(aspectRatio, '1080p');

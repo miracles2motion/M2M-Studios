@@ -3,7 +3,7 @@ import React from 'react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { InspectorPanel } from '../inspector/InspectorPanel';
 import {
@@ -15,11 +15,8 @@ import { CommandPaletteModal, triggerCommandPaletteOpen } from '../shell/Command
 import { useStudioStore } from '../store/studioStore';
 import { motionDocSchema, normalizeMotionDoc } from '../types/motionDoc';
 import { getProceduralStudioEnvMap } from '../stage/three/materials3d';
-import {
-  BUILTIN_TASTE_SKILLS,
-  importMarkdownSkill,
-  saveSkillToLibrary,
-} from '../marketplace/tasteSkillsRegistry';
+import { BUILTIN_TASTE_SKILLS, saveSkillToLibrary } from '../marketplace/tasteSkillsRegistry';
+import { importMarkdownSkill } from '../marketplace/skillImport';
 import { studioCommandRegistry } from '../ops/studioCommandRegistry';
 import '../ai/studioEdits';
 
@@ -260,7 +257,7 @@ describe('Slice A3-3: Watermark copy, Pro Mode, 3D Part Tree, IBL reflectionEnv 
     expect(studioData[0]).not.toBeCloseTo(neonData[0], 3);
   });
 
-  it('global ⌘K CommandPaletteModal searches beats, layers, local projects, saved components, studioCommandRegistry commands, and Taste Skills', () => {
+  it('global ⌘K CommandPaletteModal searches beats, layers, local projects, saved components, studioCommandRegistry commands, and Taste Skills', async () => {
     // Save a custom skill into My Library to ensure My Library skills are indexed too
     const customSkill = importMarkdownSkill(
       '# Custom Kinetic Zen\nMinimalist motion design system for calm editorial reels.',
@@ -315,10 +312,16 @@ describe('Slice A3-3: Watermark copy, Pro Mode, 3D Part Tree, IBL reflectionEnv 
 
     // 6. Search Built-in Taste Skill & My Library Taste Skill
     const firstBuiltin = BUILTIN_TASTE_SKILLS[0];
+    // v0.14.0 (G1): taste-skill search indexes load asynchronously (registry is
+    // an entry-graph-free chunk bound at studio boot), so wait for the index.
     fireEvent.change(reopenedInput, { target: { value: firstBuiltin.name } });
-    expect(screen.getByRole('option', { name: new RegExp(firstBuiltin.name, 'i') })).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: new RegExp(firstBuiltin.name, 'i') })).toBeTruthy()
+    );
 
     fireEvent.change(reopenedInput, { target: { value: 'Custom Kinetic Zen' } });
-    expect(screen.getByRole('option', { name: /Custom Kinetic Zen/i })).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: /Custom Kinetic Zen/i })).toBeTruthy()
+    );
   });
 });

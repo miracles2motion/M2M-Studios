@@ -44,7 +44,7 @@ const JSON_TEMPLATES = ['docs/m2m-sample-project.txt', 'docs/m2m-schema-skeleton
 
 describe('Phase 1 Gate 6 — zero doc-drift (Part 9 lockstep)', () => {
   it(`stamps Guide version ${GUIDE_TAG} in every prose guide`, () => {
-    expect(GUIDE_TAG).toBe('v0.13.08'); // v0.13.7 ships the macro lens Studio UI + inspectLayer (Phase 3); v0.13.8 the bundled doc-sync cleanup
+    expect(GUIDE_TAG).toBe('v0.13.09'); // v0.13.9 = Wave 1 (v0.14.0) capability-split checkpoint: entry-graph slimming, patch-diff undo, stamped opens
     for (const rel of PROSE_GUIDES) {
       const text = read(rel);
       expect(text, `${rel} missing shared version`).toContain(GUIDE_TAG);
