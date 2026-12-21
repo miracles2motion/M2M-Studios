@@ -33,6 +33,7 @@ import {
   type SolidMesh,
 } from './mesh';
 import * as P from './primitives';
+import { deformMesh, gearOutline, makeThread } from './generators';
 import {
   booleanOpSync,
   extrude2dKernel,
@@ -161,6 +162,8 @@ type Kind = 'num' | 'len' | 'str' | 'bool' | 'part' | 'any';
 
 interface ParamSpec {
   name: string;
+  /** Alternative keyword spellings (Sculta names: module|m, r_minor|r_min...). */
+  alias?: string[];
   kind: Kind;
   /** Default evaluated against already-bound params (may reference them). */
   default?: (bound: Record<string, Value>) => Value;
@@ -411,7 +414,11 @@ const FAST_MATH: Record<string, { arity: number; fn: (...n: number[]) => number 
 };
 
 function def(name: string, b: Builtin): void {
-  b.index = new Map(b.params.map((p) => [p.name, p]));
+  b.index = new Map();
+  for (const p of b.params) {
+    b.index.set(p.name, p);
+    for (const a of p.alias ?? []) b.index.set(a, p);
+  }
   BUILTINS[name] = b;
 }
 function alias(names: string[], b: Builtin): void {
@@ -607,6 +614,136 @@ def('plane', {
     const t = num(b.t, 't');
     if (!(sx > 0 && sy > 0 && t > 0)) fail('plane sizes must be > 0');
     return mkKPart(nativeBox(sx, sy, t), b, ctx);
+  },
+});
+
+// ---- §1.13/1.14 generators (Wave 2) ---------------------------------------
+
+def('gear', {
+  params: [
+    { name: 'teeth', kind: 'num' },
+    { name: 'module', kind: 'len', default: () => 1, alias: ['m'] },
+    { name: 'h', kind: 'len', default: () => 1, alias: ['height'] },
+    { name: 'pressure_angle', kind: 'num', default: () => 20, alias: ['pa'] },
+    { name: 'bore', kind: 'len', default: () => 0 },
+  ],
+  placement: true,
+  run: (b, _x, ctx) => {
+    const z = num(b.teeth, 'teeth');
+    const m = num(b.module, 'module');
+    const h = num(b.h, 'h');
+    const pa = num(b.pressure_angle, 'pressure_angle');
+    const bore = num(b.bore, 'bore');
+    if (!Number.isInteger(z) || z < 4 || z > 200) {
+      fail('gear: teeth must be a whole number in 4..200');
+    }
+    if (!Number.isFinite(m) || !(m > 0)) fail('gear: module must be > 0');
+    if (!Number.isFinite(h) || !(h > 0)) fail('gear: h must be > 0');
+    if (!Number.isFinite(pa) || !(pa >= 5 && pa <= 45)) {
+      fail('gear: pressure_angle must be in 5..45 degrees');
+    }
+    const rf = (m * z) / 2 - 1.25 * m;
+    if (!Number.isFinite(bore) || bore < 0 || !(bore < rf)) {
+      fail('gear: bore must be >= 0 and < root radius');
+    }
+    const kc = extrude2dKernel(gearOutline(z, m, pa), -h / 2, h / 2);
+    ctx.kernels.add(kc);
+    let part: PartValue = { type: 'part', mesh: null, kernel: kc, material: null, smoothDeg: null };
+    if (bore > 0) {
+      const tool = nativeCylinder(bore, 3 * h, 32, 'z');
+      ctx.kernels.add(tool);
+      const cut = kernelBoolean('cut', kc, [tool]);
+      ctx.kernels.add(cut);
+      part = { ...part, kernel: cut };
+    }
+    return placePart(part, b, ctx);
+  },
+});
+
+def('thread', {
+  params: [
+    { name: 'r_minor', kind: 'len', alias: ['r_min', 'r'] },
+    { name: 'r_major', kind: 'len', default: (bd) => 1.15 * num(bd.r_minor, 'r_minor'), alias: ['r_out', 'r1'] },
+    { name: 'pitch', kind: 'len', default: (bd) => 0.3 * num(bd.r_minor, 'r_minor'), alias: ['p'] },
+    { name: 'turns', kind: 'num', default: () => 4, alias: ['n'] },
+    { name: 'segs', kind: 'num', default: () => 28, alias: ['segments'] },
+  ],
+  placement: true,
+  run: (b) => {
+    const r0 = num(b.r_minor, 'r_minor');
+    const r1 = num(b.r_major, 'r_major');
+    const pitch = num(b.pitch, 'pitch');
+    const turns = num(b.turns, 'turns');
+    const segsRaw = num(b.segs, 'segs');
+    if (![r0, r1, pitch, turns, segsRaw].every(Number.isFinite)) fail('thread: arguments must be finite');
+    if (!Number.isInteger(segsRaw) || segsRaw < 0) fail('thread: segs must be a whole number >= 0');
+    if (!(r0 > 1e-5)) fail('thread: r_minor must be > 0');
+    if (!(r1 > r0 + 1e-5)) fail('thread: r_major must be > r_minor');
+    if (!(pitch > 1e-5)) fail('thread: pitch must be > 1e-5');
+    if (!(turns > 0.25)) fail('thread: turns must be > 0.25');
+    if (pitch * turns > 1e9 || r1 > 1e9) fail('thread: too big');
+    return mkPart(makeThread(r0, r1, pitch, turns, segsRaw), b);
+  },
+});
+alias(['helix'], BUILTINS.thread);
+
+def('deform', {
+  params: [
+    { name: 'self', kind: 'part' },
+    { name: 'mode', kind: 'str' },
+    { name: 'path', kind: 'any', default: () => [] },
+    { name: 'axis', kind: 'str', default: () => 'z' },
+    { name: 'angle', kind: 'num', default: () => 45 },
+    { name: 'factor', kind: 'num', default: () => 0.5 },
+    { name: 'subdivs', kind: 'num', default: () => null },
+    { name: 'steps', kind: 'num', default: () => null },
+  ],
+  run: (b, _x, ctx) => {
+    const self = part(b.self, 'deform target');
+    const mode = str(b.mode, 'mode');
+    if (mode !== 'curve' && mode !== 'bend' && mode !== 'twist' && mode !== 'taper') {
+      fail(`deform: unknown mode '${mode}'`);
+    }
+    const axisStr = str(b.axis, 'axis');
+    let axis: 0 | 1 | 2;
+    if (axisStr === 'x') axis = 0;
+    else if (axisStr === 'y') axis = 1;
+    else if (axisStr === 'z') axis = 2;
+    else fail("deform: axis must be 'x', 'y' or 'z'");
+    let path: Array<[number, number, number]> = [];
+    if (Array.isArray(b.path)) {
+      path = (b.path as Value[]).map((pt, i) => vec3(pt, `path[${i}]`) as [number, number, number]);
+    } else if (b.path !== null && b.path !== undefined) {
+      fail('deform: path must be a list of points');
+    }
+    if (mode === 'curve') {
+      if (path.length < 2) fail('deform: path needs at least 2 points');
+      let total = 0;
+      for (let i = 1; i < path.length; i++) {
+        total += Math.hypot(
+          path[i][0] - path[i - 1][0],
+          path[i][1] - path[i - 1][1],
+          path[i][2] - path[i - 1][2]
+        );
+      }
+      if (!(total > 1e-6)) fail('deform: path is too short');
+    }
+    const mapped = deformMesh(ensureSolid(self, ctx), {
+      mode,
+      axis,
+      path,
+      angle: num(b.angle, 'angle'),
+      factor: num(b.factor, 'factor'),
+      subdivs: b.subdivs === null || b.subdivs === undefined ? null : num(b.subdivs, 'subdivs'),
+      steps: b.steps === null || b.steps === undefined ? null : num(b.steps, 'steps'),
+    });
+    return {
+      type: 'part' as const,
+      mesh: mapped,
+      kernel: null,
+      material: self.material,
+      smoothDeg: self.smoothDeg,
+    };
   },
 });
 
@@ -1054,8 +1191,8 @@ def('inst', {
   params: [
     { name: 'self', kind: 'part' },
     { name: 'at', kind: 'len' },
-    { name: 'rot', kind: 'num', default: () => null },
-    { name: 'scale', kind: 'num', default: () => null },
+    { name: 'rot', kind: 'any', default: () => null },
+    { name: 'scale', kind: 'any', default: () => null },
     { name: 'name', kind: 'str', default: () => '' },
   ],
   prebind: (args) => {
@@ -1086,6 +1223,11 @@ def('inst', {
         : b.rot === null
           ? []
           : [b.rot as number[]];
+    for (const t of rots) {
+      if (!Array.isArray(t) || t.length !== 3 || t.some((c) => typeof c !== 'number')) {
+        fail('rot must be a 3-component vector or a list of them');
+      }
+    }
     // scale: null -> uniform 1; number -> uniform; triple -> one triple;
     // list of triples -> per copy.
     let scaleList: number[][];
@@ -1397,7 +1539,7 @@ def('rand', {
 
 const PENDING = new Set([
   'bevel', 'chamfer', 'fillet', 'shell', 'solidify', 'hollow', 'offset', 'subsurf',
-  'deform', 'gear', 'thread', 'helix', 'loft', 'sheet', 'sweep', 'arc_tube', 'tube',
+  'loft', 'sheet', 'sweep', 'arc_tube', 'tube',
   'terrain', 'text3d', 'load', 'import', 'bezier', 'resample', 'spline',
   'print', 'section', 'clearance', 'log',
 ]);
@@ -1604,7 +1746,8 @@ function bindArgs(
       seenKw.add(a.name);
       const spec = specByName.get(a.name);
       if (spec) {
-        bound[a.name] = evalArg(a.value, spec, env, ctx);
+        if (bound[spec.name] !== undefined) return fail(`duplicate keyword '${a.name}'`, a.value.pos);
+        bound[spec.name] = evalArg(a.value, spec, env, ctx);
       } else if (placementNames.includes(a.name)) {
         bound[a.name] = evalPlacementArg(a.value, a.name, env, ctx);
       } else if (b.openKwargs) {
@@ -1739,11 +1882,16 @@ export function evalScriptSync(stmts: Stmt[]): EvalResult {
         }
         case 'assign': {
           const v = evalExpr(stmt.value, env, ctx, 'num');
-          env.define(stmt.name, v);
-          // `_name` references resolve to the stripped binding (parser stores
-          // the name without the underscore).
-          if (stmt.private) env.define(`_${stmt.name}`, v);
-          if (!stmt.private && isPart(v)) ctx.parts.set(stmt.name, v);
+          if (stmt.private) {
+            // Private: bind ONLY the underscored name (references keep the
+            // underscore, parser L513). Binding the stripped name too would
+            // shadow builtins — `_box = box(...)` must not break `box(...)`
+            // (fixture 88 relies on this).
+            env.define(`_${stmt.name}`, v);
+          } else {
+            env.define(stmt.name, v);
+            if (isPart(v)) ctx.parts.set(stmt.name, v);
+          }
           break;
         }
         case 'expr': {
