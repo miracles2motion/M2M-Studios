@@ -6,7 +6,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { aspectRatioValue, type BeatNode, type MotionDoc } from '../../types/motionDoc';
 import { clamp, evaluateLayerEasingCurve, springEval } from '../physics';
 import type { AccessibleStagePalette } from '../stageContrast';
-import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, uploadedGlbState } from './uploadedGlb';
+import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploadedGlbState } from './uploadedGlb';
 import { evaluateMotionLayer } from '../motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../layerTiming';
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from './rigStage3d';
@@ -27,6 +27,52 @@ import { disposeObject3dResources } from './dispose3d';
 import { getChromePerfPreference, getChromeTierProfile, onChromePerfPreferenceChange, probeWebGlCapabilities, resolveChromePerfTier } from '../chromePerfTier';
 
 type SplatModule = typeof import('./splatBackground3d');
+
+/**
+ * v0.14.0 (Gate G3): ONE pooled WebGL context across mounts and project
+ * switches. The stage remounts whenever desktop/mobile layout branches swap;
+ * without pooling every swap burned a fresh context (browser cap ~8-16) and
+ * re-ran the full PMREM bake. The pool keeps the renderer + its compiled
+ * program cache alive while no stage is mounted.
+ */
+type PooledGl = { canvas: HTMLCanvasElement; renderer: THREE.WebGLRenderer };
+let pooledGl: PooledGl | null = null;
+
+/** PMREM bakes keyed by reflectionKey — owned by the pooled renderer (never disposed per-mount). */
+const pmremEnvCache = new Map<string, THREE.WebGLRenderTarget>();
+const PMREM_CACHE_MAX = 8;
+
+function acquireEnvRT(
+  renderer: THREE.WebGLRenderer,
+  key: string,
+  env: Exclude<ReflectionEnvPreset, 'none'>,
+  bounce: Parameters<typeof getProceduralStudioEnvMap>[1]
+): THREE.WebGLRenderTarget {
+  const hit = pmremEnvCache.get(key);
+  if (hit) {
+    // LRU touch so hot environments survive eviction pressure.
+    pmremEnvCache.delete(key);
+    pmremEnvCache.set(key, hit);
+    return hit;
+  }
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const rt = pmrem.fromEquirectangular(getProceduralStudioEnvMap(env, bounce));
+  pmrem.dispose();
+  pmremEnvCache.set(key, rt);
+  while (pmremEnvCache.size > PMREM_CACHE_MAX) {
+    const oldest = pmremEnvCache.keys().next().value as string;
+    pmremEnvCache.get(oldest)?.dispose();
+    pmremEnvCache.delete(oldest);
+  }
+  return rt;
+}
+
+/** Context loss invalidates every cached render target. */
+function invalidatePmremCache(): void {
+  for (const rt of pmremEnvCache.values()) rt.dispose();
+  pmremEnvCache.clear();
+}
 
 interface ThreeVolumetricStageProps {
   doc: MotionDoc;
@@ -75,6 +121,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   onWasmFallback,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** React-owned mount point for the pooled (imperatively managed) canvas. */
+  const hostRef = useRef<HTMLDivElement | null>(null);
   const orbitControlsRef = useRef<OrbitControls | null>(null);
   const freeOrbitRef = useRef(freeOrbit);
   freeOrbitRef.current = freeOrbit;
@@ -96,6 +144,73 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     else onWasmFallback?.(notice);
   };
   useEffect(() => { const ready = () => setAssetRevision((value) => value + 1); window.addEventListener('m2m:glb-ready', ready); return () => window.removeEventListener('m2m:glb-ready', ready); }, []);
+
+  /**
+   * v0.14.0 (Gate G3): Beat N+1 lookahead. The transport dispatches
+   * `m2m:prewarm-beat` 250 ms before a cut; we pre-build the next beat's
+   * procedural groups into the prewarm cache, kick off its GLB loads, and
+   * `renderer.compile` the parked groups so the cut frame only swaps objects
+   * instead of compiling shaders. (Rig layers and silhouette-flash signature
+   * flips fall back to a normal build at the cut — cache miss is harmless.)
+   */
+  useEffect(() => {
+    const onPrewarm = (ev: Event) => {
+      const beatId = (ev as CustomEvent<{ beatId?: string }>).detail?.beatId;
+      const eng = engineRef.current;
+      if (!beatId || !eng || contextLost) return;
+      const target = doc.beats.find((b) => b.id === beatId);
+      if (!target) return;
+      for (const pre of eng.prewarmCache.values()) disposeObject3dResources(pre.group);
+      eng.prewarmCache.clear();
+      let startSec = 0;
+      for (const b of doc.beats) {
+        if (b.id === target.id) break;
+        startSec += b.durationSec;
+      }
+      const nextActive = target.layers.filter(
+        (l) => l.kind === 'model3d' && (l.assembly3d !== 'CustomGlb' || Boolean(l.glbDataUrl))
+      );
+      for (const rawLayer of nextActive) {
+        if (rawLayer.assembly3d === 'CustomGlb') {
+          if (rawLayer.glbDataUrl) void preloadUserGlb(rawLayer.glbDataUrl).catch(() => undefined);
+          continue;
+        }
+        if (!isProceduralForegroundAssembly(rawLayer.assembly3d)) continue;
+        const layer = evaluateMotionLayer(
+          rawLayer,
+          0.001,
+          target.layers,
+          new Set(),
+          aspectRatioValue(doc.format.aspectRatio),
+          resolveAudioLevelForLayer(doc, startSec + 0.001, rawLayer)
+        );
+        const frame = sharedFrameForLayer(target.layers, layer);
+        const sig = `${tierProfile.tier}|${proceduralForegroundSignature(layer, 'normal', frame)}`;
+        const built = withPreview3dTier(
+          { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
+          () => buildProceduralForegroundGroup(layer, 'normal', frame)
+        );
+        eng.prewarmCache.set(layer.id, { sig, group: built });
+      }
+      if (eng.prewarmCache.size > 0) {
+        const parked: THREE.Group[] = [];
+        for (const { group } of eng.prewarmCache.values()) {
+          eng.fgScene.add(group);
+          parked.push(group);
+        }
+        try {
+          eng.renderer.compile(eng.fgScene, eng.fgCamera);
+        } catch {
+          // non-fatal: the cut falls back to an on-demand compile
+        }
+        for (const group of parked) eng.fgScene.remove(group);
+      }
+    };
+    window.addEventListener('m2m:prewarm-beat', onPrewarm);
+    return () => window.removeEventListener('m2m:prewarm-beat', onPrewarm);
+    // tierProfile is derived from the chrome perf preference (stable per session).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, contextLost]);
   // Warm the Rapier pre-bake for physicsSettle swarms in this beat; a re-render picks up the settled positions.
   const settleKey = beat.layers.filter(isSettleSwarmLayer).map((l) => `${l.particleCount}:${l.vectorSeed || 1}`).join('|');
   useEffect(() => {
@@ -129,6 +244,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     rimLight: THREE.DirectionalLight;
     fillLight: THREE.HemisphereLight;
     layerCache: Map<string, { sig: string; group: THREE.Group }>;
+    /** G3: Beat N+1 pre-built groups awaiting the cut (moved into layerCache on hit). */
+    prewarmCache: Map<string, { sig: string; group: THREE.Group }>;
     lastW: number;
     lastH: number;
     lastDpr: number;
@@ -138,14 +255,60 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   const splatModRef = useRef<SplatModule | null>(null);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const host = hostRef.current;
+    if (!host) return;
     if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) {
       return;
     }
 
+    // v0.14.0 (G3): adopt the pooled context when it is idle (previous stage
+    // unmounted); otherwise create one and publish it to the pool. A
+    // concurrently mounted stage keeps its own context (pool entry stays put).
+    let canvas: HTMLCanvasElement;
+    let renderer: THREE.WebGLRenderer;
+    const idlePooled =
+      pooledGl && !pooledGl.renderer.getContext().isContextLost() && !pooledGl.canvas.isConnected
+        ? pooledGl
+        : null;
+    if (idlePooled) {
+      canvas = idlePooled.canvas;
+      renderer = idlePooled.renderer;
+    } else {
+      canvas = document.createElement('canvas');
+      try {
+        renderer = new THREE.WebGLRenderer({
+          canvas,
+          alpha: true,
+          antialias: true,
+          powerPreference: 'high-performance',
+          preserveDrawingBuffer: false,
+        });
+      } catch {
+        return;
+      }
+      if (!pooledGl) {
+        pooledGl = { canvas, renderer };
+      } else if (!pooledGl.canvas.isConnected) {
+        // Idle but dead (context lost without restore) — replace the pool.
+        invalidatePmremCache();
+        pooledGl.renderer.dispose();
+        pooledGl = { canvas, renderer };
+      }
+      // else: pool owned by a live concurrent stage — run unpooled (disposed on cleanup).
+    }
+    canvas.style.position = 'absolute';
+    canvas.style.inset = '0';
+    canvas.style.zIndex = '2';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.pointerEvents = freeOrbitRef.current ? 'auto' : 'none';
+    canvas.style.cursor = freeOrbitRef.current ? 'grab' : '';
+    host.appendChild(canvas);
+    canvasRef.current = canvas;
+
     const onContextLost = (e: Event) => {
       e.preventDefault();
+      invalidatePmremCache(); // GPU render targets die with the context
       setContextLost(true);
     };
     const onContextRestored = () => {
@@ -154,21 +317,6 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     };
     canvas.addEventListener('webglcontextlost', onContextLost);
     canvas.addEventListener('webglcontextrestored', onContextRestored);
-
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        canvas,
-        alpha: true,
-        antialias: true,
-        powerPreference: 'high-performance',
-        preserveDrawingBuffer: false,
-      });
-    } catch {
-      canvas.removeEventListener('webglcontextlost', onContextLost);
-      canvas.removeEventListener('webglcontextrestored', onContextRestored);
-      return;
-    }
 
     probeWebGlCapabilities(renderer.getContext());
     const initialTier = getChromeTierProfile(resolveChromePerfTier(getChromePerfPreference()));
@@ -201,12 +349,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const initialEnv: ReflectionEnvPreset = resolveReflectionEnv(doc.background.envPreset, doc.background.reflectionEnv);
     let envRT: THREE.WebGLRenderTarget | null = null;
     if (initialEnv !== 'none') {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      pmrem.compileEquirectangularShader();
-      envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(initialEnv, doc.background));
+      // G3: PMREM bake comes from the reflectionKey cache (survives remounts).
+      envRT = acquireEnvRT(renderer, reflectionEnvKey(initialEnv, doc.background), initialEnv, doc.background);
       fgScene.environment = envRT.texture;
       bgScene.environment = envRT.texture;
-      pmrem.dispose();
     } else {
       fgScene.environment = null;
       bgScene.environment = null;
@@ -265,6 +411,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       rimLight,
       fillLight,
       layerCache,
+      prewarmCache: new Map<string, { sig: string; group: THREE.Group }>(),
       lastW: 0,
       lastH: 0,
       lastDpr: initDpr,
@@ -279,6 +426,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         disposeObject3dResources(entry.group);
       }
       layerCache.clear();
+      for (const pre of (engineRef.current?.prewarmCache ?? new Map()).values()) {
+        disposeObject3dResources(pre.group);
+      }
+      engineRef.current?.prewarmCache?.clear();
       for (const child of [...splatBgGroup.children]) {
         splatBgGroup.remove(child);
         splatModRef.current?.disposeSplatMesh(child);
@@ -287,9 +438,21 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       disposeSsao(renderer);
       disposeObject3dResources(worldBgGroup);
       disposeObject3dResources(shadowFloor);
-      engineRef.current?.envRT?.dispose();
-      renderer.dispose();
+      // G3: envRT is PMREM-cache-owned (shared with the pooled renderer) — not
+      // disposed here; the renderer itself stays pooled with its programs.
       engineRef.current = null;
+      if (canvas.parentElement === host) host.removeChild(canvas);
+      if (canvasRef.current === canvas) canvasRef.current = null;
+      if (pooledGl?.renderer === renderer) {
+        if (renderer.getContext().isContextLost()) {
+          invalidatePmremCache();
+          renderer.dispose();
+          pooledGl = null;
+        }
+        // else: keep the live context + compiled programs for the next mount.
+      } else {
+        renderer.dispose(); // unpooled (concurrent) context
+      }
     };
   }, [engineRevision]);
 
@@ -299,16 +462,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   useEffect(() => {
     const eng = engineRef.current;
     if (!eng || eng.lastReflectionEnv === reflectionKey) return;
-    eng.envRT?.dispose();
     if (reflectionEnv === 'none') {
       eng.envRT = null;
       eng.fgScene.environment = null;
       eng.bgScene.environment = null;
     } else {
-      const pmrem = new THREE.PMREMGenerator(eng.renderer);
-      pmrem.compileEquirectangularShader();
-      const nextEnvRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(reflectionEnv, doc.background));
-      pmrem.dispose();
+      // G3: bake (or fetch) the PMREM from the shared reflectionKey cache.
+      const nextEnvRT = acquireEnvRT(eng.renderer, reflectionKey, reflectionEnv, doc.background);
       eng.envRT = nextEnvRT;
       eng.fgScene.environment = nextEnvRT.texture;
       eng.bgScene.environment = nextEnvRT.texture;
@@ -516,12 +676,20 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           layersGroup.remove(entry.group);
           disposeObject3dResources(entry.group);
         }
-        const built = isProcedural
-          ? withPreview3dTier(
-              { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
-              () => buildProceduralForegroundGroup(layer, silState, frame)
-            )
-          : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
+        // G3: the Beat N+1 lookahead may have pre-built this exact group.
+        const prewarm = eng.prewarmCache.get(layer.id);
+        let built: THREE.Group;
+        if (prewarm && prewarm.sig === sig) {
+          built = prewarm.group;
+          eng.prewarmCache.delete(layer.id);
+        } else {
+          built = isProcedural
+            ? withPreview3dTier(
+                { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
+                () => buildProceduralForegroundGroup(layer, silState, frame)
+              )
+            : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
+        }
         layersGroup.add(built);
         entry = { sig, group: built };
         layerCache.set(layer.id, entry);
@@ -759,19 +927,20 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     }
   }, [freeOrbit]);
 
+  // The pooled canvas is imperative — mirror the React-driven interaction styles.
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    c.style.pointerEvents = freeOrbit ? 'auto' : 'none';
+    c.style.cursor = freeOrbit ? 'grab' : '';
+  }, [freeOrbit]);
+
   return (
     <>
-      <canvas
-        ref={canvasRef}
-        style={{
-          position: 'absolute',
-          inset: 0,
-          zIndex: 2,
-          width: '100%',
-          height: '100%',
-          pointerEvents: freeOrbit ? 'auto' : 'none',
-          cursor: freeOrbit ? 'grab' : undefined,
-        }}
+      <div
+        ref={hostRef}
+        aria-hidden
+        style={{ position: 'absolute', inset: 0, zIndex: 2, width: '100%', height: '100%', pointerEvents: 'none' }}
       />
       {contextLost && (
         <div

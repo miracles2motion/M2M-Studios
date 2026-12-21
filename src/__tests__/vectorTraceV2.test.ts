@@ -685,7 +685,10 @@ describe('traceClient (Web Worker + sync fallback)', () => {
     expect(stages.length).toBeGreaterThan(0);
     expect(stages[stages.length - 1]).toBe('scoring');
     client.dispose();
-  });
+    // Load margin: this sync-engine run needs ~5 s on an idle box; under the
+    // full 237-worker suite it exceeds the 5 s default (timeout only — the
+    // assertions above are unchanged).
+  }, 20000);
 
   it('rejects a cancelled run', async () => {
     const client = createTraceClient();

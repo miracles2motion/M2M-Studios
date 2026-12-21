@@ -68,10 +68,11 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
     expect(player.textContent).toContain('Stroke');
     expect(player.textContent).toContain('Beat 1/6');
 
-    // Jump to Beat 4 via scrubber tab
+    // Jump to Beat 4 via scrubber tab (await the commit — full-suite load can
+    // delay the state flush past the synchronous assertion).
     const beat4Tab = screen.getByRole('tab', { name: /Jump to Beat 4/i });
     fireEvent.click(beat4Tab);
-    expect(player.textContent).toContain('Beat 4/6');
+    await waitFor(() => expect(player.textContent).toContain('Beat 4/6'));
 
     // New authoring advertises vector templates, not the archived 3D catalog.
     const switcherGroup = screen.getByRole('group', { name: /Switch live hero film/i });
@@ -80,7 +81,7 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
     )!;
     fireEvent.click(longestWarPill);
 
-    expect(player.textContent).toContain('Neon');
+    await waitFor(() => expect(player.textContent).toContain('Neon'));
     expect(player.textContent).toContain('Beat 1/6');
   });
 

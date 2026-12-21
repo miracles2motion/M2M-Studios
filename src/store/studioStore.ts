@@ -83,6 +83,13 @@ import {
 const MAX_UNDO_STEPS = 50;
 
 /**
+ * v0.14.0 (Gate G3): Beat N+1 lookahead — how far before a cut the transport
+ * asks the stage to pre-build the next beat's groups + preload its GLBs.
+ */
+const PREWARM_LEAD_SEC = 0.25;
+let prewarmTargetId: string | null = null;
+
+/**
  * v0.14.0 (Gate G2): undo/redo history entries are PATCH records — a reference
  * to the snapshot document plus the ids of the beats that edit changed — never
  * full-document deep clones. Applying a step is an O(1) reference swap of the
@@ -2176,6 +2183,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   setPlaying: (playing) => {
+    if (!playing) prewarmTargetId = null; // G3: replaying re-triggers the lookahead
     set({
       isPlaying: playing,
       stageTimeExplicit: playing ? true : get().stageTimeExplicit,
@@ -2361,6 +2369,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   seekTo: (timeSec) => {
+    prewarmTargetId = null; // G3: a scrub re-enters the lookahead window fresh
     const proj = get().activeProject;
     if (!proj) return;
     const timed = syncMeasuredVoiceoverTiming(proj.doc);
@@ -2398,9 +2407,21 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
     let acc = 0;
     let activeBeat = timed.beats[timed.beats.length - 1]?.id ?? null;
-    for (const b of timed.beats) {
+    for (let i = 0; i < timed.beats.length; i += 1) {
+      const b = timed.beats[i];
       if (next >= acc && next < acc + b.durationSec) {
         activeBeat = b.id;
+        // G3: Beat N+1 lookahead — 250 ms before the cut, prewarm the stage.
+        const remaining = acc + b.durationSec - next;
+        if (remaining <= PREWARM_LEAD_SEC) {
+          const nextBeat = timed.beats[i + 1] ?? (proj.doc.format.seamlessLoop ? timed.beats[0] : undefined);
+          if (nextBeat && nextBeat.id !== b.id && prewarmTargetId !== nextBeat.id) {
+            prewarmTargetId = nextBeat.id;
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('m2m:prewarm-beat', { detail: { beatId: nextBeat.id } }));
+            }
+          }
+        }
         break;
       }
       acc += b.durationSec;
