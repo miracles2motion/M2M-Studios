@@ -1,5 +1,3 @@
-import type { Mesh } from 'three';
-import { buildAsset } from '../engine3d/buildAsset';
 import { contrastRatio, resolveAccessibleStagePalette, resolveLayerBackingFill, resolveTextLayerColor } from '../stage/stageContrast';
 import { layerStartSec } from '../stage/layerTiming';
 import { layersOverlapInTime, measureLayerBox } from './layerBounds';
@@ -8,7 +6,6 @@ import { normalizeMotionDoc, resolvePixelDimensions, validateComponentInstances,
 import { sanitizeNarrationLine } from './narrationIntegrity';
 import { findThinHighlights } from './highlightFit';
 import { assertDocumentLocks } from '../ai/changeReceipt';
-import { getSkillById, skillGlassForbidden, skillPillRadiusExempt } from '../marketplace/tasteSkillsRegistry';
 import { typographyDiagnostics } from './typographyQa';
 
 export function estimateLayerBoxPct(layer: StageLayer, aspectRatio: AspectRatio, typography?: TextBoxTypography): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
@@ -127,6 +124,30 @@ const CAMERA_EXEMPT_TASTE_SKILLS = new Set(['editorial-still', 'swiss-brutalist-
 const CENTERED_EXEMPT_TASTE_SKILLS = new Set(['editorial-still', 'kinetic-typography-manifesto']);
 const MORPH_COMPATIBLE_TRANSITIONS = new Set(['magicMoveMorph', 'floodShapeMorph', 'worldCameraContinuous']);
 
+/**
+ * Asset3D lints (Phase A) run through buildAsset — geometry + three — so the
+ * heavy module is injected instead of imported. Registered by
+ * `src/ops/assetLints.ts`; unregistered on the dashboard entry graph (G1) and
+ * until the studio finishes its post-mount dynamic import (G2 mount path).
+ */
+export type AssetDocLinter = (doc: MotionDoc) => { checks: QACheckItem[]; penalty: number };
+let assetDocLinter: AssetDocLinter | null = null;
+export function registerAssetDocLinter(linter: AssetDocLinter | null): void {
+  assetDocLinter = linter;
+}
+
+/**
+ * v0.14.0 (G1): skill-lock QA needs the taste-skill registry (169 KB of skill
+ * data) — registered from the studio side (and test setup) instead of imported,
+ * so lint never drags the registry into the /projects entry graph. Unbound =
+ * skill-lock checks skip; the studio re-lints once the registry lands.
+ */
+export type SkillQaCheckers = typeof import('../marketplace/tasteSkillsRegistry');
+let skillQaCheckers: SkillQaCheckers | null = null;
+export function registerSkillQaCheckers(mod: SkillQaCheckers | null): void {
+  skillQaCheckers = mod;
+}
+
 export function lintMotionDoc(raw: MotionDoc): QAReport {
   const doc = normalizeMotionDoc(raw); const checks: QACheckItem[] = []; let penalty = 0;
   const dimensions = resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier);
@@ -149,19 +170,17 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
   for (const shrink of autoLayoutShrinkReport(raw)) { checks.push({ id: 'auto-layout-shrink', severity: 'warn', category: 'spatial', message: `Auto-layout container \"${shrink.containerName}\" shrank its children to fit. Shorten their text or give the container more width or height.`, beatId: shrink.beatId }); penalty += 5; }
   // Blueprint R3: a component instance that cannot expand is dropped at normalisation; report why.
   for (const message of validateComponentInstances(raw)) { checks.push({ id: 'component-instance', severity: 'error', category: 'spatial', message }); penalty += 25; }
-  // World engine (Phase A): asset lints (not found, clamped params, reduced detail, over budget) come from the same
-  // buildAsset that Stage and Export use, so the report matches what renders. Info notes stay out of the report.
+  // World engine asset lints (not found, clamped params, reduced detail, over budget) come from the
+  // same buildAsset that Stage and Export use, so the report matches what renders. Info notes stay out.
+  // v0.14.0 (G1): buildAsset imports three, and three must never reach the /projects entry graph —
+  // the linter registers from src/ops/assetLints.ts when the studio side loads, and openProject
+  // refreshes the QA report once that dynamic import lands (G2 mount path).
+  if (assetDocLinter) {
+    const fromAssets = assetDocLinter(doc);
+    for (const check of fromAssets.checks) checks.push(check);
+    penalty += fromAssets.penalty;
+  }
   for (const beat of doc.beats) {
-    for (const layer of beat.layers) {
-      if (layer.assembly3d !== 'Asset3D') continue;
-      const built = buildAsset({ asset: layer.asset, params: layer.params, material3d: layer.material3d });
-      built.object.traverse((o) => { const mesh = o as Mesh; if (mesh.isMesh) mesh.geometry.dispose(); });
-      for (const lint of built.lints) {
-        if (lint.level !== 'warn') continue;
-        checks.push({ id: `asset-${layer.id}`, severity: 'warn', category: 'spatial', message: `Asset "${layer.asset ?? ''}": ${lint.msg}`, beatId: beat.id });
-        penalty += 5;
-      }
-    }
     // Phase 6 (C2a): track-matte source validation. Invalid sources render the
     // content layer unmasked in both Stage and export.
     for (const layer of beat.layers) {
@@ -416,7 +435,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
 
   // 6. Skill v2 Rules Linter: enforce active Taste Skill rules (transitions, entrances, glass, radii, banned copy).
   for (const diagnostic of typographyDiagnostics(doc)) { checks.push({ id: `${diagnostic.code}-${diagnostic.beatId}-${diagnostic.layerId}`, severity: 'error', category: 'spatial', beatId: diagnostic.beatId, message: diagnostic.message }); penalty += diagnostic.code === 'mid_word_break' ? 12 : 8; }
-  const activeSkill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
+  const activeSkill = doc.tasteSkillId && skillQaCheckers ? skillQaCheckers.getSkillById(doc.tasteSkillId) : undefined;
   const skillRules = activeSkill?.rules;
   if (activeSkill && (skillRules || activeSkill.copyRules?.bannedPhrases?.length)) {
     const skillName = activeSkill.name;
@@ -481,7 +500,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
           penalty += 6;
         }
 
-        if (skillGlassForbidden(skillRules) && (layer.fillMode === 'glass' || layer.glassmorphic?.enabled)) {
+        if (skillQaCheckers!.skillGlassForbidden(skillRules) && (layer.fillMode === 'glass' || layer.glassmorphic?.enabled)) {
           checks.push({
             id: `skill-glass-${scopeId}-${layer.id}`,
             severity: 'warn',
@@ -493,7 +512,7 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
         }
 
         if (typeof skillRules?.maxRadiusPx === 'number') {
-          const exempt = skillPillRadiusExempt(layer, skillRules);
+          const exempt = skillQaCheckers!.skillPillRadiusExempt(layer, skillRules);
           const radii = [exempt ? undefined : layer.boxStyle?.radiusPx, layer.kind === 'widget' ? layer.widgetCornerRadius : undefined, layer.kind === 'vector' ? layer.vectorCornerRadius : undefined, layer.clipContent || layer.kind === 'vector' && layer.vectorPrimitive === 'roundedRectangle' ? layer.cornerRadiusPx : undefined, layer.kind === 'media' ? layer.mediaCornerRadius : undefined].filter((value): value is number => typeof value === 'number');
           if (radii.some((value) => value > skillRules.maxRadiusPx!)) {
             const actual = Math.max(...radii);

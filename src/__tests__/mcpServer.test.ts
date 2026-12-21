@@ -1,6 +1,6 @@
 /**
  * MCP Server G7 verification (proposal Part 3.2):
- *  - in-memory transport: canonical 13 tools + 6 resources + 4 prompts
+ *  - in-memory transport: canonical 15 tools (13 Co-Director parity + 2 Wave 2 infra) + 6 resources + 4 prompts
  *  - resources/read: current.json, storyboard.png, llms-full.txt, create-a-skill-guide.md
  *  - live round-trips: composeBeatsFromSceneTrees, reflowFilmOrientation, traceImageToVectors
  *  - LLM-backed tools return explicit requiresStudioSession envelopes
@@ -30,6 +30,8 @@ const EXPECTED_TOOLS = [
   'upgradeSkillToV21',
   'validateMotionDoc',
   'exportMotionDoc',
+  'generateVariants',
+  'shrinkPreviewImage',
 ].sort();
 
 const EXPECTED_PROMPTS = ['create-motion-film', 'create-taste-skill-v21', 'reflow-to-vertical-9x16', 'critique-storyboard'].sort();
@@ -67,11 +69,11 @@ describe('MCP server (G7)', () => {
     await closeServer();
   });
 
-  it('exposes the canonical 13-tool catalog (1:1 with in-app Co-Director tools)', async () => {
+  it('exposes the canonical 15-tool catalog (13 Co-Director parity + Wave 2 batch/preview infra)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((tool) => tool.name).sort();
     expect(names).toEqual(EXPECTED_TOOLS);
-    expect(result.tools).toHaveLength(13);
+    expect(result.tools).toHaveLength(15);
     for (const tool of result.tools) expect((tool.description ?? '').length).toBeGreaterThan(20);
     const rootVersion = String(JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')).version);
     expect(MCP_SERVER_VERSION).toBe(rootVersion);
@@ -246,7 +248,7 @@ describe('MCP server — Streamable HTTP (POST /mcp)', () => {
     const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`));
     await client.connect(transport);
     const tools = await client.listTools();
-    expect(tools.tools).toHaveLength(13);
+    expect(tools.tools).toHaveLength(15);
     const resource = await client.readResource({ uri: 'm2m://project/current.json' });
     expect(JSON.parse((resource.contents[0] as { text: string }).text).beats.length).toBeGreaterThan(0);
     const result = await client.callTool({

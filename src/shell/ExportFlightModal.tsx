@@ -131,6 +131,12 @@ export const ExportFlightModal: React.FC = () => {
 
   const handleStartVideoExport = async () => {
     if (isRendering) return;
+    // Gate G2: swap any asset:// refs for blobs BEFORE the renderer reads the
+    // doc — exports are always full canonical data, never refs.
+    await useStudioStore.getState().ensureActiveProjectHydrated();
+    const exportProject = useStudioStore.getState().activeProject;
+    if (!exportProject) return;
+    const { doc } = exportProject;
     setIsRendering(true);
     setLastOutcome(null);
     setLastSlides([]);
@@ -432,10 +438,12 @@ export const ExportFlightModal: React.FC = () => {
     abortRef.current?.abort();
   };
 
-  const handleDownloadJson = () => {
+  const handleDownloadJson = async () => {
     recordUIEvent('export_project_json', { includeDiagnostics });
+    // Gate G2: serialize the LIVE (hydrated) record, not the render snapshot.
+    const proj = (await useStudioStore.getState().ensureActiveProjectHydrated()) ?? activeProject;
     const content = serializeProjectJson({
-      project: activeProject,
+      project: proj,
       includeDiagnostics,
       uiInteractionLog: useStudioStore.getState().uiInteractionLog,
       renderDiagnostics,
@@ -445,8 +453,9 @@ export const ExportFlightModal: React.FC = () => {
   };
 
   const handleCopyJson = async () => {
+    const proj = (await useStudioStore.getState().ensureActiveProjectHydrated()) ?? activeProject;
     await navigator.clipboard.writeText(serializeProjectJson({
-      project: activeProject,
+      project: proj,
       includeDiagnostics,
       uiInteractionLog: useStudioStore.getState().uiInteractionLog,
       renderDiagnostics,

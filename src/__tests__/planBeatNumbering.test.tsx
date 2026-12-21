@@ -1,7 +1,9 @@
 import 'fake-indexeddb/auto';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { advancePlanAfterCommit, applyRevisionPreservingProgress, markBeatBuilding, nextPendingBeat, planFromStoryboardCode } from '../ai/implementationPlan';
+import { advancePlanAfterCommit, applyRevisionPreservingProgress, markBeatBuilding, nextPendingBeat } from '../ai/implementationPlan';
+import { planFromStoryboardCode } from '../ai/planParser';
+
 import { createBlankProjectRecord } from '../data/starterProjects';
 import { buildProjectJsonExport, importProjectJson } from '../export/projectJson';
 import { recoverProjectRecord } from '../persist/db';

@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { applyGlbNodeOverrides } from './glbNodes';
+import { buildParametricGroupFromLayer, parametricCompileState } from '../../parametric/sceneBridge';
+import { updateProceduralPbrBounds } from './proceduralPbr3d';
 import type { Group3DPart, Primitive3DFaceDecal, Primitive3DShape, StageLayer } from '../../types/motionDoc';
 import { createStudio3DMaterial } from './materials3d';
 import {
@@ -615,7 +618,7 @@ function updateVoxelSwarm(group: THREE.Group, layer: StageLayer, timeSec: number
 
 /** Single source of truth for which assemblies are built procedurally (Stage and export both call this). */
 export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d']): boolean {
-  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || assembly === 'Group3D' || assembly === 'ShaderStage3D' || isProceduralGeometryAssembly(assembly);
+  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || assembly === 'Group3D' || assembly === 'ShaderStage3D' || assembly === 'ParametricScript3D' || isProceduralGeometryAssembly(assembly);
 }
 
 /**
@@ -654,6 +657,9 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.asset, layer.params, layer.scene, layer.thingInstance, layer.partTemplates3d, layer.parts3d, layer.deform3d, layer.explode3d,
     layer.alphaMaskSvgPath, layer.surfaceRelief, layer.surfaceGradient, layer.surfaceMap, layer.pbr,
     layer.shaderPreset, layer.customVertexShader, layer.customFragmentShader, layer.shaderIntensity, layer.shaderSpeed,
+    layer.assembly3d === 'ParametricScript3D'
+      ? [layer.parametricScript3d, parametricCompileState(layer.parametricScript3d ?? ''), layer.glbNodeOverrides ?? null]
+      : null,
   ]);
 }
 
@@ -1277,6 +1283,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = layer.castShadow3d && layer.opacity > 0.001;
     mesh.receiveShadow = layer.castShadow3d;
+    updateProceduralPbrBounds(material as THREE.MeshPhysicalMaterial, geometry); // spec 2.4 q-space
     pivot.add(mesh);
     for (const [face, decal] of Object.entries(layer.faceDecals ?? {})) addFaceDecal(pivot, layer.primitiveShape, face, decal, layer.opacity);
     root.userData.proceduralKind = 'Primitive3D';
@@ -1334,6 +1341,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     // Zero-thickness sheets receive no shadow maps (acne on coplanar planes);
     // casting stays enabled. See the Group3D part path for the same rule.
     mesh.receiveShadow = layer.castShadow3d && !zeroThicknessSheet;
+    updateProceduralPbrBounds(material as THREE.MeshPhysicalMaterial, geometry); // spec 2.4 q-space
     pivot.add(mesh);
     root.userData.proceduralKind = layer.assembly3d;
   } else if (layer.assembly3d === 'Group3D') {
@@ -1354,6 +1362,12 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     const shaderGroup = buildShaderStageGroup3d(layer, activePreviewTier?.assetTier === 'low');
     pivot.add(shaderGroup);
     root.userData.proceduralKind = 'ShaderStage3D';
+  } else if (layer.assembly3d === 'ParametricScript3D') {
+    // Wave 2 (spec 2.1/2.5): named-node part graph from the pipe DSL. The
+    // group is built from the lazy compile cache; a miss returns a pending
+    // group and the signature flip rebuilds once the Worker answers.
+    pivot.add(buildParametricGroupFromLayer(layer));
+    root.userData.proceduralKind = 'ParametricScript3D';
   }
   // Phase C: toonInk and anime add an ink outline to every toon-shaded mesh in the pivot (both Stage and Export).
   if ((layer.material3d === 'toonInk' || layer.material3d === 'anime') && !deformApplied) addToonOutlines(pivot);
@@ -1407,6 +1421,15 @@ export function updateProceduralForegroundGroup(
     pivot.position.set(0, 0, 0);
   }
   if (layer.assembly3d === 'Group3D') applyGroup3dLayerOpacity(group, layer.opacity, group.userData.partFades as ReadonlyMap<string, number> | undefined);
+  if (layer.assembly3d === 'ParametricScript3D' && (layer.glbNodeOverrides?.length || layer.explodeProgress)) {
+    // G5: explode/spin/keyframes on the script's named nodes — the same
+    // deterministic rest-pose applier CustomGlb uses.
+    applyGlbNodeOverrides(
+      group,
+      { explodeProgress: layer.explodeProgress, glbNodeOverrides: layer.glbNodeOverrides },
+      localTimeSec
+    );
+  }
   if (layer.assembly3d === 'VoxelSwarm3D') updateVoxelSwarm(group, layer, localTimeSec);
   if (layer.assembly3d === 'ShaderStage3D') {
     updateShaderStageGroup3d(group, localTimeSec, musical ? 0.35 : 0);

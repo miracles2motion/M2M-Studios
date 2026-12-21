@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.13.08 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.14.03 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -136,7 +136,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -507,6 +507,21 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 
 **`model3d`** supports these bounded assemblies:
 
+- `assembly3d: "ParametricScript3D"` (v0.14): `parametricScript3d` (string ≤40,000) holds a
+  compact one-expr-per-line script compiled by the parametric kernel (Worker + manifold WASM):
+  `box/cyl/sphere/torus/gear/threadedBolt/revolved/extruded/lofted/swept` constructors,
+  `cut/join/intersect/mirror/group(pivot)/inst` combinators, `bevel(seg)` batching, `var/let`
+  with `_${name}`-only assignment, ternaries and `#` comments. Named parts become GLB nodes
+  usable by `glbNodeOverrides` (explode/spin/coupling); the assembly is fitted uniformly to
+  max-extent 1 and centered. Pre-flight validation runs before render and reports `near_miss`
+  (gap below tolerance), `missed_cut` (boolean that removed nothing) and `open_at`
+  (non-watertight boundary) — resolve warnings before a Vision Critic pass. `pbrOverrides`
+  adds zero-texture material control: `preset` (21: Gulbrandsen conductors steel/chrome/gold/
+  brass/copper/aluminum/brushed_steel, Beer's-Law `glass`/`water` via `depth`, wood/marble/
+  concrete/fabric/alpine/windows/neon…), `pattern` (12 procedural GLSL patterns), realism
+  `wear`/`dirt`/`roughVar`/`brush`/`plank`/`bump`/`patternScale`/`color2`; `envPreset:
+  "physicalSky"` installs a Rayleigh/Mie sky + studio rig. Stage and export share one
+  material path, so Storyboard PNG/MP4 match the Stage render exactly.
 - `assembly3d: "Primitive3D"`: `primitiveShape` = `roundedCube` `sphere`
   `cylinder` `coin` `torus` `torusKnot` `capsule` `plane` `phone`; `primitiveColor` and
   `emissiveColor` are `#RRGGBB`; `material3d` = `pixarSoftClay`
@@ -862,5 +877,5 @@ Every value below is accepted by the live validator. If a value you need is abse
 - glbClipMode (4): `keyframed` `playOnce` `loop` `pingPong`
 - cameraMove (11): `static` `pushIn` `pullOut` `panLeft` `panRight` `tiltUp` `tiltDown` `orbitLeft` `orbitRight` `handheld` `dollyZoom`
 - layerEasing (15): `auto` `expoOut` `expoInOut` `quintOut` `quintInOut` `linear` `easeIn` `easeOut` `easeInOut` `springGentle` `springBouncy` `overshootSnap` `elasticBounce` `step` `stepEnd`
-- assembly3d (13): `CustomGlb` `Primitive3D` `VoxelSwarm3D` `Extrude3D` `Sheet3D` `Lathe3D` `Tube3D` `CSG3D` `Text3D` `Asset3D` `Scene3D` `Group3D` `ShaderStage3D`
+- assembly3d (14): `CustomGlb` `Primitive3D` `VoxelSwarm3D` `Extrude3D` `Sheet3D` `Lathe3D` `Tube3D` `CSG3D` `Text3D` `Asset3D` `Scene3D` `Group3D` `ShaderStage3D` `ParametricScript3D`
 - proceduralPatternKind (9): `veins` `stripes` `scales` `cells` `brushedLinear` `brushedRadial` `wovenCarbon` `knurledDiamond` `machinedStripes`

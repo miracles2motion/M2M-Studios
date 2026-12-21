@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Sparkles } from 'lucide-react';
-import { STARTER_TEMPLATES } from '../data/starterProjects';
 import { getProject, saveProject } from '../persist/db';
 import { decodeCompressedShareToken, fetchSharedDocByShortId } from '../persist/shareService';
 import { LiveStageShowcasePlayer } from '../stage/LiveStageShowcasePlayer';
@@ -74,17 +73,21 @@ export const WatchPlayerPage: React.FC = () => {
       });
       return () => { cancelled = true; };
     }
-    const tpl = STARTER_TEMPLATES.find((t) => t.id === id);
-    if (tpl) {
-      setDoc(tpl.doc);
-      setStatus('ready');
-      return;
-    }
-    if (!id) {
-      setStatus('missing');
-      return;
-    }
-    void getProject(id).then((proj) => {
+    // v0.14.0 (G1): the template registry is an async chunk — never entry JS.
+    void (async () => {
+      const { STARTER_TEMPLATES } = await import('../data/starterProjects');
+      if (cancelled) return;
+      const tpl = STARTER_TEMPLATES.find((t) => t.id === id);
+      if (tpl) {
+        setDoc(tpl.doc);
+        setStatus('ready');
+        return;
+      }
+      if (!id) {
+        setStatus('missing');
+        return;
+      }
+      const proj = await getProject(id);
       if (cancelled) return;
       if (proj?.doc) {
         setDoc(proj.doc);
@@ -92,7 +95,7 @@ export const WatchPlayerPage: React.FC = () => {
       } else {
         setStatus('missing');
       }
-    });
+    })();
     return () => {
       cancelled = true;
     };
@@ -100,6 +103,7 @@ export const WatchPlayerPage: React.FC = () => {
 
   const handleOpenInStudio = async () => {
     if (!doc) return;
+    const { STARTER_TEMPLATES } = await import('../data/starterProjects');
     if (id && !id.startsWith('s-') && id !== 'shared' && !STARTER_TEMPLATES.some((t) => t.id === id)) {
       const existing = await getProject(id);
       if (existing) {

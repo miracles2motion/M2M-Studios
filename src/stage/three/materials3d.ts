@@ -9,6 +9,7 @@ import {
   type ProceduralPbrPreset,
 } from '../../engine3d/proceduralMaterials';
 import { createToonMaterial } from './toon3d';
+import { applyZeroUvProceduralPbr } from './proceduralPbr3d';
 
 export type ReflectionEnvPreset = 'studio' | 'city' | 'sunset' | 'neon' | 'none' | EnvPreset;
 export type ActiveReflectionEnvPreset = Exclude<ReflectionEnvPreset, 'none'>;
@@ -370,6 +371,8 @@ export function applyPbrOverridesAndDarkCalibration(
     if (pbr?.sheen === undefined) mat.sheen = Math.min(mat.sheen, 0.12);
     if (pbr?.envMapIntensity === undefined) mat.envMapIntensity = Math.min(mat.envMapIntensity, 0.42);
   }
+  // Zero-UV procedural PBR (spec 2.4 G7): preset table + 12 patterns.
+  if (pbr) applyZeroUvProceduralPbr(mat, pbr);
   if (!pbr) return mat;
   if (pbr.roughness !== undefined) mat.roughness = pbr.roughness;
   if (pbr.metalness !== undefined) mat.metalness = pbr.metalness;

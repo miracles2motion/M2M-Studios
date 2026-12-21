@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-  advancePlanAfterCommit, applyRevisionPreservingProgress, enforceSkillPlanContract, isBuildRequest, nextPendingBeat, pacingForNarration,
-  planFromStoryboardCode, planBeatReplacementRequested, summarizePlanDiff, tickAwaitingBeat,
-} from '../ai/implementationPlan';
+import { advancePlanAfterCommit, applyRevisionPreservingProgress, enforceSkillPlanContract, isBuildRequest, nextPendingBeat, pacingForNarration, planBeatReplacementRequested, summarizePlanDiff, tickAwaitingBeat } from '../ai/implementationPlan';
+import { planFromStoryboardCode } from '../ai/planParser';
+
 import { filterStudioEditsToBeatScope, type StudioEditRequest } from '../ai/studioEdits';
 import { compileOpenUILangToDoc } from '../openui/motionStageLibrary';
 import { motionDocSchema, type ImplementationPlan } from '../types/motionDoc';

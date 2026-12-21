@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { compileNativeBeat } from '../ai/nativeBeat';
-import { enforceSkillPlanContract, planFromStoryboardCode } from '../ai/implementationPlan';
+import { enforceSkillPlanContract } from '../ai/implementationPlan';
+import { planFromStoryboardCode } from '../ai/planParser';
+
 import { ensureSoundPlan, inferStoryboardSoundPlan } from '../ai/soundPlan';
 import { computeEffectivePlaybackDurationSec, computeVoiceoverAutoSyncDoc } from '../audio/eventsBus';
 import { renderMasterMixBuffer } from '../audio/musicAndMixEngine';

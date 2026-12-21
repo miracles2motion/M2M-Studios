@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Prompt Recipes (for humans working with any AI) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Prompt Recipes (for humans working with any AI) — part of the M2M Studio guide for AI assistants (Guide v0.13.08). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.13.08" />
+<meta name="description" content="M2M Studio — Prompt Recipes (for humans working with any AI) — part of the M2M Studio guide for AI assistants (Guide v0.14.03). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.14.03" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Prompt Recipes (for humans working with any AI)</h1>
-<p><strong>M2M AI Guide v0.13.08</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt">/docs/m2m-prompt-recipes.txt</a></p>
+<p><strong>M2M AI Guide v0.14.03</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt">/docs/m2m-prompt-recipes.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Prompt Recipes (for humans working with any AI)
 
-&gt; **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.14.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -118,8 +118,27 @@ Claude Code / Gemini CLI (mcpServers) or Cursor (.cursor/mcp.json):
 
 Then ask: &quot;List the M2M resources, read m2m://docs/llms-full.txt, compose these two
 SceneTrees with composeBeatsFromSceneTrees, reflow the film to 9:16, and validate
-the exported MotionDoc.&quot; — 13 tools, 6 resources, 4 prompts; LLM-backed tools
+the exported MotionDoc.&quot; — 15 tools, 6 resources, 4 prompts; LLM-backed tools
 (look-dev, vision critic) answer with a requiresStudioSession envelope.
+```
+
+## Recipe 10 — Compact parametric hero object (ParametricScript3D, v0.14)
+
+```
+Instead of stacking dozens of Primitive3D JSON blocks for one complex hero object,
+ask for ONE compact script (15-40 lines), e.g.:
+
+  &quot;Build the hero as assembly3d ParametricScript3D — a 20-tooth gear stacked with a
+   threaded bolt through a beveled plate, all steel, 15-40 lines:
+   g = gear(&quot;gear&quot;, 20, 0.05); plate = bevel(3) box(&quot;plate&quot;, 0.4, 0.05, 0.4);
+   bolt = threadedBolt(&quot;bolt&quot;, 0.04, 0.18); .pbr({ preset: &quot;steel&quot;, wear: 0.3 })
+   — then show me the pre-flight warnings.&quot;
+
+Then: fix every pre-flight warning (near_miss / missed_cut / open_at) BEFORE
+requesting a Vision Critic pass — a warned mesh wastes the vision round trip.
+Batch variants (aspect/finish/parameter swaps) with the MCP generateVariants tool
+in ONE call instead of N edits; hand vision critics shrinkPreviewImage output
+(&lt;=700 KB, alpha-safe) rather than full-res frames.
 ```
 
 ## Tips that measurably improve results

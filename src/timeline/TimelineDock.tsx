@@ -5,6 +5,7 @@ import { resolveLayerTimeWindow } from '../stage/layerTiming';
 import { computeBeatReadTimeFloorSec, lintMotionDoc } from '../ops/lintMotionDoc';
 import { countFixableIssues, fixPromptFor, lintLinesFromQa } from '../ops/autoRepair';
 import { useStudioStore } from '../store/studioStore';
+import { playhead, registerPlayheadNeedle } from '../stage/playheadClock';
 import type { BeatNode, MotionChannel, MotionKeyframe, StageLayer } from '../types/motionDoc';
 
 export type TimelineChannelFilter = 'all' | 'position' | 'scale' | 'rotation' | 'opacity';
@@ -136,7 +137,10 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
   const effectiveDuration = (b: BeatNode) =>
     trimPreview && trimPreview.beatId === b.id ? trimPreview.durationSec : b.durationSec;
   const totalSec = beats.reduce((acc, b) => acc + effectiveDuration(b), 0);
-  const playheadPct = totalSec > 0 ? Math.min(100, (currentTimeSec / totalSec) * 100) : 0;
+  // G4: while playing, sample the external clock (fresh at commit time) so the
+  // throttled HUD commit never overwrites the RAF needle paint with stale time.
+  const playheadTimeSec = isPlaying ? playhead.timeSec : currentTimeSec;
+  const playheadPct = totalSec > 0 ? Math.min(100, (playheadTimeSec / totalSec) * 100) : 0;
   const rawSelectedIdx = beats.findIndex((b) => b.id === selectedBeatId);
   const activeSelectedIdx = rawSelectedIdx >= 0 ? rawSelectedIdx : 0;
   const selectedBeat = beats[activeSelectedIdx] ?? beats[0];
@@ -688,6 +692,8 @@ export const TimelineDock: React.FC<TimelineDockProps> = ({ compact = false, lay
           }}
         />
         <div
+          ref={registerPlayheadNeedle}
+          data-m2m-timeline-playhead="true"
           style={{
             position: 'absolute',
             left: `calc(${playheadPct}% - 1px)`,

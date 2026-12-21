@@ -59,17 +59,20 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
     render(<App />);
 
     expect(await screen.findByTestId('m2m-landing-page')).toBeTruthy();
-    const player = screen.getByTestId('live-stage-showcase-player');
+    // v0.14.0 (G1): hero template bundle loads async (starter JSON is an
+    // entry-graph-free chunk), so the player mounts after the bundle resolves.
+    const player = await screen.findByTestId('live-stage-showcase-player');
     expect(player).toBeTruthy();
 
     // Default hero film is the flagship Stroke & Stone showcase (first gallery film)
     expect(player.textContent).toContain('Stroke');
     expect(player.textContent).toContain('Beat 1/6');
 
-    // Jump to Beat 4 via scrubber tab
+    // Jump to Beat 4 via scrubber tab (await the commit — full-suite load can
+    // delay the state flush past the synchronous assertion).
     const beat4Tab = screen.getByRole('tab', { name: /Jump to Beat 4/i });
     fireEvent.click(beat4Tab);
-    expect(player.textContent).toContain('Beat 4/6');
+    await waitFor(() => expect(player.textContent).toContain('Beat 4/6'));
 
     // New authoring advertises vector templates, not the archived 3D catalog.
     const switcherGroup = screen.getByRole('group', { name: /Switch live hero film/i });
@@ -78,7 +81,7 @@ describe('Milestone 7 — Upgraded 6-Beat Showcase Films, Live Landing Page (/) 
     )!;
     fireEvent.click(longestWarPill);
 
-    expect(player.textContent).toContain('Neon');
+    await waitFor(() => expect(player.textContent).toContain('Neon'));
     expect(player.textContent).toContain('Beat 1/6');
   });
 

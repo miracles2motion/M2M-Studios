@@ -22,14 +22,22 @@ describe('Phase 3 Bug Purge & 3D Studio Catalog (Slice A3-2)', () => {
       join(process.cwd(), 'src', 'stage', 'widgets', 'MotionWidgets.tsx'),
       'utf8',
     );
+    // v0.14.0 (G1): getDefaultWidgetData moved to widgetDefaults.tsx (entry
+    // slimming). Render cases stay in MotionWidgets; default-data cases live in
+    // widgetDefaults — uniqueness is asserted across both files.
+    const defaultsFile = readFileSync(
+      join(process.cwd(), 'src', 'stage', 'widgets', 'widgetDefaults.ts'),
+      'utf8',
+    );
 
     const renderCases = ['PromptSearchBar', 'CodeCollabWindow', 'BrowserFrame'] as const;
     for (const kind of renderCases) {
       const renderSwitchMatches = widgetFile.match(new RegExp(`case '${kind}':\\s*\\{`, 'g')) ?? [];
       expect(renderSwitchMatches.length, `Expected exactly 1 render switch case for ${kind}`).toBe(1);
 
-      const defaultDataMatches = widgetFile.match(new RegExp(`case '${kind}':\\s*\\r?\\n`, 'g')) ?? [];
-      expect(defaultDataMatches.length, `Expected exactly 1 default-data switch case for ${kind}`).toBe(1);
+      const defaultDataMatches = (widgetFile.match(new RegExp(`case '${kind}':\\s*\\r?\\n`, 'g')) ?? [])
+        .length + (defaultsFile.match(new RegExp(`case '${kind}':\\s*\\r?\\n`, 'g')) ?? []).length;
+      expect(defaultDataMatches, `Expected exactly 1 default-data switch case for ${kind}`).toBe(1);
     }
   });
 

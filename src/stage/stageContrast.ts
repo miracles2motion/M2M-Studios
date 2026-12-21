@@ -2,7 +2,7 @@ import { isDarkStageMood, isSolidBackground, type BeatNode, type MotionDoc, type
 import { measureLayerBox } from '../ops/layerBounds';
 import { foregroundSplitZ, model3dHasRenderableSource, model3dRenderPlane } from './three/renderPlanes3d';
 import { containerParent, containerStagePosition } from './containerGeometry';
-import { hiddenMatteSourceIdsFor } from './matteAdjustment';
+import { hiddenMatteSourceIdsFor } from './matteSources';
 import { resolvePixelDimensions } from '../types/motionDoc';
 
 export interface AccessibleStagePalette {

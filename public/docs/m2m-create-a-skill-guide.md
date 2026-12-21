@@ -1,6 +1,6 @@
 # M2M Studio — Create Your Own Taste Skill Guide
 
-Guide version: v0.13.08 · Skill v2.1 orientation-polymorphic authoring · State this version first.
+Guide version: v0.14.03 · Skill v2.1 orientation-polymorphic authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what aesthetic, brand, or motion style you want. Then save the generated `.md` file and click **`+ Import Skill / Design System JSON`** in M2M Studio's **Marketplace** tab.
 
@@ -274,6 +274,19 @@ Chart `values` slots accept 1–64 finite numbers as comma-separated input or a 
 - `beatDefaults` is a whitelist: `childEntrance`, `childExit`, `transitionOut`, `transitionDurationSec`, `transitionOverlapSec`, `transitionEasing`, `transitionBezier`, `staggerMode`, `staggerStepSec`, `camera`, `foregroundSplitZ`, `backgroundOverride`. It applies to existing beats when a Skill is applied, and to editor/AI-created beats. Explicit AI beat fields win on creation; Skill application still applies its authored defaults.
 - `rules` supports `allowedTransitions`, `forbiddenTransitions`, `forbiddenEntrances`, `glassmorphic` (`false` or `forbidden`), `maxRadiusPx`, `pillRadiusExempt`, `loopMotion`, `particleBurst`, `shadow`, `fontSizeMuScale`, `minContrast`, and copy bans. A `999` radius on a hugging pill/chip/badge/tag is exempt by default; explicit `pillRadiusExempt: false` keeps the cap. QA also checks global chrome and beat/layer copy.
 - `grid` and `plates` are optional but recommended for repeatable composition. A plate is a named layout with slots; it is not a replacement for authored component layers. Preserve any authored Beat Blueprint / Storyboard prose: lean AI packs retain it while omitting implementation JSON fences.
+
+## Parametric 3D in Skills (v0.14)
+
+- A Skill's 3D components may carry `assembly3d: "ParametricScript3D"` with a compact
+  15-40 line `parametricScript3d` script (constructors `box/cyl/sphere/torus/gear/
+  threadedBolt/lofted/swept` + `cut/join/mirror/group/inst` + `.pbr({ preset, pattern,
+  wear, ... })`) instead of long `Primitive3D` part lists. Scripts must be deterministic
+  (no wall-clock/random without `vectorSeed`); named parts export as GLB nodes so
+  explode/spin overrides keep working.
+- Performance & preview notes: assemblies compile in <15 ms each in the Worker;
+  geometry pre-flight (`near_miss`/`missed_cut`/`open_at`) should be clean before a
+  Vision Critic pass; preview images handed to critics are box-filtered to <=800 px and
+  <=700 KB with intact alpha (`shrinkPreviewImage`), full resolution stays on disk.
 
 ## Import, Diagnostics & Round-Trip Packages
 

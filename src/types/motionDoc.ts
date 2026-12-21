@@ -1005,6 +1005,30 @@ export const pbrOverridesSchema = z.object({
   iridescenceIOR: z.number().min(1).max(2.33).optional(),
   envMapIntensity: z.number().min(0).max(2).optional(),
   specularIntensity: z.number().min(0).max(1).optional(),
+  // Zero-UV procedural PBR (Wave 2 / spec 2.4 G7): bob preset + 12
+  // analytic patterns + wear/dirt/roughVar/brush realism + Beer's law depth.
+  preset: z
+    .enum([
+      'steel', 'brushed_steel', 'chrome', 'aluminum', 'gold', 'brass', 'copper',
+      'glass', 'water', 'plastic', 'rubber', 'ceramic', 'wood', 'oak', 'walnut',
+      'marble', 'concrete', 'fabric', 'alpine', 'windows', 'neon',
+    ])
+    .optional(),
+  pattern: z
+    .enum([
+      'checker', 'noise', 'marble', 'wood', 'gradient', 'brick', 'voronoi',
+      'wave', 'stripes', 'alpine', 'windows', 'ripple',
+    ])
+    .optional(),
+  patternScale: z.number().min(0.01).max(100).optional(),
+  color2: hexColorSchema.optional(),
+  wear: z.number().min(0).max(1).optional(),
+  dirt: z.number().min(0).max(1).optional(),
+  roughVar: z.number().min(0).max(1).optional(),
+  brush: z.enum(['straight', 'spun', 'sunburst']).optional(),
+  plank: z.number().min(0).max(4).optional(),
+  bump: z.number().min(0).max(4).optional(),
+  depth: z.number().min(0).max(100).optional(),
   // Macro 3D (v0.13.5): advanced PBR (three MeshPhysicalMaterial).
   anisotropy: z.number().min(0).max(1).optional(),
   anisotropyRotation: z.number().min(0).max(6.283).optional(),
@@ -1613,7 +1637,7 @@ export const stageLayerSchema = z.object({
 
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
-  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D']).optional(),
+  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D', 'ParametricScript3D']).optional(),
   /* Phase C (R5.1): Text3D — real extruded type in the 3D scene. The glyph
      outline comes from the browser's font engine, so 3D text matches 2D text. */
   text3dString: z.string().max(48).optional(),
@@ -1727,6 +1751,10 @@ export const stageLayerSchema = z.object({
   tubeTaper: z.number().min(0).max(1).default(0),
   // World engine H: layers in the same beat with the same frameId share one centre and scale (tentacles around a bell).
   frameId: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/).optional(),
+  // ParametricScript3D (v0.14.1 / Wave 2, spec 2.1): compact pipe-DSL source
+  // compiled in the lazy parametric Worker into a named-node scene graph.
+  // Only read when assembly3d === 'ParametricScript3D'; metres/Z-up/degrees.
+  parametricScript3d: z.string().min(1).max(40000).optional(),
   // CSG3D (alien-3D roadmap): boolean of two fixed primitives. Only read when assembly3d is CSG3D.
   csgOperation: z.enum(['union', 'subtract', 'intersect']).optional(),
   csgBaseShape: z.enum(['box', 'sphere', 'cylinder', 'torus']).default('box'),
@@ -2170,6 +2198,7 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
     if (layer.assembly3d === 'Group3D' && (!layer.parts3d || layer.parts3d.length === 0)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'parts3d'], message: 'Group3D needs at least one part in parts3d.' });
     if (layer.assembly3d === 'Lathe3D' && !layer.latheProfile) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'latheProfile'], message: 'Lathe3D needs latheProfile points.' });
     if (layer.assembly3d === 'CSG3D' && !layer.csgOperation) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'csgOperation'], message: 'CSG3D needs csgOperation: union, subtract or intersect.' });
+    if (layer.assembly3d === 'ParametricScript3D' && !(layer.parametricScript3d && layer.parametricScript3d.trim().length > 0)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'parametricScript3d'], message: 'ParametricScript3D needs a non-empty parametricScript3d script.' });
     if (layer.assembly3d === 'Tube3D') {
       if (!layer.tubePoints) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'tubePoints'], message: 'Tube3D needs tubePoints control points.' });
       else layer.tubePoints.forEach((point, i) => {

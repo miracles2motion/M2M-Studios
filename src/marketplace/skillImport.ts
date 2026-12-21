@@ -126,10 +126,6 @@ export function fillSkillSlotTokens<T>(value: T, slots: Record<string, string>):
   return value;
 }
 
-export function getSkillChromeLayers(chrome?: SkillChrome): SkillChromeLayer[] {
-  if (Array.isArray(chrome)) return chrome;
-  return chrome && typeof chrome === 'object' && Array.isArray((chrome as unknown as { globalLayers?: unknown }).globalLayers) ? (chrome as unknown as { globalLayers: SkillChromeLayer[] }).globalLayers : [];
-}
 
 function fencedBlocks(markdown: string, issues: SkillImportIssue[]): Record<string, unknown[]> {
   const blocks: Record<string, unknown[]> = { 'skill-components': [], 'skill-doc-patch': [] };
@@ -806,4 +802,17 @@ export function isSkillPackageJson(value: unknown): boolean {
   const data = record(value);
   if (data.openuiTheme && !data.skillVersion && !data.skillId && !data.motionSignature && !data.docPatch && !data.beatDefaults && !data.chrome && !data.dimensionProfile && !data.palette && !data.variableModes) return false;
   return Boolean(data.skillVersion || data.skillId || data.motionSignature || data.docPatch || data.beatDefaults || data.chrome || (data.id && (Array.isArray(data.components) || data.name || data.dimensionProfile || data.palette || data.variableModes)));
+}
+
+export { getSkillChromeLayers } from './skillChrome';
+
+// v0.14.0 (G1): register the deflate encoder with tasteSkillsRegistry so the
+// compact markdown branch works wherever the import runtime is loaded, while
+// the registry entry graph stays free of fflate.
+import { registerRecipeEncoder } from './tasteSkillsRegistry';
+registerRecipeEncoder(encodeSkillRecipes);
+
+/** Markdown import is a deterministic, diagnostics-first Skill v2 compiler (moved from tasteSkillsRegistry, v0.14.0 G1). */
+export function importMarkdownSkill(markdown: string, filename?: string): import('./tasteSkillTypes').TasteSkillSpec {
+  return compileTasteSkillImport({ markdown, filename }).skill;
 }

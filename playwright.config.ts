@@ -11,7 +11,17 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     // The Stage and offscreen export both exercise WebGL in headless CI.
-    launchOptions: { args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
+    launchOptions: {
+      args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+      // Sandbox override: M2M_CHROMIUM_EXE points at a locally provisioned Chromium
+      // (e.g. @sparticuz/chromium extracted to /tmp) when Playwright's CDN is unreachable.
+      ...(process.env.M2M_CHROMIUM_EXE
+        ? {
+            executablePath: process.env.M2M_CHROMIUM_EXE,
+            env: { ...process.env, LD_LIBRARY_PATH: process.env.M2M_CHROMIUM_LIBS || process.env.LD_LIBRARY_PATH || '' },
+          }
+        : {}),
+    },
   },
   projects: [
     {

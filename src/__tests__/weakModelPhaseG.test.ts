@@ -6,6 +6,11 @@ import { importProjectJson } from '../export/projectJson';
 import { createEmptyIntentLedger, type MotionDoc, type ProjectRecord } from '../types/motionDoc';
 import { useStudioStore } from '../store/studioStore';
 import { countFixableIssues } from '../ops/autoRepair';
+import { bindRepairMotionDoc } from '../store/studioStore';
+// v0.14.0: repairMotionDoc is late-bound in the store; the studio binds it —
+// bind it here so fixQaIssues() keeps exercising the real repair.
+import { repairMotionDoc as repairMotionDocImpl } from '../ops/autoRepair';
+bindRepairMotionDoc(repairMotionDocImpl);
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 import { repairMotionDoc, fixPromptFor, lintLinesFromQa, CAMERA_ROTATION } from '../ops/autoRepair';
 import { ASSETS } from '../engine3d/catalogue';

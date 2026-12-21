@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { planFromStoryboardCode } from '../ai/implementationPlan';
+import { planFromStoryboardCode } from '../ai/planParser';
+
 import { getProject, recoverProjectRecord, saveProject } from '../persist/db';
 import { useStudioStore } from '../store/studioStore';
 import { implementationPlanSchema, motionDocSchema, projectRecordSchema } from '../types/motionDoc';

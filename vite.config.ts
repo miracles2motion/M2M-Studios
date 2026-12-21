@@ -144,7 +144,10 @@ export default defineConfig({
       output: {
         manualChunks: {
           'three-vendor': ['three', 'three/examples/jsm/loaders/GLTFLoader.js'],
-          'paper-vector': ['paper', 'svgpath', 'imagetracerjs'],
+          // v0.14.0 (G1): svgpath splits out — the /projects entry graph may
+          // import it (schema path validation) without preloading paper/trace.
+          'svgpath-lib': ['svgpath'],
+          'paper-vector': ['paper', 'imagetracerjs'],
           'spark-splats': ['@sparkjsdev/spark'],
           'rapier-physics': ['@dimforge/rapier3d-compat'],
           'csg-bvh': ['three-bvh-csg', 'three-mesh-bvh'],

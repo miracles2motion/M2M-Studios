@@ -1,6 +1,6 @@
 import type { BeatNode, ImplementationPlan, MotionDoc } from '../types/motionDoc';
 import { sanitizeNarrationLine } from '../ops/narrationIntegrity';
-import { computeVoiceClipSignature } from './voiceCatalog';
+import { computeVoiceClipSignature } from './voiceTiming';
 
 /** One signature for a beat's spoken text and its effective voice settings. */
 export function voiceoverClipSignature(doc: MotionDoc, beat: MotionDoc['beats'][number]): string {

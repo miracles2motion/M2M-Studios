@@ -1,6 +1,6 @@
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.13.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -104,8 +104,27 @@ Claude Code / Gemini CLI (mcpServers) or Cursor (.cursor/mcp.json):
 
 Then ask: "List the M2M resources, read m2m://docs/llms-full.txt, compose these two
 SceneTrees with composeBeatsFromSceneTrees, reflow the film to 9:16, and validate
-the exported MotionDoc." — 13 tools, 6 resources, 4 prompts; LLM-backed tools
+the exported MotionDoc." — 15 tools, 6 resources, 4 prompts; LLM-backed tools
 (look-dev, vision critic) answer with a requiresStudioSession envelope.
+```
+
+## Recipe 10 — Compact parametric hero object (ParametricScript3D, v0.14)
+
+```
+Instead of stacking dozens of Primitive3D JSON blocks for one complex hero object,
+ask for ONE compact script (15-40 lines), e.g.:
+
+  "Build the hero as assembly3d ParametricScript3D — a 20-tooth gear stacked with a
+   threaded bolt through a beveled plate, all steel, 15-40 lines:
+   g = gear("gear", 20, 0.05); plate = bevel(3) box("plate", 0.4, 0.05, 0.4);
+   bolt = threadedBolt("bolt", 0.04, 0.18); .pbr({ preset: "steel", wear: 0.3 })
+   — then show me the pre-flight warnings."
+
+Then: fix every pre-flight warning (near_miss / missed_cut / open_at) BEFORE
+requesting a Vision Critic pass — a warned mesh wastes the vision round trip.
+Batch variants (aspect/finish/parameter swaps) with the MCP generateVariants tool
+in ONE call instead of N edits; hand vision critics shrinkPreviewImage output
+(<=700 KB, alpha-safe) rather than full-res frames.
 ```
 
 ## Tips that measurably improve results

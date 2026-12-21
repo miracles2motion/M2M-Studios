@@ -44,7 +44,7 @@ const JSON_TEMPLATES = ['docs/m2m-sample-project.txt', 'docs/m2m-schema-skeleton
 
 describe('Phase 1 Gate 6 — zero doc-drift (Part 9 lockstep)', () => {
   it(`stamps Guide version ${GUIDE_TAG} in every prose guide`, () => {
-    expect(GUIDE_TAG).toBe('v0.13.08'); // v0.13.7 ships the macro lens Studio UI + inspectLayer (Phase 3); v0.13.8 the bundled doc-sync cleanup
+    expect(GUIDE_TAG).toBe('v0.14.03'); // v0.14.03 = Wave 2 G5-G8 (kernel matrix, pre-flight, procedural PBR/sky, MCP batching) + docs sync; v0.14.02 = Wave 2 generators + evaluator G5 signed off; v0.14.01 = ParametricScript3D AST/pipeline parser + manifold-3d WASM kernel; v0.14.00 = Wave 1 gates G1-G4
     for (const rel of PROSE_GUIDES) {
       const text = read(rel);
       expect(text, `${rel} missing shared version`).toContain(GUIDE_TAG);

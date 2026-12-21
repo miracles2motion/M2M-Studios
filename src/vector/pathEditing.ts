@@ -1,6 +1,7 @@
 import paper from 'paper';
 import svgpath from 'svgpath';
 import { assertVectorPath } from './pathValidation';
+import { parseVectorViewBox } from './viewBox';
 
 const scope = new paper.PaperScope();
 new scope.Project(new scope.Size(1, 1));
@@ -25,16 +26,6 @@ export interface EditablePathNode extends VectorPoint {
   closed: boolean;
   inHandle?: VectorPoint;
   outHandle?: VectorPoint;
-}
-
-export function parseVectorViewBox(value?: string): VectorViewBox {
-  const n = (value ?? '0 0 100 100')
-    .trim()
-    .split(/[\s,]+/)
-    .map(Number);
-  return n.length === 4 && n.every(Number.isFinite) && n[2] > 0 && n[3] > 0
-    ? { minX: n[0], minY: n[1], width: n[2], height: n[3] }
-    : { minX: 0, minY: 0, width: 100, height: 100 };
 }
 
 export function createVectorGeometry(data: string): paper.CompoundPath {
@@ -584,3 +575,5 @@ export function vectorPrimitiveToPath(
     ? roundVectorCorners(data, cornerRadius)
     : data;
 }
+
+export { parseVectorViewBox } from './viewBox';

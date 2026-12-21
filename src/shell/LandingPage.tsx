@@ -16,7 +16,8 @@ import {
   Volume2,
   Wand2,
 } from 'lucide-react';
-import { GALLERY_TEMPLATES, STARTER_TEMPLATES } from '../data/starterProjects';
+import type { StarterTemplate } from '../data/starterProjects';
+import { useStarterTemplateBundle } from '../data/useStarterTemplateBundle';
 import { getReflowFrame } from '../ops/aspectTransform';
 import { LiveStageShowcasePlayer } from '../stage/LiveStageShowcasePlayer';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
@@ -69,14 +70,19 @@ export const LandingPage: React.FC = () => {
   >('hybridCinema');
   const [activeAudioBar, setActiveAudioBar] = useState<number>(2);
 
+  // v0.14.0 (G1): template registry is an async chunk (never in entry JS).
+  const templateBundle = useStarterTemplateBundle();
+  const starterTemplates: readonly StarterTemplate[] = templateBundle?.STARTER_TEMPLATES ?? [];
+  const galleryTemplates: readonly StarterTemplate[] = templateBundle?.GALLERY_TEMPLATES ?? [];
+
   const heroTemplate = useMemo(
-    () => STARTER_TEMPLATES.find((t) => t.id === heroTemplateId) ?? STARTER_TEMPLATES[0],
-    [heroTemplateId]
+    () => starterTemplates.find((t) => t.id === heroTemplateId) ?? starterTemplates[0],
+    [heroTemplateId, starterTemplates]
   );
 
   const templateMetrics = useMemo(
     () =>
-      GALLERY_TEMPLATES.map((tpl) => {
+      galleryTemplates.map((tpl) => {
         const durationSec = tpl.doc.beats.reduce((sum, b) => sum + b.durationSec, 0);
         return {
           tpl,
@@ -85,7 +91,7 @@ export const LandingPage: React.FC = () => {
           beatCount: tpl.doc.beats.length,
         };
       }),
-    []
+    [galleryTemplates]
   );
 
   const safeEnv = getReflowFrame(bentoAspect); // reflow frame (display inset only)
@@ -167,7 +173,7 @@ export const LandingPage: React.FC = () => {
             className="m2m-btn m2m-btn-ghost"
             onClick={() => scrollToSection('showcase')}
           >
-            Showcase ({GALLERY_TEMPLATES.length})
+            Showcase ({galleryTemplates.length})
           </button>
           <button
             type="button"
@@ -402,7 +408,10 @@ export const LandingPage: React.FC = () => {
             </form>
           </div>
 
-          {/* Right Column: Live Running M2M Stage Engine + 6-Film Switcher */}
+          {/* Right Column: Live Running M2M Stage Engine + 6-Film Switcher.
+              G1: the template registry chunk lands async, so the hero mounts
+              with it instead of shipping starter film JSON in the entry graph. */}
+          {heroTemplate && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 }}>
             <LiveStageShowcasePlayer
               doc={heroTemplate.doc}
@@ -421,7 +430,7 @@ export const LandingPage: React.FC = () => {
                 gap: '6px',
               }}
             >
-              {GALLERY_TEMPLATES.map((tpl) => {
+              {galleryTemplates.map((tpl) => {
                 const active = tpl.id === heroTemplate.id;
                 return (
                   <button
@@ -441,6 +450,7 @@ export const LandingPage: React.FC = () => {
               })}
             </div>
           </div>
+          )}
         </section>
 
         {/* ================================================================
