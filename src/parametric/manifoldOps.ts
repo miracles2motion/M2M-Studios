@@ -11,15 +11,25 @@
 
 import Module from 'manifold-3d';
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
-import {
-  type SolidMesh,
-  applyMat4,
-  translationMat4,
-} from './mesh';
+import { rotationMat4, type Mat4, type SolidMesh } from './mesh';
+
+/** Opaque kernel-backed solid (manifold-3d handle). Lazy: booleans and
+ * transforms queue inside the WASM kernel and materialize on the first
+ * getMesh()/volume() — the whole point of G5's <15 ms assembly budget. */
+export type KernelHandle = Manifold;
 
 export type BooleanOp = 'add' | 'cut' | 'intersect';
 
 let topoPromise: Promise<ManifoldToplevel> | null = null;
+let topoSync: ManifoldToplevel | null = null;
+
+/** Sync accessor for the loaded kernel — throws when initManifold() has not
+ * resolved yet (eval awaits it once up front, then runs fully synchronously
+ * to stay inside G5's <15 ms compile budget). */
+export function requireKernel(): ManifoldToplevel {
+  if (!topoSync) throw new Error('manifold kernel not initialized — await initManifold() first');
+  return topoSync;
+}
 
 export function initManifold(): Promise<ManifoldToplevel> {
   if (!topoPromise) {
@@ -50,6 +60,7 @@ export function initManifold(): Promise<ManifoldToplevel> {
       else config.locateFile = () => new URL('manifold-3d/manifold.wasm', import.meta.url).href;
       const topo = await Module(config as unknown as { locateFile: () => string });
       topo.setup();
+      topoSync = topo;
       return topo;
     })();
   }
@@ -113,22 +124,62 @@ function manifoldToSolid(man: Manifold): SolidMesh {
  * extruded past both caps and subtracted (CrossSection Positive fill does it
  * in one robust step). Concave outlines are repaired by the kernel.
  */
+function extrude2dKernelWith(
+  topo: ManifoldToplevel,
+  pts: ReadonlyArray<readonly [number, number]>,
+  z0: number,
+  z1: number,
+  holes: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = []
+): Manifold {
+  if (!(Math.abs(z1 - z0) > 0)) throw new Error('extrude2d: z0 != z1 required');
+  if (pts.length < 3) throw new Error('extrude2d: outline needs >= 3 points');
+  const contours = [oriented(pts, true), ...holes.map((h) => oriented(h, false))];
+  const cs = new topo.CrossSection(contours);
+  const man = cs.extrude(z1 - z0);
+  cs.delete();
+  if (z0 !== 0) {
+    const shifted = man.transform([
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 1, 0,
+      0, 0, z0, 1,
+    ] as unknown as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number]);
+    man.delete();
+    return shifted;
+  }
+  return man;
+}
+
+function extrude2dWith(
+  topo: ManifoldToplevel,
+  pts: ReadonlyArray<readonly [number, number]>,
+  z0: number,
+  z1: number,
+  holes: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = []
+): SolidMesh {
+  const man = extrude2dKernelWith(topo, pts, z0, z1, holes);
+  const solid = manifoldToSolid(man);
+  man.delete();
+  return solid;
+}
+
 export async function extrude2d(
   pts: ReadonlyArray<readonly [number, number]>,
   z0: number,
   z1: number,
   holes: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = []
 ): Promise<SolidMesh> {
-  if (!(Math.abs(z1 - z0) > 0)) throw new Error('extrude2d: z0 != z1 required');
-  if (pts.length < 3) throw new Error('extrude2d: outline needs >= 3 points');
-  const topo = await initManifold();
-  const contours = [oriented(pts, true), ...holes.map((h) => oriented(h, false))];
-  const cs = new topo.CrossSection(contours);
-  const man = cs.extrude(z1 - z0);
-  cs.delete();
-  const solid = manifoldToSolid(man);
-  man.delete();
-  return applyMat4(solid, translationMat4(0, 0, z0));
+  return extrude2dWith(await initManifold(), pts, z0, z1, holes);
+}
+
+/** Sync variant — kernel must already be initialized (evalScript awaits it). */
+export function extrude2dSync(
+  pts: ReadonlyArray<readonly [number, number]>,
+  z0: number,
+  z1: number,
+  holes: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = []
+): SolidMesh {
+  return extrude2dWith(requireKernel(), pts, z0, z1, holes);
 }
 
 /**
@@ -136,13 +187,13 @@ export async function extrude2d(
  * inputs at once (spec 2.2: bounding-box short-circuits + union_all live
  * inside manifold); `cut`/`intersect` fold left over tools.
  */
-export async function booleanOp(
+function booleanOpWith(
+  topo: ManifoldToplevel,
   op: BooleanOp,
   base: SolidMesh,
   tools: readonly SolidMesh[]
-): Promise<SolidMesh> {
+): SolidMesh {
   if (tools.length === 0) return base;
-  const topo = await initManifold();
   const inputs: Manifold[] = [solidToManifold(topo, base)];
   let result: Manifold;
   if (op === 'add') {
@@ -173,6 +224,122 @@ export async function booleanOp(
   for (const input of inputs) input.delete();
   result.delete();
   return solid;
+}
+
+export async function booleanOp(
+  op: BooleanOp,
+  base: SolidMesh,
+  tools: readonly SolidMesh[]
+): Promise<SolidMesh> {
+  return booleanOpWith(await initManifold(), op, base, tools);
+}
+
+/** Sync variant — kernel must already be initialized (evalScript awaits it). */
+export function booleanOpSync(
+  op: BooleanOp,
+  base: SolidMesh,
+  tools: readonly SolidMesh[]
+): SolidMesh {
+  return booleanOpWith(requireKernel(), op, base, tools);
+}
+
+/** ---- kernel-handle fast path (deferred materialization) ---------------- */
+
+/** TS solid -> kernel handle (NO getMesh on the way in — cheap copy into wasm). */
+export function toKernel(m: SolidMesh): KernelHandle {
+  return solidToManifold(requireKernel(), m);
+}
+
+/** Kernel handle -> TS solid (the ONE materialization per part, G5). */
+export function fromKernel(h: KernelHandle): SolidMesh {
+  return manifoldToSolid(h);
+}
+
+/** Affine transform (mesh.ts column-major Mat4) — lazy inside the kernel. */
+export function kernelTransform(h: KernelHandle, mat: Mat4): KernelHandle {
+  const m = Array.from(mat) as [
+    number, number, number, number,
+    number, number, number, number,
+    number, number, number, number,
+    number, number, number, number,
+  ];
+  return h.transform(m);
+}
+
+/** Exact boolean over kernel handles — stays in wasm, no materialization. */
+export function kernelBoolean(
+  op: BooleanOp,
+  base: KernelHandle,
+  tools: readonly KernelHandle[]
+): KernelHandle {
+  if (tools.length === 0) return base;
+  const topo = requireKernel();
+  if (op === 'add') return topo.Manifold.union([base, ...tools]);
+  let result = base;
+  for (const t of tools) {
+    const next = op === 'cut' ? result.subtract(t) : result.intersect(t);
+    result = next;
+  }
+  return result;
+}
+
+export function kernelBounds(h: KernelHandle): {
+  min: [number, number, number];
+  max: [number, number, number];
+} {
+  const b = h.boundingBox();
+  return {
+    min: [b.min[0], b.min[1], b.min[2]],
+    max: [b.max[0], b.max[1], b.max[2]],
+  };
+}
+
+export function kernelVolume(h: KernelHandle): number {
+  return h.volume();
+}
+
+/** extrude2d straight to a kernel handle (skips the solid round-trip). */
+export function extrude2dKernel(
+  pts: ReadonlyArray<readonly [number, number]>,
+  z0: number,
+  z1: number,
+  holes: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = []
+): KernelHandle {
+  return extrude2dKernelWith(requireKernel(), pts, z0, z1, holes);
+}
+
+/** Native box in the kernel — exact makeBox geometry, ~16x faster than
+ * converting a JS mesh (0.03 ms vs 0.5 ms). Centered, Z-oriented. */
+export function nativeBox(sx: number, sy: number, sz: number): KernelHandle {
+  return requireKernel().Manifold.cube([sx, sy, sz], true);
+}
+
+/** Native n-gon cylinder (centered) with axis rotation baked in. */
+export function nativeCylinder(
+  radius: number,
+  height: number,
+  segs: number,
+  axis: 'x' | 'y' | 'z',
+): KernelHandle {
+  const man = requireKernel().Manifold.cylinder(height, radius, radius, segs, true);
+  if (axis === 'z') return man;
+  // transform() returns a NEW manifold (non-mutating) — must keep the result
+  const rot = Array.from(rotationMat4(axis === 'x' ? 0 : -90, axis === 'x' ? 90 : 0, 0)) as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
+  return man.transform(rot);
+}
+
+/** Native tapered cylinder (cone when r1 = 0), centered, Z-oriented. */
+export function nativeCone(
+  r0: number,
+  r1: number,
+  height: number,
+  segs: number,
+  axis: 'x' | 'y' | 'z',
+): KernelHandle {
+  const man = requireKernel().Manifold.cylinder(height, r0, r1, segs, true);
+  if (axis === 'z') return man;
+  const rot = Array.from(rotationMat4(axis === 'x' ? 0 : -90, axis === 'x' ? 90 : 0, 0)) as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
+  return man.transform(rot);
 }
 
 /** Kernel round-trip used by tests: solid -> manifold -> solid. */

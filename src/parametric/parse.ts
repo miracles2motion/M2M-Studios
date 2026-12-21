@@ -379,7 +379,9 @@ class Parser {
       }
       this.next();
       const other = this.parseTernary();
-      return { kind: 'ternary', cond, then, other, pos: this.posOf(ifTok) };
+      // `A if C else B` — cond was parsed BEFORE 'if' (it is A, the value
+      // taken when true); C (parsed after 'if') is the real condition.
+      return { kind: 'ternary', cond: then, then: cond, other, pos: this.posOf(ifTok) };
     }
     return cond;
   }
