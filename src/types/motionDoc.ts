@@ -1005,6 +1005,30 @@ export const pbrOverridesSchema = z.object({
   iridescenceIOR: z.number().min(1).max(2.33).optional(),
   envMapIntensity: z.number().min(0).max(2).optional(),
   specularIntensity: z.number().min(0).max(1).optional(),
+  // Zero-UV procedural PBR (Wave 2 / spec 2.4 G7): bob preset + 12
+  // analytic patterns + wear/dirt/roughVar/brush realism + Beer's law depth.
+  preset: z
+    .enum([
+      'steel', 'brushed_steel', 'chrome', 'aluminum', 'gold', 'brass', 'copper',
+      'glass', 'water', 'plastic', 'rubber', 'ceramic', 'wood', 'oak', 'walnut',
+      'marble', 'concrete', 'fabric', 'alpine', 'windows', 'neon',
+    ])
+    .optional(),
+  pattern: z
+    .enum([
+      'checker', 'noise', 'marble', 'wood', 'gradient', 'brick', 'voronoi',
+      'wave', 'stripes', 'alpine', 'windows', 'ripple',
+    ])
+    .optional(),
+  patternScale: z.number().min(0.01).max(100).optional(),
+  color2: hexColorSchema.optional(),
+  wear: z.number().min(0).max(1).optional(),
+  dirt: z.number().min(0).max(1).optional(),
+  roughVar: z.number().min(0).max(1).optional(),
+  brush: z.enum(['straight', 'spun', 'sunburst']).optional(),
+  plank: z.number().min(0).max(4).optional(),
+  bump: z.number().min(0).max(4).optional(),
+  depth: z.number().min(0).max(100).optional(),
   // Macro 3D (v0.13.5): advanced PBR (three MeshPhysicalMaterial).
   anisotropy: z.number().min(0).max(1).optional(),
   anisotropyRotation: z.number().min(0).max(6.283).optional(),

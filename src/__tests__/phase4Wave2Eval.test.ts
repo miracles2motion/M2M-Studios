@@ -224,11 +224,18 @@ w = box(1)
 
   it('names pending Wave 2 ops explicitly instead of "unknown function"', async () => {
     const r = await run(`
-b = box(1) | shell(0.1)
+b = box(1) | terrain(0.1)
 `);
     expect(r.ok).toBe(false);
-    expect(r.errors[0].message).toContain('shell()');
+    expect(r.errors[0].message).toContain('terrain()');
     expect(r.errors[0].message).toContain('not yet implemented');
+    // §2.2 ops from the same table now run: shell produces a watertight cup
+    const s = await run(`
+b = box(1) | shell(0.1)
+`);
+    expect(s.ok).toBe(true);
+    expect(partByName(s, 'b').watertight).toBe(true);
+    expect(partByName(s, 'b').volume).toBeLessThan(1);
   });
 
   it('inst copies become NAME_i parts; private _name refs stay unexported', async () => {
@@ -292,8 +299,9 @@ small = gear(12, _m, 0.012, 0.004) | move(_m * 30, _m * 16, 0) | mat("copper")`;
 
   it('G5: ten diverse assemblies each compile in <15 ms (steady state)', async () => {
     // G5 verbatim: "Compile 10 diverse .pipe-style ParametricScript3D
-    // assemblies (meshing gears, threaded bolt, ...) in <15 ms each" —
-    // the gate's named categories plus four of our own for diversity.
+    // assemblies (meshing gears, threaded bolt, beveled enclosure,
+    // lofted/swept organic, hollow shell, ...) in <15 ms each" — the
+    // gate's named categories, complete after the §2.2 op wave.
     // Steady state: warm the EXACT assembly, then MIN of 8 timed runs
     // (the per-run band is GC/scheduler noise from the parallel suite;
     // min-of-N is the standard JIT benchmark estimator).
@@ -355,32 +363,34 @@ camera((6, -6, 4), (3, 0, 1))`,
   | mat("steel")`,
       },
       {
-        name: 'radial array',
+        name: 'beveled enclosure',
+        out: 'plate',
+        src: `
+plate = box(4.0, 2.0, 0.4)
+  | bevel(vertical, 0.3, segs=6)
+  | cut(join(cyl(0.5, 0.6, segs=64), cyl(0.25, 0.6, segs=48, at=(1.4,0.5,0)), cyl(0.25, 0.6, segs=48, at=(-1.4,0.5,0)), cyl(0.25, 0.6, segs=48, at=(1.4,-0.5,0)), cyl(0.25, 0.6, segs=48, at=(-1.4,-0.5,0))))`,
+      },
+      {
+        name: 'lofted organic',
+        out: 'L',
+        src: `
+r1 = [(0.3 * cos(a * 6.28318 / 24), 0.3 * sin(a * 6.28318 / 24)) for a in range(24)]
+r2 = [(0.6 * cos(a * 6.28318 / 24), 0.6 * sin(a * 6.28318 / 24)) for a in range(24)]
+r3 = [(0.2 * cos(a * 6.28318 / 24), 0.2 * sin(a * 6.28318 / 24)) for a in range(24)]
+L = loft([(-0.6, r1), (0, r2), (0.6, r3)]) | mat("clay")`,
+      },
+      {
+        name: 'swept organic',
+        out: 'T',
+        src: `
+path = spline([(0, 0, 0), (0.5, 0, 0.4), (1.2, 0.3, 0.9), (1.8, 0, 1.4)], 6)
+T = tube(path, [0.22, 0.08], segs=20) | mat("clay")`,
+      },
+      {
+        name: 'hollow shell',
         out: 'C',
         src: `
-A = cyl(0.4, 2, segs=32, z0=0)
-B = A | radial(6, r=1.5)
-C = B | cut(cyl(0.15, 3, segs=16))`,
-      },
-      {
-        name: 'lathe form',
-        out: 'V',
-        src: `
-profile = [(0, 0), (1.2, 0), (1.2, 0.3), (0.6, 0.5), (0.6, 1.4), (0.3, 1.8), (0, 1.9)]
-V = revolve(profile, segs=48) | smooth(30) | mat("ceramic")`,
-      },
-      {
-        name: 'hollow pipe',
-        out: 'X',
-        src: `
-W = pipe(1.0, 0.7, 3, segs=48)
-X = W | cut(cyl(1.2, 0.5, segs=48, at=(0, 0, 1.2))) | move(0.5, 0, 0)`,
-      },
-      {
-        name: 'join many',
-        out: 'J',
-        src: `
-J = join(box(1, 1, 1), box(1, 1, 1, at=(0.7, 0.3, 0.2)), box(0.6, 1.4, 0.6, at=(0, 0.8, 0.4)), cyl(0.3, 2, segs=24, at=(0.5, -0.6, 0.5)), sphere(0.4, segs=24, rings=12, at=(-0.6, 0.5, 0.6)))`,
+C = cyl(1.0, 2.4, segs=48) | shell(0.12)`,
       },
     ];
     expect(assemblies.length).toBe(10);

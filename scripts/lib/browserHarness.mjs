@@ -45,6 +45,12 @@ export async function startVite(root) {
 export async function withAppPage(root, fn, { timeoutMs = 15 * 60 * 1000 } = {}) {
   const vite = await startVite(root);
   const browser = await chromium.launch({
+    ...(process.env.M2M_CHROMIUM_EXE
+      ? {
+          executablePath: process.env.M2M_CHROMIUM_EXE,
+          env: { ...process.env, LD_LIBRARY_PATH: process.env.M2M_CHROMIUM_LIBS || process.env.LD_LIBRARY_PATH || '' },
+        }
+      : {}),
     args: [
       // Software GL so 3D layers render without a physical GPU on a CI box.
       '--enable-unsafe-swiftshader',

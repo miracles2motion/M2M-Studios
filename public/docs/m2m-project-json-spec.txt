@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.14.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -371,6 +371,21 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 
 **`model3d`** supports these bounded assemblies:
 
+- `assembly3d: "ParametricScript3D"` (v0.14): `parametricScript3d` (string ≤40,000) holds a
+  compact one-expr-per-line script compiled by the parametric kernel (Worker + manifold WASM):
+  `box/cyl/sphere/torus/gear/threadedBolt/revolved/extruded/lofted/swept` constructors,
+  `cut/join/intersect/mirror/group(pivot)/inst` combinators, `bevel(seg)` batching, `var/let`
+  with `_${name}`-only assignment, ternaries and `#` comments. Named parts become GLB nodes
+  usable by `glbNodeOverrides` (explode/spin/coupling); the assembly is fitted uniformly to
+  max-extent 1 and centered. Pre-flight validation runs before render and reports `near_miss`
+  (gap below tolerance), `missed_cut` (boolean that removed nothing) and `open_at`
+  (non-watertight boundary) — resolve warnings before a Vision Critic pass. `pbrOverrides`
+  adds zero-texture material control: `preset` (21: Gulbrandsen conductors steel/chrome/gold/
+  brass/copper/aluminum/brushed_steel, Beer's-Law `glass`/`water` via `depth`, wood/marble/
+  concrete/fabric/alpine/windows/neon…), `pattern` (12 procedural GLSL patterns), realism
+  `wear`/`dirt`/`roughVar`/`brush`/`plank`/`bump`/`patternScale`/`color2`; `envPreset:
+  "physicalSky"` installs a Rayleigh/Mie sky + studio rig. Stage and export share one
+  material path, so Storyboard PNG/MP4 match the Stage render exactly.
 - `assembly3d: "Primitive3D"`: `primitiveShape` = `roundedCube` `sphere`
   `cylinder` `coin` `torus` `torusKnot` `capsule` `plane` `phone`; `primitiveColor` and
   `emissiveColor` are `#RRGGBB`; `material3d` = `pixarSoftClay`

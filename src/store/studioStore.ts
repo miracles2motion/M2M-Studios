@@ -3169,3 +3169,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
   },
 }));
+
+/**
+ * Release-benchmark hook (e2e/benchmarks.spec.ts): with `?bench=1` the store is
+ * exposed on window so benchmarks can measure open/playback on a *production*
+ * build, where the dev-only module URL trick cannot resolve the store module.
+ * Inert without the query param.
+ */
+if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('bench')) {
+  (window as unknown as { __m2mBenchStore: typeof useStudioStore }).__m2mBenchStore = useStudioStore;
+}

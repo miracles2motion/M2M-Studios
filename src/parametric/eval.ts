@@ -21,7 +21,6 @@ import type { CallArg, Expr, ParamDef, Pos, Stmt } from './ast';
 import {
   applyMat4,
   bboxOf,
-  isClosed,
   mergeMeshes,
   multiplyMat4,
   orient,
@@ -34,6 +33,25 @@ import {
 } from './mesh';
 import * as P from './primitives';
 import { deformMesh, gearOutline, makeThread } from './generators';
+import {
+  bevelMesh,
+  installBooleans,
+  latticeMap,
+  loftSections,
+  nearMissCheck,
+  offsetMesh,
+  partStats,
+  resamplePts,
+  bezierPts,
+  sheetGrid,
+  shellMesh,
+  sliceArea,
+  splinePts,
+  subsurfMesh,
+  sweepMesh,
+  tubeMesh,
+} from './ops';
+import { minGap } from './ops';
 import {
   booleanOpSync,
   extrude2dKernel,
@@ -49,6 +67,12 @@ import {
   toKernel,
   type KernelHandle,
 } from './manifoldOps';
+
+// JS-mesh boolean backend for the part ops (exact wasm booleans).
+installBooleans(
+  (a, b) => booleanOpSync('cut', a, [b]),
+  (a, rest) => booleanOpSync('add', a, rest)
+);
 
 // ------------------------------------------------------------------ values
 
@@ -195,6 +219,20 @@ interface Ctx {
   parts: Map<string, PartValue>;
   /** Every kernel handle this script created — released after materialization. */
   kernels: Set<KernelHandle>;
+  /** Line of the statement currently executing (pre-flight attribution). */
+  line: number;
+  /** Statement line where each part binding was created. */
+  partLines: Map<string, number>;
+  warnings: string[];
+  issues: PreFlightIssue[];
+  logs: string[];
+}
+
+/** §2.3 structured pre-flight issue. */
+export interface PreFlightIssue {
+  kind: 'near_miss' | 'missed_cut' | 'open_at' | 'loose_piece' | 'material_loss';
+  message: string;
+  line: number;
 }
 
 export interface EvalScene {
@@ -214,6 +252,13 @@ export interface EvalPartReport {
   volume: number;
   bboxMin: [number, number, number];
   bboxMax: [number, number, number];
+  /** G6 pre-flight stats (§2.3). */
+  faces: number;
+  components: number;
+  genus: number;
+  boundaryEdges: number;
+  nonManifoldEdges: number;
+  openAt: [number, number, number] | null;
 }
 
 export interface EvalResult {
@@ -226,6 +271,10 @@ export interface EvalResult {
   vars: Record<string, Value>;
   /** Shade angle from a standalone `smooth(N)` statement (parts default35). */
   defaultSmooth: number;
+  /** Structured pre-flight issues (G6): near_miss / missed_cut / open_at / … */
+  issues: PreFlightIssue[];
+  /** `print`/`log`/`section`/`clearance` output (§1.9). */
+  logs: string[];
   ms: number;
 }
 
@@ -304,7 +353,12 @@ const LENGTH_UNITS: Record<string, number> = { mm: 0.001, cm: 0.01, dm: 0.1, m: 
 function ensureSolid(p: PartValue, _ctx: Ctx): SolidMesh {
   if (p.mesh) return p.mesh;
   if (!p.kernel) fail('part has no geometry');
-  return fromKernel(p.kernel);
+  const m = fromKernel(p.kernel);
+  // cache: the handle stays owned by ctx.kernels (released at report), the
+  // part itself flips to mesh-only so later ops never re-export it.
+  p.mesh = m;
+  p.kernel = null;
+  return m;
 }
 
 function ensureKernel(p: PartValue, ctx: Ctx): KernelHandle {
@@ -697,12 +751,28 @@ def('deform', {
     { name: 'factor', kind: 'num', default: () => 0.5 },
     { name: 'subdivs', kind: 'num', default: () => null },
     { name: 'steps', kind: 'num', default: () => null },
+    { name: 'corners', kind: 'any', default: () => null },
   ],
   run: (b, _x, ctx) => {
     const self = part(b.self, 'deform target');
     const mode = str(b.mode, 'mode');
-    if (mode !== 'curve' && mode !== 'bend' && mode !== 'twist' && mode !== 'taper') {
+    if (
+      mode !== 'curve' &&
+      mode !== 'bend' &&
+      mode !== 'twist' &&
+      mode !== 'taper' &&
+      mode !== 'lattice'
+    ) {
       fail(`deform: unknown mode '${mode}'`);
+    }
+    if (mode === 'lattice') {
+      if (!Array.isArray(b.corners) || b.corners.length !== 8) {
+        fail('deform lattice needs 8 corners');
+      }
+      const corners = (b.corners as Value[]).map(
+        (c, i) => vec3(c, `corners[${i}]`) as [number, number, number]
+      );
+      return keepPart(self, latticeMap(ensureSolid(self, ctx), corners));
     }
     const axisStr = str(b.axis, 'axis');
     let axis: 0 | 1 | 2;
@@ -744,6 +814,325 @@ def('deform', {
       material: self.material,
       smoothDeg: self.smoothDeg,
     };
+  },
+});
+
+
+// ---- §1.9/§1.15–1.16/§3.7–3.9 Wave 2 part ops + curve math --------------
+
+function keepPart(self: PartValue, mesh: SolidMesh): PartValue {
+  return { type: 'part', mesh, kernel: null, material: self.material, smoothDeg: self.smoothDeg };
+}
+
+function freshPart(mesh: SolidMesh): PartValue {
+  return { type: 'part', mesh, kernel: null, material: null, smoothDeg: null };
+}
+
+const BEVEL_SELECTORS = new Set([
+  'sharp',
+  'all',
+  'convex',
+  'concave',
+  'vertical',
+  'horizontal',
+  'top',
+  'top_rim',
+  'bottom',
+  'bottom_rim',
+  'outer_rim',
+  'rims',
+  'rim',
+]);
+
+function toPath3(v: Value, what: string): Array<[number, number, number]> {
+  if (!Array.isArray(v) || v.length < 2) fail(`${what} needs at least 2 points`);
+  return (v as Value[]).map((pt, i) => {
+    const p = vec3(pt, `${what}[${i}]`);
+    return [p[0], p[1], p[2]] as [number, number, number];
+  });
+}
+
+function toProfile2(v: Value, what: string): Array<[number, number]> {
+  if (!Array.isArray(v) || v.length < 3) fail(`${what} needs at least 3 points`);
+  return (v as Value[]).map((pt, i) => {
+    if (!Array.isArray(pt) || pt.length < 2 || typeof pt[0] !== 'number' || typeof pt[1] !== 'number') {
+      fail(`${what}[${i}] must be an (x, y) point`);
+    }
+    return [pt[0] as number, pt[1] as number] as [number, number];
+  });
+}
+
+function fmtLog(v: Value): string {
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) return v.map(fmtLog).join(' ');
+  if (typeof v === 'object' && (v as PartValue).type === 'part') return '<part>';
+  return String(v);
+}
+
+function runBevel(): Builtin['run'] {
+  return (b, _x, ctx) => {
+    const self = part(b.self, 'bevel target');
+    const selector = str(b.selector, 'selector').toLowerCase();
+    if (!BEVEL_SELECTORS.has(selector)) fail(`bevel: unknown selector '${selector}'`);
+    const w = num(b.w, 'w');
+    if (!(w > 0)) fail('bevel: width must be > 0');
+    const segs = Math.max(1, Math.min(64, Math.round(num(b.segs, 'segs'))));
+    const r = bevelMesh(ensureSolid(self, ctx), selector, w, segs);
+    if (r.count === 0) {
+      ctx.warnings.push(`line ${ctx.line}: bevel matched no '${selector}' edges`);
+    }
+    return keepPart(self, r.mesh);
+  };
+}
+
+function bevelParams(defSegs: number) {
+  return [
+    { name: 'self', kind: 'part' as const },
+    { name: 'selector', kind: 'str' as const, default: () => 'all' },
+    { name: 'w', kind: 'len' as const, default: () => 0.1 },
+    { name: 'segs', kind: 'num' as const, default: () => defSegs },
+  ];
+}
+
+def('bevel', { params: bevelParams(1), run: runBevel() });
+def('chamfer', { params: bevelParams(1), run: runBevel() });
+def('fillet', { params: bevelParams(4), run: runBevel() });
+
+def('shell', {
+  params: [
+    { name: 'self', kind: 'part' },
+    { name: 't', kind: 'len', default: () => 0.1 },
+    { name: 'open_top', kind: 'bool', default: () => true },
+  ],
+  run: (b, _x, ctx) => {
+    const self = part(b.self, 'shell target');
+    const t = num(b.t, 't');
+    const r = shellMesh(ensureSolid(self, ctx), t, b.open_top === true);
+    if (r.folded) {
+      ctx.warnings.push(`line ${ctx.line}: shell: thickness folds through itself — left solid`);
+    }
+    return keepPart(self, r.mesh);
+  },
+});
+
+def('solidify', {
+  params: [
+    { name: 'self', kind: 'part' },
+    { name: 't', kind: 'len', default: () => 0.1 },
+    { name: 'offset', kind: 'num', default: () => -1 },
+  ],
+  run: (b, _x, ctx) => {
+    const self = part(b.self, 'solidify target');
+    const t = num(b.t, 't');
+    const off = num(b.offset, 'offset');
+    const mesh = ensureSolid(self, ctx);
+    if (off >= 0) {
+      // outward wall: grow the outer skin by t (union with the original)
+      return keepPart(self, offsetMesh(mesh, t));
+    }
+    const r = shellMesh(mesh, t, false);
+    if (r.folded) ctx.warnings.push(`line ${ctx.line}: hollow: thickness folds through itself — left solid`);
+    return keepPart(self, r.mesh);
+  },
+});
+def('hollow', {
+  params: [
+    { name: 'self', kind: 'part' },
+    { name: 't', kind: 'len', default: () => 0.1 },
+    { name: 'offset', kind: 'num', default: () => -1 },
+  ],
+  run: (b, _x, ctx) => {
+    const self = part(b.self, 'hollow target');
+    const t = num(b.t, 't');
+    const off = num(b.offset, 'offset');
+    const mesh = ensureSolid(self, ctx);
+    if (off >= 0) return keepPart(self, offsetMesh(mesh, t));
+    const r = shellMesh(mesh, t, false);
+    if (r.folded) ctx.warnings.push(`line ${ctx.line}: hollow: thickness folds through itself — left solid`);
+    return keepPart(self, r.mesh);
+  },
+});
+
+def('offset', {
+  params: [
+    { name: 'self', kind: 'part' },
+    { name: 't', kind: 'len' },
+  ],
+  run: (b, _x, ctx) => {
+    const self = part(b.self, 'offset target');
+    return keepPart(self, offsetMesh(ensureSolid(self, ctx), num(b.t, 't')));
+  },
+});
+
+def('loft', {
+  params: [
+    { name: 'sections', kind: 'any' },
+    { name: 'segs', kind: 'num', default: () => 24 },
+    { name: 't', kind: 'len', default: () => 0 },
+    { name: 'align', kind: 'bool', default: () => true },
+  ],
+  run: (b) => {
+    const m = loftSections(b.sections, num(b.segs, 'segs'), num(b.t, 't'), b.align !== false);
+    return freshPart(m);
+  },
+});
+
+def('sheet', {
+  params: [
+    { name: 'rows', kind: 'any' },
+    { name: 't', kind: 'len', default: () => 0.02 },
+    { name: 'wrap_u', kind: 'bool', default: () => false },
+  ],
+  run: (b) => {
+    const m = sheetGrid(b.rows, num(b.t, 't'), b.wrap_u === true);
+    return freshPart(m);
+  },
+});
+
+def('sweep', {
+  params: [
+    { name: 'path', kind: 'any' },
+    { name: 'profile', kind: 'any' },
+    { name: 'scale', kind: 'any', default: () => null },
+    { name: 'twist', kind: 'num', default: () => 0 },
+    { name: 'closed', kind: 'bool', default: () => false },
+    { name: 'up', kind: 'bool', default: () => true },
+  ],
+  run: (b) => {
+    const path = toPath3(b.path, 'path');
+    const profile = toProfile2(b.profile, 'profile');
+    let scale: number[] | number | null = null;
+    if (b.scale !== null && b.scale !== undefined) {
+      if (typeof b.scale === 'number') scale = b.scale;
+      else if (Array.isArray(b.scale) && b.scale.every((x) => typeof x === 'number')) {
+        scale = b.scale as number[];
+      } else fail('sweep: scale must be a number or list of numbers');
+    }
+    return freshPart(
+      sweepMesh(path, profile, {
+        scale,
+        twist: num(b.twist, 'twist'),
+        closed: b.closed === true,
+        up: b.up !== false,
+      })
+    );
+  },
+});
+
+def('tube', {
+  params: [
+    { name: 'path', kind: 'any' },
+    { name: 'r', kind: 'any' },
+    { name: 'segs', kind: 'num', default: () => 16 },
+    { name: 'closed', kind: 'bool', default: () => false },
+  ],
+  run: (b) => {
+    const path = toPath3(b.path, 'path');
+    let r: number | [number, number];
+    if (typeof b.r === 'number') r = b.r;
+    else if (
+      Array.isArray(b.r) &&
+      b.r.length === 2 &&
+      b.r.every((x) => typeof x === 'number')
+    ) {
+      r = [b.r[0] as number, b.r[1] as number];
+    } else fail('tube: r must be a number or [r0, r1]');
+    if (typeof r === 'number' && !(r > 0)) fail('tube: r must be > 0');
+    return freshPart(
+      tubeMesh(path, r, Math.max(3, Math.round(num(b.segs, 'segs'))), b.closed === true)
+    );
+  },
+});
+
+def('spline', {
+  params: [
+    { name: 'pts', kind: 'any' },
+    { name: 'n', kind: 'num' },
+    { name: 'closed', kind: 'bool', default: () => false },
+  ],
+  run: (b) => splinePts(toPath3(b.pts, 'pts'), Math.max(2, Math.round(num(b.n, 'n'))), b.closed === true),
+});
+
+def('bezier', {
+  params: [
+    { name: 'pts', kind: 'any' },
+    { name: 'segs', kind: 'num', default: () => 24 },
+  ],
+  run: (b) => bezierPts(toPath3(b.pts, 'pts'), num(b.segs, 'segs')),
+});
+
+def('resample', {
+  params: [
+    { name: 'pts', kind: 'any' },
+    { name: 'segs', kind: 'num', default: () => 24 },
+    { name: 'cubic', kind: 'bool', default: () => true },
+    { name: 'smooth', kind: 'num', default: () => 0 },
+  ],
+  run: (b) =>
+    resamplePts(
+      toPath3(b.pts, 'pts'),
+      num(b.segs, 'segs'),
+      b.cubic !== false,
+      num(b.smooth, 'smooth')
+    ),
+});
+
+def('subsurf', {
+  params: [
+    { name: 'self', kind: 'part' },
+    { name: 'levels', kind: 'num', default: () => 1 },
+    { name: 'crease', kind: 'num', default: () => 0 },
+  ],
+  run: (b, _x, ctx) => {
+    const self = part(b.self, 'subsurf target');
+    const levels = Math.max(0, Math.min(4, Math.round(num(b.levels, 'levels'))));
+    const crease = num(b.crease, 'crease');
+    return keepPart(self, subsurfMesh(ensureSolid(self, ctx), levels, crease));
+  },
+});
+
+def('section', {
+  params: [
+    { name: 'self', kind: 'part' },
+    { name: 'z', kind: 'len', default: () => 0 },
+  ],
+  run: (b, _x, ctx) => {
+    const self = part(b.self, 'section target');
+    const z = num(b.z, 'z');
+    const s = sliceArea(ensureSolid(self, ctx), z);
+    ctx.logs.push(`section z=${z}: area=${Number(s.area.toPrecision(6))} loops=${s.loops}`);
+    return self;
+  },
+});
+
+def('clearance', {
+  params: [
+    { name: 'self', kind: 'part' },
+    { name: 'other', kind: 'part' },
+  ],
+  run: (b, _x, ctx) => {
+    const self = part(b.self, 'clearance self');
+    const other = part(b.other, 'clearance other');
+    const d = minGap(ensureSolid(self, ctx), ensureSolid(other, ctx));
+    ctx.logs.push(`clearance: ${Number(d.toPrecision(6))}`);
+    return self;
+  },
+});
+
+def('print', {
+  params: [{ name: 'msg', kind: 'any' }],
+  run: (b, _x, ctx) => {
+    ctx.logs.push(fmtLog(b.msg));
+    return null;
+  },
+});
+def('log', {
+  params: [{ name: 'msg', kind: 'any' }],
+  run: (b, _x, ctx) => {
+    ctx.logs.push(fmtLog(b.msg));
+    return null;
   },
 });
 
@@ -1046,6 +1435,26 @@ def('join', {
 
 // ---- §1.10 booleans -------------------------------------------------------
 
+/** Part bbox without materialising (kernel bbox when kernel-backed). */
+function partBBox(p: PartValue): { min: [number, number, number]; max: [number, number, number] } | null {
+  if (p.mesh) return bboxOf(p.mesh);
+  if (p.kernel) return kernelBounds(p.kernel);
+  return null;
+}
+function bboxOverlap(
+  a: { min: [number, number, number]; max: [number, number, number] },
+  b: { min: [number, number, number]; max: [number, number, number] }
+): boolean {
+  return !(
+    b.max[0] < a.min[0] ||
+    b.min[0] > a.max[0] ||
+    b.max[1] < a.min[1] ||
+    b.min[1] > a.max[1] ||
+    b.max[2] < a.min[2] ||
+    b.min[2] > a.max[2]
+  );
+}
+
 function boolBuiltin(op: 'add' | 'cut' | 'intersect'): Builtin {
   return {
     params: [
@@ -1057,6 +1466,25 @@ function boolBuiltin(op: 'add' | 'cut' | 'intersect'): Builtin {
       const self = part(b.self, `${op} base`);
       const tool = part(b.tool, `${op} tool`);
       const placed = placePart(tool, b, ctx);
+      const sb = partBBox(self);
+      const tb = partBBox(placed);
+      const overlap = sb && tb ? bboxOverlap(sb, tb) : true;
+      if (!overlap && op !== 'add') {
+        // §1.10 missed_cut: the tool does not touch the base -> skip it
+        const msg = `line ${ctx.line}: ${op}: the tool does not touch the base part`;
+        ctx.warnings.push(msg);
+        ctx.issues.push({ kind: 'missed_cut', message: msg, line: ctx.line });
+        return self;
+      }
+      if (op === 'add' && self.material && placed.material) {
+        const a = self.material.name ?? '';
+        const bname = placed.material.name ?? '';
+        if (a && bname && a !== bname) {
+          const msg = `line ${ctx.line}: add: material '${bname}' overwrites '${a}' on union (result keeps '${a}')`;
+          ctx.warnings.push(msg);
+          ctx.issues.push({ kind: 'material_loss', message: msg, line: ctx.line });
+        }
+      }
       const h = kernelBoolean(op, ensureKernel(self, ctx), [ensureKernel(placed, ctx)]);
       ctx.kernels.add(h);
       return { ...self, mesh: null, kernel: h };
@@ -1257,6 +1685,7 @@ def('inst', {
         : { ...self, mesh: applyMat4(self.mesh as SolidMesh, mat) };
       if (p.kernel) ctx.kernels.add(p.kernel);
       ctx.parts.set(`${name}_${i}`, p);
+      ctx.partLines.set(`${name}_${i}`, ctx.line);
     }
     return null;
   },
@@ -1537,12 +1966,7 @@ def('rand', {
 
 // ---- pending (recognised, not yet implemented — Wave 2 ops/generators) ----
 
-const PENDING = new Set([
-  'bevel', 'chamfer', 'fillet', 'shell', 'solidify', 'hollow', 'offset', 'subsurf',
-  'loft', 'sheet', 'sweep', 'arc_tube', 'tube',
-  'terrain', 'text3d', 'load', 'import', 'bezier', 'resample', 'spline',
-  'print', 'section', 'clearance', 'log',
-]);
+const PENDING = new Set(['terrain', 'text3d', 'arc_tube', 'load', 'import']);
 
 // ------------------------------------------------------------- point coercion
 
@@ -1867,6 +2291,11 @@ export function evalScriptSync(stmts: Stmt[]): EvalResult {
     scene: { lights: [], groups: [] },
     parts: new Map(),
     kernels: new Set(),
+    line: 1,
+    partLines: new Map(),
+    warnings: [],
+    issues: [],
+    logs: [],
   };
   const env = new Env();
   for (const [sym, v] of Object.entries(SYMBOLS)) env.define(sym, v);
@@ -1874,6 +2303,7 @@ export function evalScriptSync(stmts: Stmt[]): EvalResult {
   let autoIndex = 0;
 
   for (const stmt of stmts) {
+    ctx.line = stmt.pos.line;
     try {
       switch (stmt.kind) {
         case 'def': {
@@ -1890,13 +2320,20 @@ export function evalScriptSync(stmts: Stmt[]): EvalResult {
             env.define(`_${stmt.name}`, v);
           } else {
             env.define(stmt.name, v);
-            if (isPart(v)) ctx.parts.set(stmt.name, v);
+            if (isPart(v)) {
+              ctx.parts.set(stmt.name, v);
+              ctx.partLines.set(stmt.name, ctx.line);
+            }
           }
           break;
         }
         case 'expr': {
           const v = evalExpr(stmt.value, env, ctx, 'num');
-          if (isPart(v)) ctx.parts.set(`part${++autoIndex}`, v);
+          if (isPart(v)) {
+            const nm = `part${++autoIndex}`;
+            ctx.parts.set(nm, v);
+            ctx.partLines.set(nm, ctx.line);
+          }
           break;
         }
       }
@@ -1921,17 +2358,43 @@ export function evalScriptSync(stmts: Stmt[]): EvalResult {
 
   const parts: EvalPartReport[] = [];
   for (const [name, mesh, p] of resolved) {
-    const bb = bboxOf(mesh);
+    const st = partStats(mesh);
+    const line = ctx.partLines.get(name) ?? 1;
     parts.push({
       name,
       mesh,
       material: p.material,
       smoothDeg: p.smoothDeg,
-      watertight: isClosed(mesh),
-      volume: signedVolume(mesh),
-      bboxMin: [bb.min[0], bb.min[1], bb.min[2]],
-      bboxMax: [bb.max[0], bb.max[1], bb.max[2]],
+      watertight: st.watertight,
+      volume: st.volume,
+      bboxMin: st.bboxMin,
+      bboxMax: st.bboxMax,
+      faces: st.faces,
+      components: st.components,
+      genus: st.genus,
+      boundaryEdges: st.boundaryEdges,
+      nonManifoldEdges: st.nonManifoldEdges,
+      openAt: st.openAt,
     });
+    if (st.openAt) {
+      const [ox, oy, oz] = st.openAt;
+      const msg = `line ${line}: part ${name} is open at (${ox.toFixed(4)}, ${oy.toFixed(4)}, ${oz.toFixed(4)})`;
+      ctx.warnings.push(msg);
+      ctx.issues.push({ kind: 'open_at', message: msg, line });
+    }
+    if (st.components > 1) {
+      const msg = `line ${line}: part ${name} has ${st.components} shells (loose pieces)`;
+      ctx.warnings.push(msg);
+      ctx.issues.push({ kind: 'loose_piece', message: msg, line });
+    }
+  }
+  // §1.10 near-miss sweep over the shown parts (G6)
+  for (const nm of nearMissCheck(parts.map((q) => ({ name: q.name, mesh: q.mesh })))) {
+    const line = Math.max(ctx.partLines.get(nm.a) ?? 1, ctx.partLines.get(nm.b) ?? 1);
+    const gap = Number(nm.gap.toPrecision(6));
+    const msg = `line ${line}: ${nm.a} and ${nm.b} come within ${gap} but do not touch`;
+    ctx.warnings.push(msg);
+    ctx.issues.push({ kind: 'near_miss', message: msg, line });
   }
 
   // Release kernel handles now that every part lives on as a copied SolidMesh.
@@ -1953,7 +2416,9 @@ export function evalScriptSync(stmts: Stmt[]): EvalResult {
     errors,
     parts,
     scene: ctx.scene,
-    warnings: [],
+    warnings: ctx.warnings,
+    issues: ctx.issues,
+    logs: ctx.logs,
     vars,
     defaultSmooth: ctx.defaultSmooth,
     ms: tMaterialized - t0,

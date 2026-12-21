@@ -2,7 +2,7 @@
  * @m2m-studio/mcp-server — official MCP surface for M2M Studio (proposal Part 3.2).
  *
  * Canonical catalog (1:1 parity with the in-app Co-Director tools):
- *   13 tools · 6 resources · 4 prompts
+ *   15 tools · 6 resources · 4 prompts
  * Dual transports: stdio (default) and Streamable HTTP (POST /mcp, session-aware).
  *
  * Zero dependencies beyond the official Model Context Protocol SDK: the server
@@ -36,6 +36,8 @@ import { traceRasterToVectors } from '../../src/vector/traceV2/engine';
 import type { TraceImageToVectorsOptions } from '../../src/vector/traceV2/types';
 import { SCHEMA_NODE_BUDGET, SCHEMA_PATH_BUDGET } from '../../src/vector/traceV2/stage6';
 import { getSkillById, listAllSkills } from '../../src/marketplace/tasteSkillsRegistry';
+import { compileParametric } from '../../src/parametric/sceneBridge';
+import { generateVariantBatch, shrinkPreviewPng, withHeartbeat, CancelledError } from './g8';
 
 /** Server version tracks the repo root package.json (never drifts from releases). */
 function rootPackageVersion(): string {
@@ -54,6 +56,15 @@ const MAX_BATCH = 5;
 
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] });
 const requiresSession = (tool: string, reason: string) => json({ ok: false, requiresStudioSession: true, tool, reason });
+
+/** notifications/progress sender bound to the current request's progressToken (G8 heartbeats). */
+function progressSender(server: McpServer, extra: { _meta?: { progressToken?: string | number } } | undefined) {
+  return {
+    progressToken: extra?._meta?.progressToken,
+    send: (n: { progressToken: string | number; progress: number; total?: number; message?: string }) =>
+      server.server.notification({ method: 'notifications/progress', params: { ...n } }),
+  };
+}
 
 function parseDoc(raw: string): MotionDoc {
   return motionDocSchema.parse(JSON.parse(raw));
@@ -243,12 +254,21 @@ export async function createM2MServer(): Promise<McpServer> {
       inputSchema: {
         docJson: z.string(),
         phase: z.enum(['intro', 'mid', 'settled']).default('mid'),
+        pngBase64: z.string().optional().describe('Optional full-res sheet PNG — MCP returns an alpha-safe shrunk copy (≤800 px, ≤700 KB) for vision critics.'),
       },
     },
-    async ({ docJson, phase }) => {
+    async ({ docJson, phase, pngBase64 }) => {
       const doc = parseDoc(docJson);
       const sheet = buildStoryboardContactSheet(doc, { aspectRatio: doc.format.aspectRatio });
-      return json({ ok: true, sheet: { beatIds: sheet.beatIds, width: sheet.width, height: sheet.height, phase } });
+      const meta = { beatIds: sheet.beatIds, width: sheet.width, height: sheet.height, phase };
+      if (!pngBase64) return json({ ok: true, sheet: meta });
+      const shrunk = shrinkPreviewPng(Buffer.from(pngBase64.replace(/^data:image\/png;base64,/, ''), 'base64'), {});
+      return {
+        content: [
+          { type: 'image' as const, data: shrunk.png.toString('base64'), mimeType: 'image/png' },
+          { type: 'text' as const, text: JSON.stringify({ ok: true, sheet: meta, preview: { width: shrunk.width, height: shrunk.height, bytes: shrunk.bytes, alphaWeighted: shrunk.alphaWeighted } }) },
+        ],
+      };
     },
   );
 
@@ -391,9 +411,104 @@ export async function createM2MServer(): Promise<McpServer> {
       description: 'Canonical, deterministic MotionDoc export (normalized JSON round-trip) for external agents and version control.',
       inputSchema: { docJson: z.string() },
     },
-    async ({ docJson }) => {
-      const doc = parseDoc(docJson);
-      return json({ ok: true, motionDoc: doc, serialized: JSON.stringify(doc) });
+    async ({ docJson }, extra) => {
+      const progress = progressSender(server, extra);
+      return withHeartbeat(
+        { signal: extra?.signal, progressToken: progress.progressToken, message: 'exporting MotionDoc', send: progress.send },
+        async (ctl) => {
+          const doc = parseDoc(docJson);
+          ctl.report(1, 'validated');
+          if (ctl.signal?.aborted) throw new CancelledError();
+          return json({ ok: true, motionDoc: doc, serialized: JSON.stringify(doc) });
+        },
+      );
+    },
+  );
+
+  server.registerTool(
+    'generateVariants',
+    {
+      title: 'Batch parametric variants (sets/variants)',
+      description:
+        'ONE call builds N variants of a MotionDoc or ParametricScript3D (params/aspect/color/overrides) — the G8 sets/variants batcher (~70% fewer round trips than N calls). Emits notifications/progress per variant and honors notifications/cancelled.',
+      inputSchema: {
+        base: z.object({
+          motionDocJson: z.string().optional().describe('Base MotionDoc JSON (motionDoc variants).'),
+          scriptTemplate: z.string().optional().describe('ParametricScript3D source with {{param}} placeholders (parametric variants).'),
+        }),
+        variants: z
+          .array(
+            z.object({
+              id: z.string(),
+              kind: z.enum(['motionDoc', 'parametric']).optional(),
+              aspectRatio: z.string().optional(),
+              params: z.record(z.string(), z.union([z.number(), z.string()])).optional(),
+              overrides: z.record(z.string(), z.unknown()).optional(),
+              script: z.string().optional().describe('Full parametric source for this variant (else template + params).'),
+            }),
+          )
+          .min(1)
+          .max(12),
+      },
+    },
+    async ({ base, variants }, extra) => {
+      const progress = progressSender(server, extra);
+      return withHeartbeat(
+        { signal: extra?.signal, progressToken: progress.progressToken, total: variants.length, message: 'generating variants', send: progress.send },
+        async (ctl) => {
+          const summary = await generateVariantBatch(
+            base,
+            variants,
+            async (source) => {
+              const res = await compileParametric(source);
+              if (!res.ok) {
+                const detail = res.errors.join('; ') || res.issues.map((i) => i.message).join('; ') || 'compile failed';
+                return { ok: false, error: detail };
+              }
+              return { ok: true, summary: `${res.parts.length} parts` };
+            },
+            (done, id) => ctl.report(done, `variant ${id}`),
+            ctl.signal,
+          );
+          return json(summary);
+        },
+      );
+    },
+  );
+
+  server.registerTool(
+    'shrinkPreviewImage',
+    {
+      title: 'Alpha-safe preview shrink',
+      description:
+        'Box-filters a Stage/Contact-Sheet preview PNG to ≤800 px wide and ≤700 KB with straight-alpha-weighted averaging (transparent texels never bleed black). Returns the shrunk image; the full-resolution original stays on disk at the caller.',
+      inputSchema: {
+        pngBase64: z.string().describe('PNG bytes as base64 (optionally a data: URL).'),
+        maxWidth: z.number().int().min(64).max(4096).default(800),
+        maxBytes: z.number().int().min(1024).default(700 * 1024),
+      },
+    },
+    async ({ pngBase64, maxWidth, maxBytes }) => {
+      const buf = Buffer.from(pngBase64.replace(/^data:image\/png;base64,/, ''), 'base64');
+      const shrunk = shrinkPreviewPng(buf, { maxWidth, maxBytes });
+      return {
+        content: [
+          { type: 'image' as const, data: shrunk.png.toString('base64'), mimeType: 'image/png' },
+          {
+            type: 'text' as const,
+            text: JSON.stringify({
+              ok: true,
+              width: shrunk.width,
+              height: shrunk.height,
+              bytes: shrunk.bytes,
+              alphaWeighted: shrunk.alphaWeighted,
+              maxWidth,
+              maxBytes,
+              note: 'full-resolution PNG remains on disk at the caller',
+            }),
+          },
+        ],
+      };
     },
   );
 

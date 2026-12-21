@@ -1,6 +1,6 @@
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.14.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -32,6 +32,11 @@ You can also import from **Settings → Import Project JSON**.
   with validated decals, `VoxelSwarm3D` instances, supported rig anchors, or a
   real human-uploaded `CustomGlb`. Arbitrary AI-authored mesh bytes are rejected;
   the `threeWorld` background system is separate.
+- **`ParametricScript3D` script errors** (v0.14) — compile failures name the exact
+  line/tool (unknown constructor, private-variable reassignment, missing `{{param}}`);
+  send the error back with *"fix only that script line"*. After a clean compile, clear
+  the geometry pre-flight warnings (`near_miss`, `missed_cut`, `open_at`) before a
+  Vision Critic pass — they predict failed cuts and non-watertight exports.
 - **Film imports but looks empty** — check you imported the AI's *final*
   JSON (some AIs first reply with a plan and only produce JSON when you say
   "now return the JSON file").
