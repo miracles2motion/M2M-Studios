@@ -1,7 +1,7 @@
 {
   "name": "m2m-studio",
   "private": true,
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "M2M Studio — Cinema-grade code & AI motion graphics studio",
   "type": "module",
   "engines": {
@@ -55,6 +55,7 @@
     "js-yaml": "^4.3.3",
     "jszip": "^3.10.1",
     "lucide-react": "^0.511.0",
+    "manifold-3d": "^4.0.0",
     "mp4-muxer": "^5.2.1",
     "opentype.js": "^2.0.0",
     "paper": "^0.17.0",

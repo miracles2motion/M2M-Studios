@@ -44,7 +44,7 @@ const JSON_TEMPLATES = ['docs/m2m-sample-project.txt', 'docs/m2m-schema-skeleton
 
 describe('Phase 1 Gate 6 — zero doc-drift (Part 9 lockstep)', () => {
   it(`stamps Guide version ${GUIDE_TAG} in every prose guide`, () => {
-    expect(GUIDE_TAG).toBe('v0.14.00'); // v0.14.00 = Wave 1 release: G1 entry slim + G2 blob split + G3 pooled GL/lookahead + G4 zero-60Hz playback (browser benchmarks pending final pass)
+    expect(GUIDE_TAG).toBe('v0.14.01'); // v0.14.01 = Wave 2 checkpoint: ParametricScript3D AST/pipeline parser + manifold-3d WASM kernel primitives (boolean/extrude bridge); Wave 1 gates G1-G4 signed off at v0.14.00 (browser benchmarks pending final pass)
     for (const rel of PROSE_GUIDES) {
       const text = read(rel);
       expect(text, `${rel} missing shared version`).toContain(GUIDE_TAG);

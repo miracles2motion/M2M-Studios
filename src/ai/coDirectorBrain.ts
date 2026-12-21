@@ -148,7 +148,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   rig_joint: new Set(['colorTone', 'customColor']),
   rig_part: new Set(['vectorPrimitive', 'vectorPathData', 'vectorViewBox', 'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'vectorNonScalingStroke', 'colorTone', 'customColor']),
   model3d: new Set([
-    'assembly3d', 'thingInstance', 'partTemplates3d', 'parts3d', 'shaderPreset', 'customVertexShader', 'customFragmentShader',
+    'assembly3d', 'parametricScript3d', 'thingInstance', 'partTemplates3d', 'parts3d', 'shaderPreset', 'customVertexShader', 'customFragmentShader',
     'shaderIntensity', 'shaderSpeed', 'scene', 'asset', 'params', 'material3d', 'rot3dX', 'rot3dY', 'rot3dZ', 'zDepth', 'perspectivePx', 'spinSpeed', 'castShadow3d', 'explode3d', 'exposure3d', 'keyLightIntensity3d', 'shadowSoftness3d',
     'glbDataUrl', 'primitiveShape', 'knotP', 'knotQ', 'primitiveColor', 'bevelRadius', 'emissiveColor', 'emissiveIntensity', 'transmission', 'renderPlane', 'envPreset', 'envIntensity', 'envBounceColor', 'envBounceIntensity',
     'tipFade', 'alphaMaskSvgPath', 'surfaceRelief', 'surfaceGradient', 'surfaceMap', 'pbr', 'deform3d', 'faceDecals',
@@ -162,7 +162,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   ]),
 };
 
-const STRICT_3D_KEY_RE = /^(?:mesh3d|primitive3d|deform3d|group3d|parts3d|partTemplates3d|assembly3d|material3d|rot3d|castShadow3d|glbDataUrl|primitiveShape|primitiveColor|faceDecals|swarm|particleCount|particleTier|particleShape3d|splinePath3d|thingInstance|camera3dPath|thingDefinitions|splatBackground)/i;
+const STRICT_3D_KEY_RE = /^(?:mesh3d|primitive3d|deform3d|group3d|parts3d|partTemplates3d|assembly3d|parametricScript3d|material3d|rot3d|castShadow3d|glbDataUrl|primitiveShape|primitiveColor|faceDecals|swarm|particleCount|particleTier|particleShape3d|splinePath3d|thingInstance|camera3dPath|thingDefinitions|splatBackground)/i;
 
 /**
  * Serializes a MotionDoc for AI context: filters each layer's properties strictly by `layer.kind`
