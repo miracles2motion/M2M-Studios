@@ -44,7 +44,7 @@ const JSON_TEMPLATES = ['docs/m2m-sample-project.txt', 'docs/m2m-schema-skeleton
 
 describe('Phase 1 Gate 6 — zero doc-drift (Part 9 lockstep)', () => {
   it(`stamps Guide version ${GUIDE_TAG} in every prose guide`, () => {
-    expect(GUIDE_TAG).toBe('v0.13.10'); // v0.13.10 = Wave 1 G3: pooled WebGL context, PMREM cache, Beat N+1 lookahead prewarm
+    expect(GUIDE_TAG).toBe('v0.13.11'); // v0.13.11 = Wave 1 G4: external playhead clock, ~12 Hz HUD sync, direct-DOM needle, stage RAF
     for (const rel of PROSE_GUIDES) {
       const text = read(rel);
       expect(text, `${rel} missing shared version`).toContain(GUIDE_TAG);

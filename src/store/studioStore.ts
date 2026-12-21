@@ -1,5 +1,6 @@
 import type { ProjectAssetLibrary } from '../assets/projectAssetLibrary';
 import { create } from 'zustand';
+import { playhead, resetPlayhead } from '../stage/playheadClock';
 import type { StudioMode } from '../shell/StudioModeSwitch';
 import { assertDocumentLocks, describeDocChange, type AgentChangeReceipt } from '../ai/changeReceipt';
 import { advancePlanAfterCommit, reconcilePlanWithDoc } from '../ai/implementationPlan';
@@ -88,6 +89,9 @@ const MAX_UNDO_STEPS = 50;
  */
 const PREWARM_LEAD_SEC = 0.25;
 let prewarmTargetId: string | null = null;
+/** G4: HUD/timecode/active-beat subscribers re-render at ~12 Hz, never at 60 Hz. */
+const HUD_SYNC_INTERVAL_MS = 83;
+let lastHudSyncMs = 0;
 
 /**
  * v0.14.0 (Gate G2): undo/redo history entries are PATCH records — a reference
@@ -668,6 +672,8 @@ export interface StudioState {
   togglePlaying: () => void;
   seekTo: (timeSec: number) => void;
   stepPlayback: (deltaSec: number) => void;
+  /** G4: RAF-driven clock advance — throttled store sync (no 60 Hz setState). */
+  advancePlayhead: (deltaSec: number) => void;
   triggerMotionPreview: (
     mode: 'layerEntrance' | 'layerExit' | 'beatEntrance' | 'beatTransition',
     targetLayerId?: string
@@ -2184,8 +2190,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setPlaying: (playing) => {
     if (!playing) prewarmTargetId = null; // G3: replaying re-triggers the lookahead
+    if (playing) {
+      // G4: RAF playback starts from the store time; reset the HUD throttle.
+      resetPlayhead(get().currentTimeSec);
+      lastHudSyncMs = 0;
+    }
     set({
       isPlaying: playing,
+      // G4: pausing flushes the external clock into the store for the HUD.
+      currentTimeSec: playing ? get().currentTimeSec : playhead.timeSec,
       stageTimeExplicit: playing ? true : get().stageTimeExplicit,
       motionPreview: playing ? null : get().motionPreview,
       editingLayerId: playing ? null : get().editingLayerId,
@@ -2375,6 +2388,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const timed = syncMeasuredVoiceoverTiming(proj.doc);
     const total = computeEffectivePlaybackDurationSec(timed, plannedTimingBeatIds(proj.implementationPlan, timed));
     const clamped = Math.max(0, Math.min(total, timeSec));
+    resetPlayhead(clamped); // G4: the external clock follows every scrub
 
     let acc = 0;
     let activeBeat = timed.beats[0]?.id ?? null;
@@ -2426,7 +2440,59 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       }
       acc += b.durationSec;
     }
+    playhead.timeSec = next; // keep the external clock coherent with legacy callers
     set({ currentTimeSec: next, selectedBeatId: activeBeat });
+  },
+
+  advancePlayhead: (deltaSec) => {
+    const proj = get().activeProject;
+    if (!proj || !get().isPlaying) return;
+    const timed = syncMeasuredVoiceoverTiming(proj.doc);
+    const total = computeEffectivePlaybackDurationSec(timed, plannedTimingBeatIds(proj.implementationPlan, timed));
+    if (total <= 0) return;
+
+    let next = playhead.timeSec + deltaSec;
+    if (next >= total) {
+      if (proj.doc.format.seamlessLoop) {
+        next = next % total;
+      } else {
+        resetPlayhead(0);
+        lastHudSyncMs = 0;
+        set({ currentTimeSec: 0, stageTimeExplicit: true, isPlaying: false, selectedBeatId: proj.doc.beats[0]?.id ?? null });
+        return;
+      }
+    }
+    playhead.timeSec = next;
+
+    let acc = 0;
+    let activeBeat = timed.beats[timed.beats.length - 1]?.id ?? null;
+    for (let i = 0; i < timed.beats.length; i += 1) {
+      const b = timed.beats[i];
+      if (next >= acc && next < acc + b.durationSec) {
+        activeBeat = b.id;
+        // G3: Beat N+1 lookahead — 250 ms before the cut, prewarm the stage.
+        const remaining = acc + b.durationSec - next;
+        if (remaining <= PREWARM_LEAD_SEC) {
+          const nextBeat = timed.beats[i + 1] ?? (proj.doc.format.seamlessLoop ? timed.beats[0] : undefined);
+          if (nextBeat && nextBeat.id !== b.id && prewarmTargetId !== nextBeat.id) {
+            prewarmTargetId = nextBeat.id;
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('m2m:prewarm-beat', { detail: { beatId: nextBeat.id } }));
+            }
+          }
+        }
+        break;
+      }
+      acc += b.durationSec;
+    }
+
+    // G4: store writes only on beat-index change or at the ~12 Hz HUD rate.
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const beatChanged = activeBeat !== get().selectedBeatId;
+    if (beatChanged || now - lastHudSyncMs >= HUD_SYNC_INTERVAL_MS) {
+      lastHudSyncMs = now;
+      set({ currentTimeSec: next, selectedBeatId: activeBeat });
+    }
   },
 
   setSafeZoneOverlay: (mode) => {

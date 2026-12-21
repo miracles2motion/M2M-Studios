@@ -51,6 +51,7 @@ import { layoutTextOnPath } from '../text/textOnPath';
 import { parseVectorViewBox } from '../vector/pathEditing';
 import { measureLayerBox } from '../ops/layerBounds';
 import { useStudioStore } from '../store/studioStore';
+import { paintPlayheadNeedle, playhead } from './playheadClock';
 import { resolveMediaAspectRatio, resolveMediaClipCss } from './mediaShapeUtils';
 import { VectorGraphic } from '../vector/VectorGraphic';
 import { resolveVectorSymbol } from '../vector/vectorScene';
@@ -2138,7 +2139,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   const deleteSelectedLayer = useStudioStore((s) => s.deleteSelectedLayer);
   const togglePlaying = useStudioStore((s) => s.togglePlaying);
   const seekTo = useStudioStore((s) => s.seekTo);
-  const stepPlayback = useStudioStore((s) => s.stepPlayback);
+  const advancePlayhead = useStudioStore((s) => s.advancePlayhead);
+  /** G4: needle denominator — totalDuration is computed below the doc guard. */
+  const totalDurRef = useRef(0);
   const setSafeZoneOverlay = useStudioStore((s) => s.setSafeZoneOverlay);
   const setInspectorTab = useStudioStore((s) => s.setInspectorTab);
   const setMobileTab = useStudioStore((s) => s.setMobileTab);
@@ -2209,7 +2212,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (isPlaying) {
-        stepPlayback(dt);
+        // G4: advance the external clock; store sync is throttled (~12 Hz) and
+        // the timeline needle is painted straight to the DOM — zero 60 Hz
+        // React setState during playback.
+        advancePlayhead(dt);
+        const needleTotal = totalDurRef.current;
+        if (needleTotal > 0) {
+          paintPlayheadNeedle(Math.min(100, (playhead.timeSec / needleTotal) * 100));
+        }
         rafId = requestAnimationFrame(tick);
       } else if (motionPreview) {
         const nextT = useStudioStore.getState().currentTimeSec + dt;
@@ -2223,7 +2233,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, motionPreview, stepPlayback]);
+  }, [isPlaying, motionPreview, advancePlayhead]);
 
   const sourceDoc = agentPreviewDoc ?? activeProject?.doc;
   const doc = useMemo(() => sourceDoc ? syncMeasuredVoiceoverTiming(sourceDoc) : undefined, [sourceDoc]);
@@ -2358,6 +2368,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
 
   const evalTimeSec = posterizeTime(currentTimeSec, doc.format.posterizeFps);
   const totalDuration = computeEffectivePlaybackDurationSec(doc, plannedTimingBeatIds(activeProject?.implementationPlan, doc));
+  totalDurRef.current = totalDuration; // G4 needle paint reads it from the RAF loop
 
   const beatMidTimes: number[] = [];
   const pitches: number[] = [];
@@ -3205,6 +3216,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
           {wantsThreeCanvas && (
             <Suspense fallback={null}>
               <ThreeVolumetricStage
+                externalClock={playhead}
                 doc={effectiveBeatDoc}
                 beat={currentBeat}
                 palette={palette}

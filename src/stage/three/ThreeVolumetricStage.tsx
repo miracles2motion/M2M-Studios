@@ -1,6 +1,6 @@
 import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass } from './renderPlanes3d';
 import { above3dShadowPlan, composeAbove3dPass } from './above3dShadow';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { aspectRatioValue, type BeatNode, type MotionDoc } from '../../types/motionDoc';
@@ -25,8 +25,26 @@ import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
 import { disposeSsao, renderForegroundPass } from './ssao3d';
 import { disposeObject3dResources } from './dispose3d';
 import { getChromePerfPreference, getChromeTierProfile, onChromePerfPreferenceChange, probeWebGlCapabilities, resolveChromePerfTier } from '../chromePerfTier';
+import { deriveMotionFrame, posterizedPlayhead } from '../playbackFrame';
+import { resolveAccessibleStagePalette } from '../stageContrast';
 
 type SplatModule = typeof import('./splatBackground3d');
+
+/** jsdom never runs WebGL — the stage keeps the React-prop frame path there. */
+const isJsdomStage = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+
+/** One frame of time-dependent inputs for the imperative sync/render pass. */
+interface SyncFrame {
+  timeSec: number;
+  localSec: number;
+  localProgress: number;
+  isPlaying: boolean;
+  camPitchDeg: number;
+  camYawDeg: number;
+  camRollDeg: number;
+  camZoom: number;
+  beat: BeatNode;
+}
 
 /**
  * v0.14.0 (Gate G3): ONE pooled WebGL context across mounts and project
@@ -89,6 +107,13 @@ interface ThreeVolumetricStageProps {
   width: number;
   height: number;
   freeOrbit?: boolean;
+  /**
+   * G4: external mutable playhead (studio playback). When present and
+   * isPlaying, the stage renders from this clock in its own RAF loop with
+   * zero React re-renders; without it (showcase player, tests) the stage
+   * keeps the React-prop frame path.
+   */
+  externalClock?: { timeSec: number };
   aboveCanvas?: React.RefObject<HTMLCanvasElement | null>;
   onFrameSample?: (frameTimeMs: number, drawCalls: number, triangles: number) => void;
   /** v0.12.12 Part 1.1: non-fatal WASM fallback notices (splat/physics) forwarded to diagnostics. */
@@ -104,7 +129,6 @@ interface ThreeVolumetricStageProps {
 export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   doc,
   beat,
-  palette,
   timeSec,
   localSec,
   localProgress,
@@ -116,6 +140,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   width,
   height,
   freeOrbit = false,
+  externalClock,
   aboveCanvas,
   onFrameSample,
   onWasmFallback,
@@ -510,7 +535,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
   const tierProfile = getChromeTierProfile(resolveChromePerfTier(getChromePerfPreference()));
 
-  useEffect(() => {
+  const runSync = useCallback((frame: SyncFrame) => {
+    // G4: time-dependent inputs arrive per frame (props when paused, the
+    // external clock's derived frame during playback) — never from a 60 Hz
+    // React render.
+    const { timeSec, localSec, localProgress, isPlaying, camPitchDeg, camYawDeg, camRollDeg, camZoom, beat } = frame;
+    // Palette follows the FRAME's beat so playback cuts never paint stale colors.
+    const palette = resolveAccessibleStagePalette(doc, beat);
     const eng = engineRef.current;
     if (!eng || width < 16 || height < 16 || contextLost) return;
 
@@ -894,16 +925,6 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   }, [
     assetRevision,
     doc,
-    beat,
-    palette,
-    timeSec,
-    localSec,
-    localProgress,
-    isPlaying,
-    camPitchDeg,
-    camYawDeg,
-    camRollDeg,
-    camZoom,
     width,
     height,
     onFrameSample,
@@ -916,6 +937,39 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     reflectionEnv,
     reflectionKey,
   ]);
+
+  // G4: React-driven frames while paused/scrubbing, in jsdom tests, and for
+  // players without an external clock (showcase hero keeps its own prop path).
+  useEffect(() => {
+    if (isPlaying && externalClock && !isJsdomStage) return;
+    runSync({ timeSec, localSec, localProgress, isPlaying, camPitchDeg, camYawDeg, camRollDeg, camZoom, beat });
+  }, [runSync, isPlaying, externalClock, timeSec, localSec, localProgress, camPitchDeg, camYawDeg, camRollDeg, camZoom, beat]);
+
+  // G4: imperative 60 Hz frame loop — reads the external playhead clock and
+  // renders three directly, with ZERO React setState per frame during playback.
+  useEffect(() => {
+    if (!isPlaying || !externalClock || isJsdomStage) return;
+    let raf = 0;
+    const clock = externalClock;
+    const loop = () => {
+      const t = posterizedPlayhead(clock.timeSec, doc.format.posterizeFps);
+      const f = deriveMotionFrame(doc, t);
+      runSync({
+        timeSec: t,
+        localSec: f.localSec,
+        localProgress: f.localProgress,
+        isPlaying: true,
+        camPitchDeg: f.camPitch,
+        camYawDeg: f.camYaw,
+        camRollDeg: f.camRoll,
+        camZoom: f.camZoom,
+        beat: f.beat,
+      });
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [isPlaying, externalClock, runSync, doc]);
 
   useEffect(() => {
     const controls = orbitControlsRef.current;
