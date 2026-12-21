@@ -1947,7 +1947,9 @@ export function StageLayerVisual({
   }
 
   if (layer.kind === 'logo') {
-    const src = layer.logoDataUrl || doc.brandKit.customLogoDataUrl;
+    const rawLogoSrc = layer.logoDataUrl || doc.brandKit.customLogoDataUrl;
+    // Gate G2: refs render the caption placeholder box until hydration lands.
+    const src = rawLogoSrc && !rawLogoSrc.startsWith('asset://') ? rawLogoSrc : undefined;
     const hMul = clamp(layer.heightScale ?? 1, 0.1, 2.8);
     return (
       <div style={{ display: 'flex', width: '100%', flexDirection: 'column', alignItems: 'center', gap: layer.logoCaption ? '6px' : 0 }}>
@@ -1999,7 +2001,9 @@ export function StageLayerVisual({
     };
     const mediaUrl = (layer.mediaUrl ?? '').trim();
     const kind = layer.mediaKind ?? 'placeholder';
-    if (!mediaUrl || kind === 'placeholder') {
+    // Gate G2: `asset://` refs stream in after mount — show the clean
+    // placeholder box (never a broken-image icon) until the blob lands.
+    if (!mediaUrl || kind === 'placeholder' || mediaUrl.startsWith('asset://')) {
       return (
         <div
           style={{

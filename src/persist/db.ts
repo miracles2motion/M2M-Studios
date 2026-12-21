@@ -16,10 +16,21 @@ import {
 } from '../types/motionDoc';
 import { redactSecrets } from './redactSecrets';
 import { migrateLegacyVectorMacros } from '../export/legacyVectorMacros';
+import {
+  ASSET_REF_PREFIX,
+  collectMatchingStrings,
+  extractAssetRefs,
+  isAssetRef,
+  replaceAssetRefs,
+} from './assetRefs';
 
 const DB_NAME = 'm2m-studio-db';
-const DB_VERSION = 1;
+/** v2 (Gate G2 / spec §1.2): adds the content-addressed `assets` blob store —
+ *  project rows keep only `asset://<sha256>` refs; blobs are shared across
+ *  projects and stream in after mount. */
+const DB_VERSION = 2;
 const STORE_PROJECTS = 'projects';
+const STORE_ASSETS = 'assets';
 const FIRST_RUN_SEEDED_KEY = 'm2m_first_run_seeded_v2';
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
@@ -32,10 +43,52 @@ function getDb(): Promise<IDBPDatabase> {
           const store = db.createObjectStore(STORE_PROJECTS, { keyPath: 'id' });
           store.createIndex('updatedAt', 'updatedAt');
         }
+        if (!db.objectStoreNames.contains(STORE_ASSETS)) {
+          // Out-of-line keys: key = sha256 hex of the data URL, value = data URL.
+          db.createObjectStore(STORE_ASSETS);
+        }
       },
     });
   }
   return dbPromise;
+}
+
+/**
+ * Write-ahead blob put (Gate G2): a project row must never reference a hash
+ * that is missing from the assets store. Existing hashes are skipped, so
+ * identical uploads across projects are stored once.
+ */
+async function putAssetBlobs(blobs: Map<string, string>): Promise<void> {
+  if (blobs.size === 0) return;
+  const db = await getDb();
+  const tx = db.transaction(STORE_ASSETS, 'readwrite');
+  const store = tx.objectStore(STORE_ASSETS);
+  await Promise.all(
+    Array.from(blobs.entries(), async ([hash, data]) => {
+      const existing = await store.get(hash);
+      if (existing === undefined) store.put(data, hash);
+    })
+  );
+  await tx.done;
+}
+
+/** Read every `asset://` ref found in `record` from the blob store (hash → data). */
+export async function readAssetBlobsForRefs(record: unknown): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const refs = collectMatchingStrings(record, isAssetRef);
+  if (refs.size === 0) return out;
+  const db = await getDb();
+  const tx = db.transaction(STORE_ASSETS, 'readonly');
+  const store = tx.objectStore(STORE_ASSETS);
+  await Promise.all(
+    Array.from(refs, async (ref) => {
+      const hash = ref.slice(ASSET_REF_PREFIX.length);
+      const data = await store.get(hash);
+      if (typeof data === 'string') out.set(hash, data);
+    })
+  );
+  await tx.done;
+  return out;
 }
 
 export async function appendProjectFlight(projectId: string, entry: AIFlightEntry): Promise<void> {
@@ -250,6 +303,24 @@ export async function getProject(id: string): Promise<ProjectRecord | null> {
   const db = await getDb();
   const raw = await db.get(STORE_PROJECTS, id);
   if (!raw) return null;
+  const rec = recoverProjectRecord(raw);
+  if (!rec) return null;
+  // Gate G2: swap any `asset://` refs for their blobs (identity no-op when the
+  // record carries none, so the O(1) stamp fast path above stays free).
+  const blobs = await readAssetBlobsForRefs(rec);
+  return replaceAssetRefs(rec, blobs);
+}
+
+/**
+ * Gate G2 manifest open (spec §1.2): recover ONLY — `asset://` refs stay in
+ * place so the open path never waits on blob reads. The studio store streams
+ * blobs in the background (readAssetBlobsForRefs + replaceAssetRefs) and
+ * re-applies them to the LIVE record so mid-window edits survive.
+ */
+export async function getProjectManifest(id: string): Promise<ProjectRecord | null> {
+  const db = await getDb();
+  const raw = await db.get(STORE_PROJECTS, id);
+  if (!raw) return null;
   return recoverProjectRecord(raw);
 }
 
@@ -269,12 +340,16 @@ export async function saveProject(project: ProjectRecord): Promise<ProjectRecord
     return sanitized;
   }
   const db = await getDb();
+  // Gate G2 blob split: heavy data URLs leave the row (refs in, blobs written
+  // first so a row never dangles); identical uploads dedupe by sha256.
+  const { value: stored, blobs } = await extractAssetRefs(sanitized);
+  await putAssetBlobs(blobs);
   // G2: stamp the record only when the exact stored bytes validate, so the
   // next open can trust them without a full schema re-parse.
-  const validated = motionDocSchema.safeParse(sanitized.doc).success;
+  const validated = motionDocSchema.safeParse(stored.doc).success;
   const stamped = validated
-    ? ({ ...sanitized, validationVersion: VALIDATION_STAMP_VERSION, validatedAt: now } as ProjectRecord & { validationVersion: number; validatedAt: number })
-    : sanitized;
+    ? ({ ...stored, validationVersion: VALIDATION_STAMP_VERSION, validatedAt: now } as ProjectRecord & { validationVersion: number; validatedAt: number })
+    : stored;
   await db.put(STORE_PROJECTS, stamped);
   return sanitized;
 }

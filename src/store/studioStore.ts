@@ -29,6 +29,7 @@ import { clearProviderVisionRejections, MODEL_CATALOG_VERSION, normalizeVisionPr
 import { isRetiredAsset, validateNewAuthoring } from '../ops/creationPolicy';
 import type { VectorCommand } from '../vector/vectorCommands';
 import { synchronizeVectorSymbols } from '../vector/vectorSymbolSync';
+import { replaceAssetRefs } from '../persist/assetRefs';
 import {
   computeEffectivePlaybackDurationSec,
 } from '../audio/eventsBus';
@@ -42,8 +43,9 @@ import {
   appendProjectFlight,
   duplicateProject,
   emptyTrashedProjects,
-  getProject,
+  getProjectManifest,
   listProjects,
+  readAssetBlobsForRefs,
   listTrashedProjects,
   moveProjectToTrash,
   purgeExpiredTrashProjects,
@@ -611,6 +613,9 @@ export interface StudioState {
 
   hydrateProjects: () => Promise<void>;
   openProject: (id: string) => Promise<boolean>;
+  /** Gate G2: swap any `asset://` refs in the LIVE activeProject for blob data
+   *  before an export/download reads it (idempotent; no-op when already clean). */
+  ensureActiveProjectHydrated: () => Promise<ProjectRecord | null>;
   createBlankProject: (opts?: ProjectCreationOptions) => Promise<ProjectRecord>;
   createNewProject: (templateId?: string, opts?: ProjectCreationOptions) => Promise<ProjectRecord>;
   claimOrOpenTemplate: (templateId: string, opts?: ProjectCreationOptions) => Promise<ProjectRecord>;
@@ -922,7 +927,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     const current = get().activeProject;
     if (current && current.id !== id && !canEnterEditor(current.implementationPlan, get().agentActivity)) return false;
     get().cancelAgentStageStream();
-    let proj = await getProject(id);
+    // Gate G2 (spec §1.2): mount from the lightweight manifest — asset://
+    // refs stream in below, after the record is live, so open never waits
+    // on blob reads.
+    let proj = await getProjectManifest(id);
     if (!proj) {
       const list = await listProjects();
       proj = list.find((p) => p.id === id) ?? null;
@@ -978,7 +986,30 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       isPlaying: false,
     });
     get().recordUIEvent('open_project', { projectId: normalized.id, title: normalized.doc.title });
+    // Gate G2: stream asset blobs into the mounted record in the background.
+    // The replace runs against the LIVE activeProject (not the mount-time
+    // snapshot), so edits made during the window survive hydration.
+    void (async () => {
+      const start = get().activeProject;
+      if (!start || start.id !== normalized.id) return;
+      const dataByHash = await readAssetBlobsForRefs(start);
+      if (dataByHash.size === 0) return;
+      const live = get().activeProject;
+      if (!live || live.id !== normalized.id) return;
+      const hydrated = replaceAssetRefs(live, dataByHash);
+      if (hydrated !== live) set({ activeProject: hydrated });
+    })();
     return true;
+  },
+
+  ensureActiveProjectHydrated: async () => {
+    const live = get().activeProject;
+    if (!live) return null;
+    const dataByHash = await readAssetBlobsForRefs(live);
+    if (dataByHash.size === 0) return live;
+    const hydrated = replaceAssetRefs(live, dataByHash);
+    if (hydrated !== live && get().activeProject === live) set({ activeProject: hydrated });
+    return get().activeProject;
   },
 
   createBlankProject: async (opts) => {

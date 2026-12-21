@@ -20,6 +20,8 @@ import {
 import { useStarterTemplateBundle } from '../data/useStarterTemplateBundle';
 import { importProjectJson, serializeProjectJson, triggerJsonDownload } from '../export/projectJson';
 import { createShareLink } from '../persist/shareService';
+import { readAssetBlobsForRefs } from '../persist/db';
+import { replaceAssetRefs } from '../persist/assetRefs';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
 import { useStudioStore } from '../store/studioStore';
 import {
@@ -212,9 +214,12 @@ export const ProjectsHub: React.FC = () => {
     }
   };
 
-  const handleQuickExportJson = (proj: ProjectRecord) => {
+  const handleQuickExportJson = async (proj: ProjectRecord) => {
+    // Gate G2: hub rows are lightweight manifests — hydrate THIS record so the
+    // downloaded .m2m is 100% canonical JSON (zero asset:// refs).
+    const dataByHash = await readAssetBlobsForRefs(proj);
     const content = serializeProjectJson({
-      project: proj,
+      project: replaceAssetRefs(proj, dataByHash),
       includeDiagnostics: true,
       uiInteractionLog,
       renderDiagnostics,
@@ -229,11 +234,14 @@ export const ProjectsHub: React.FC = () => {
 
   const handleShareDoc = async (_key: string, doc: ProjectRecord['doc'], templateId?: string, projectId?: string) => {
     try {
-      const res = await createShareLink(doc, { templateId, projectId });
+      // Gate G2: hub rows are manifests — hydrate before minting a share link
+      // so the shared doc is 100% canonical JSON (zero asset:// refs).
+      const shareDoc = replaceAssetRefs(doc, await readAssetBlobsForRefs(doc));
+      const res = await createShareLink(shareDoc, { templateId, projectId });
       const modeLabel =
         res.mode === 'template' ? 'Template Link'
         : res.cached ? 'Short Link (Cached)' : 'Cloudflare Short Link';
-      setShareModalState({ title: doc.title, url: res.url, modeLabel });
+      setShareModalState({ title: shareDoc.title, url: res.url, modeLabel });
     } catch (err) {
       // Phase C: never mint fallback links - tell the user and stop.
       showAppToast(err instanceof Error ? err.message : "Can't generate a share link right now. Try again later.", 'error');

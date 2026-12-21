@@ -42,6 +42,9 @@ export const StoryboardModal: React.FC<StoryboardModalProps> = ({ open, onClose 
 
   const buildBoard = useCallback(async () => {
     if (!activeProject) return;
+    // Gate G2: hydrate refs, then read the LIVE record for the render.
+    await useStudioStore.getState().ensureActiveProjectHydrated();
+    const proj = useStudioStore.getState().activeProject ?? activeProject;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -51,7 +54,7 @@ export const StoryboardModal: React.FC<StoryboardModalProps> = ({ open, onClose 
     setProgressPct(4);
     setProgressMsg('Rendering storyboard frames…');
     try {
-      const rendered = await renderStoryboardColumns(activeProject.doc, {
+      const rendered = await renderStoryboardColumns(proj.doc, {
         density,
         maxThumbEdge: 380,
         signal: controller.signal,
