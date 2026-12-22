@@ -97,6 +97,7 @@ import { computeLayerEntranceTransform } from '../stage/StageViewport';
 import { duplicatorPathContext, evaluateMotionLayer } from '../stage/motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
 import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploadedGlbState } from '../stage/three/uploadedGlb';
+import { preloadParametricScripts } from '../parametric/sceneBridge';
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
@@ -4707,6 +4708,7 @@ export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string
   const width = Math.round(dimensions.width * scale); const height = Math.round(dimensions.height * scale);
   const relevant = { ...doc, beats: doc.beats.slice(Math.max(0, index - 1), index + 2) };
   await Promise.all(relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => preloadUserGlb(layer.glbDataUrl!)));
+  await preloadParametricScripts(relevant); // v0.14.6: settle every script before Frame 0
   await Promise.all(relevant.beats.flatMap((item) => item.layers).filter(isSettleSwarmLayer).map((layer) => prepareSettleBake(layer.particleCount, layer.vectorSeed || 1)));
   takeWasmFallbackWarnings(); // drain: snapshot has no diagnostics channel; console.warn already fired.
   await ensureDocTypeFontsLoaded(doc);
@@ -4715,7 +4717,7 @@ export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string
   const requiredImages = relevant.beats.flatMap((item) => item.layers).filter((layer) => layer.kind === 'logo' && layer.logoDataUrl).map((layer) => layer.logoDataUrl!);
   if (doc.background.family === 'photo' && doc.brandKit.customBgPhotoDataUrl) requiredImages.push(doc.brandKit.customBgPhotoDataUrl);
   if (requiredImages.some((url) => !images.has(url))) throw new Error('An uploaded image is unavailable; an incomplete snapshot was not sent.');
-  const needs3D = doc.background.family === 'threeWorld' || Boolean(doc.background.splatBackground) || relevant.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.family === 'threeWorld') || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d' || (layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d')));
+  const needs3D = doc.background.family === 'threeWorld' || Boolean(doc.background.splatBackground) || doc.background.envPreset === 'physicalSky' || relevant.beats.some((beat) => beat.backgroundOverride?.enabled && (beat.backgroundOverride.family === 'threeWorld' || beat.backgroundOverride.envPreset === 'physicalSky')) || relevant.beats.some((item) => item.layers.some((layer) => layer.kind === 'model3d' || (layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d')));
   const rig = needs3D ? new OffscreenThreeExportRig(width, height) : null;
   if (rig && !rig.available) { rig.dispose(); throw new Error('This browser cannot render the requested 3D snapshot. Structured facts are still available.'); }
   try {
@@ -5001,6 +5003,7 @@ export async function exportStudioDeliverable(
     }
 
     await Promise.all([...new Set(doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl!))].map(preloadUserGlb));
+    await preloadParametricScripts(doc); // v0.14.6: settle every script before Frame 0
     await Promise.all(doc.beats.flatMap((beat) => beat.layers).filter(isSettleSwarmLayer).map((layer) => prepareSettleBake(layer.particleCount, layer.vectorSeed || 1)));
     warnings.push(...takeWasmFallbackWarnings());
     const loadedImages = await preloadDocImages(doc);
@@ -5010,7 +5013,8 @@ export async function exportStudioDeliverable(
       doc.renderMode === 'hybridCinema' ||
       doc.background.family === 'threeWorld' ||
       Boolean(doc.background.splatBackground) ||
-      doc.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.family === 'threeWorld') ||
+      doc.background.envPreset === 'physicalSky' ||
+      doc.beats.some((beat) => beat.backgroundOverride?.enabled && (beat.backgroundOverride.family === 'threeWorld' || beat.backgroundOverride.envPreset === 'physicalSky')) ||
       doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d')));
 
     const threeRig =

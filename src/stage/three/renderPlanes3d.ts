@@ -3,9 +3,15 @@ import type { BeatNode, MotionDoc, StageLayer } from '../../types/motionDoc';
 export type Model3dRenderPlane = 'behind2d' | 'above2d';
 export type RenderPlanePass = Model3dRenderPlane | 'all';
 
-/** Lightweight editor check; the procedural renderer's assembly list is guarded by parity tests. */
+/**
+ * Lightweight editor check; the procedural renderer's assembly list is guarded
+ * by parity tests (derived from assembly3dSchema.options). v0.14.6: this list
+ * lagged the renderer and omitted ParametricScript3D, so parametric beats never
+ * mounted the WebGL stage and every parametric layer fell into the
+ * "UPLOAD A GLB MODEL" placeholder.
+ */
 export function isProceduralForegroundAssembly(assembly: StageLayer['assembly3d']): boolean {
-  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || assembly === 'Group3D' || assembly === 'ShaderStage3D' || assembly === 'Extrude3D' || assembly === 'Sheet3D' || assembly === 'Lathe3D' || assembly === 'Tube3D' || assembly === 'CSG3D' || assembly === 'Text3D';
+  return assembly === 'Primitive3D' || assembly === 'VoxelSwarm3D' || assembly === 'Asset3D' || assembly === 'Scene3D' || assembly === 'Group3D' || assembly === 'ShaderStage3D' || assembly === 'ParametricScript3D' || assembly === 'Extrude3D' || assembly === 'Sheet3D' || assembly === 'Lathe3D' || assembly === 'Tube3D' || assembly === 'CSG3D' || assembly === 'Text3D';
 }
 
 /** A procedural assembly is authored artwork; a missing CustomGlb is not a substitute model. */
@@ -46,7 +52,14 @@ export function hasVolumetric3dBeat(_doc: MotionDoc, effectiveBeatDoc: MotionDoc
  * 2D camera plane. Stage canvas mount and export `renderPass` share this.
  */
 export function wantsThreePassCanvas(doc: MotionDoc, effectiveBeatDoc: MotionDoc, beat: BeatNode): boolean {
-  return hasVolumetric3dBeat(doc, effectiveBeatDoc, beat) || Boolean(doc.background.splatBackground);
+  // v0.14.6: physicalSky is a background effect (same precedent as splat) — it
+  // mounts the WebGL stage for its dome/IBL without closing the 2D camera
+  // plane (hasVolumetric3dBeat stays false on pure-2D beats).
+  return (
+    hasVolumetric3dBeat(doc, effectiveBeatDoc, beat) ||
+    Boolean(doc.background.splatBackground) ||
+    effectiveBeatDoc.background.envPreset === 'physicalSky'
+  );
 }
 
 /** Beat override wins; a document value is a default for all beats. */

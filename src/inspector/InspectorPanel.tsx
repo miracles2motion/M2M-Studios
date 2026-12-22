@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -31,6 +31,7 @@ import { MediaSlotControls } from './MediaSlotControls';
 import { ensureCustomFontLoaded, TYPOGRAPHY_ARCHETYPES, resolveStageFontStack } from '../fonts/fontRegistry';
 import { FONT_AXIS_BOUNDS, fontAxisSupport, resolveFontAxes } from '../fonts/fontAxes';
 import { computeBeatReadTimeFloorSec } from '../ops/lintMotionDoc';
+import { compileParametric, parametricCompileEpoch, parametricCompileState, peekParametric, subscribeParametricCompile, type CompiledParametric } from '../parametric/sceneBridge';
 import { BACKGROUND_PRESETS_BY_FAMILY } from '../stage/StageBackgroundRenderer';
 import { resolveAccessibleStagePalette } from '../stage/stageContrast';
 import { layerAuthoringBounds } from '../types/layerBounds';
@@ -256,6 +257,84 @@ const GlbSceneTree: React.FC<{
     </div>
   );
 };
+
+/**
+ * v0.14.6: Pre-Flight Geometry Inspector card (spec 2.3 F7). Mirrors the
+ * compiled result the Stage render uses — watertight / faces / components /
+ * near_miss / missed_cut / open_at — and logs compile errors instead of a
+ * blank stage. Selector: data-m2m-preflight (E2E pins).
+ */
+function ParametricPreflightCard({ layer }: { layer: StageLayer }) {
+  const epoch = useSyncExternalStore(subscribeParametricCompile, parametricCompileEpoch, () => 0);
+  const script = layer.parametricScript3d ?? '';
+  useEffect(() => {
+    if (script && parametricCompileState(script) === 'pending') void compileParametric(script);
+  }, [script, epoch]);
+  if (!script) return null;
+  const state = parametricCompileState(script);
+  if (state === 'pending') {
+    return (
+      <div data-m2m-preflight="compiling" style={{ fontSize: 11, opacity: 0.7, letterSpacing: '0.04em', margin: '6px 0' }}>
+        COMPILING SCRIPT…
+      </div>
+    );
+  }
+  const compiled: CompiledParametric | undefined = peekParametric(script);
+  if (!compiled) return null;
+  if (!compiled.ok) {
+    const first = compiled.errors[0];
+    return (
+      <div
+        data-m2m-preflight="error"
+        style={{ fontSize: 11, margin: '6px 0', border: '1px solid var(--m2m-danger-border)', borderRadius: 6, padding: '6px 8px', background: 'var(--m2m-danger-bg)' }}
+      >
+        SCRIPT ERROR{first ? ` — line ${first.line}: ${first.message}` : ''}
+        {compiled.errors.length > 1 ? ` (+${compiled.errors.length - 1} more)` : ''}
+      </div>
+    );
+  }
+  const issues = compiled.issues.map((i) => i.kind);
+  const hasIssues = issues.length > 0;
+  const firstIssue = compiled.issues[0];
+  return (
+    <div
+      data-m2m-preflight={
+        hasIssues
+          ? issues.includes('near_miss') && issues.includes('missed_cut')
+            ? 'near_miss'
+            : issues.includes('missed_cut')
+              ? 'missed_cut'
+              : 'open_at'
+          : 'clean'
+      }
+      style={{
+        fontSize: 11,
+        margin: '6px 0',
+        letterSpacing: '0.04em',
+        border: `1px solid ${hasIssues ? 'var(--m2m-danger-border)' : 'var(--m2m-success-border)'}`,
+        borderRadius: 6,
+        padding: '6px 8px',
+        background: hasIssues ? 'var(--m2m-danger-bg)' : 'var(--m2m-success-bg)',
+      }}
+    >
+      <strong>PREFLIGHT</strong>{' '}
+      <span data-m2m-preflight-stats>
+        {compiled.parts.length} parts · {compiled.parts.reduce((n, pt) => n + pt.faces, 0)} faces ·{' '}
+        {compiled.parts.filter((pt) => pt.watertight).length}/{compiled.parts.length} watertight
+      </span>
+      {hasIssues ? (
+        <div data-m2m-preflight-message style={{ marginTop: 4, opacity: 0.9 }}>
+          {issues.join(' · ')} — {firstIssue.message}
+          {compiled.issues.length > 1 ? ` (+${compiled.issues.length - 1} more)` : ''}
+        </div>
+      ) : (
+        <div data-m2m-preflight-message style={{ marginTop: 4, opacity: 0.8 }}>
+          all parts watertight · no near_miss / missed_cut
+        </div>
+      )}
+    </div>
+  );
+}
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, proMode = true }) => {
   const inspectorTab = useStudioStore((s) => s.inspectorTab);
@@ -2163,9 +2242,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                         ? `Multi-part 3D assembly (${selectedLayer.parts3d?.length ?? 0} procedural parts + radial/oscillate animation). Edit part colors, glow, and motion below.`
                         : selectedLayer.assembly3d === 'ShaderStage3D'
                         ? 'GLSL ShaderStage3D surface synced to stage time and audio.'
+                        : selectedLayer.assembly3d === 'ParametricScript3D'
+                        ? 'Parametric geometry compiled in the Worker — named parts target glbNodeOverrides; Pre-Flight below.'
                         : `Procedural ${selectedLayer.assembly3d ?? '3D'} object. Material, surface, and 3D transforms are editable and render in stage and export.`}
                     </p>
-                    {(selectedLayer.assembly3d === 'Group3D' || selectedLayer.assembly3d === 'CustomGlb' || Boolean(selectedLayer.thingInstance)) && (
+                    {selectedLayer.assembly3d === 'ParametricScript3D' && <ParametricPreflightCard layer={selectedLayer} />}
+                    {(selectedLayer.assembly3d === 'Group3D' || selectedLayer.assembly3d === 'CustomGlb' || selectedLayer.assembly3d === 'ParametricScript3D' || Boolean(selectedLayer.thingInstance)) && (
                       <div
                         data-testid="explode-progress-panel"
                         style={{

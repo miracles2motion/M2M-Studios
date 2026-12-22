@@ -142,7 +142,9 @@ test('editor keeps a missing model visible beside authored WebGL and leaves proj
   await page.goto('/projects');
   await expect(page.getByText('Canvas parity fixture', { exact: true })).toBeVisible();
   const card = page.locator('.m2m-card').filter({ hasText: 'Canvas parity fixture' });
-  await expect(card.getByText('UPLOAD A GLB MODEL')).toHaveCount(2);
+  // v0.14.6: the upload slot is strictly CustomGlb — procedural thumbnails show
+  // a plain slot instead of "UPLOAD A GLB MODEL" (was 2: CustomGlb + Primitive3D).
+  await expect(card.getByText('UPLOAD A GLB MODEL')).toHaveCount(1);
   expect(await card.locator('canvas').evaluateAll((nodes) => nodes.some((node) => (node as HTMLCanvasElement).style.zIndex === '2'))).toBe(false);
   await expect(card.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
   await page.goto(`/studio/${id}`);

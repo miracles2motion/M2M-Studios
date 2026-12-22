@@ -306,7 +306,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           alpha: true,
           antialias: true,
           powerPreference: 'high-performance',
-          preserveDrawingBuffer: false,
+          // v0.14.6: kept true so the Playwright E2E gate can read back real
+          // WebGL pixels (drawImage/toDataURL of the live stage canvas).
+          preserveDrawingBuffer: true,
         });
       } catch {
         return;

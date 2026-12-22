@@ -17,7 +17,10 @@
 import * as THREE from 'three';
 import { evalScript, type EvalResult } from './eval';
 import { parseParametricScript } from './parse';
-import type { StageLayer } from '../types/motionDoc';
+import type { MotionDoc, StageLayer } from '../types/motionDoc';
+import { applyPbrOverridesAndDarkCalibration } from '../stage/three/materials3d';
+import { applyProceduralPreset, updateProceduralPbrBounds } from '../stage/three/proceduralPbr3d';
+import { isProceduralPbrPreset } from '../engine3d/proceduralMaterials';
 
 export interface CompiledParametric {
   script: string;
@@ -118,12 +121,65 @@ export async function compileParametric(script: string): Promise<CompiledParamet
       compiled = await compileOnMainThread(script);
     }
     cache.set(script, compiled);
+    compileEpoch += 1;
+    for (const listener of listeners) listener();
+    // v0.14.6: a failed script must never leave a silently blank stage — log it
+    // loudly here; the Props Inspector surfaces the same error + pre-flight.
+    if (!compiled.ok) {
+      console.error(
+        '[M2M ParametricScript3D] compile failed:',
+        compiled.errors.map((e) => `line ${e.line}: ${e.message}`).join('; ') || 'unknown error'
+      );
+    } else if (compiled.issues.length > 0) {
+      console.warn(
+        '[M2M ParametricScript3D] pre-flight:',
+        compiled.issues.map((i) => `${i.kind} @ line ${i.line}: ${i.message}`).join('; ')
+      );
+    }
     return compiled;
   })().finally(() => {
     inflight.delete(script);
   });
   inflight.set(script, job);
   return job;
+}
+
+// ---------------------------------------------------------------------------
+// v0.14.6: compile-settle subscription (Stage placeholder chip + Props
+// Inspector re-render when the Worker answers) and the export preflight.
+// ---------------------------------------------------------------------------
+const listeners = new Set<() => void>();
+let compileEpoch = 0;
+
+/** Subscribe to compile completions (any script). Returns an unsubscribe fn. */
+export function subscribeParametricCompile(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Monotonic snapshot source for useSyncExternalStore (bumps per settle). */
+export function parametricCompileEpoch(): number {
+  return compileEpoch;
+}
+
+/**
+ * Export/storyboard preflight: settle every ParametricScript3D compile in the
+ * doc BEFORE Frame 0 so MP4 / WebM / GIF / Storyboard PNG never render a
+ * pending (blank) group. Concurrent compiles share one run per source.
+ */
+export async function preloadParametricScripts(doc: Pick<MotionDoc, 'beats'>): Promise<void> {
+  const scripts = new Set<string>();
+  for (const beat of doc.beats) {
+    for (const layer of beat.layers) {
+      if (layer.assembly3d === 'ParametricScript3D' && layer.parametricScript3d) {
+        scripts.add(layer.parametricScript3d);
+      }
+    }
+  }
+  if (scripts.size === 0) return;
+  await Promise.all([...scripts].map((script) => compileParametric(script)));
 }
 
 function compileInWorker(script: string): Promise<CompiledParametric> {
@@ -149,23 +205,31 @@ function compileInWorker(script: string): Promise<CompiledParametric> {
   });
 }
 
-function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE.MeshStandardMaterial {
+function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE.Material {
   const m = p.material;
   const color = m?.color;
-  const mat = new THREE.MeshStandardMaterial({
+  const opacity = layer?.opacity ?? 1;
+  // v0.14.6: MeshPhysicalMaterial so the SHARED proceduralPbr3d pipeline
+  // applies here exactly as it does for every other assembly:
+  //   script mat(...) preset  ->  layer-level pbr  ->  per-node glbNodeOverrides pbr
+  // (node pbr lands later via applyGlbNodeOverrides' rest-cache collect).
+  const mat = new THREE.MeshPhysicalMaterial({
     color:
       color && color.length >= 3
         ? new THREE.Color(color[0], color[1], color[2])
         : new THREE.Color(0.72, 0.73, 0.75),
-    metalness: m?.metallic ?? 0,
-    roughness: m?.roughness ?? 0.6,
+    metalness: 0,
+    roughness: 0.6,
+    transparent: opacity < 0.999,
+    opacity,
   });
-  const opacity = layer?.opacity ?? 1;
-  if (opacity < 0.999) {
-    mat.transparent = true;
-    mat.opacity = opacity;
-  }
   mat.name = m?.name && m.name.length > 0 ? m.name : p.name;
+  if (m?.name && isProceduralPbrPreset(m.name)) applyProceduralPreset(mat, m.name);
+  // Script-explicit knobs (mat(..., roughness = 0.28)) win over preset defaults.
+  if (m?.color && m.color.length >= 3) mat.color.setRGB(m.color[0], m.color[1], m.color[2]);
+  if (m?.metallic !== undefined) mat.metalness = m.metallic;
+  if (m?.roughness !== undefined) mat.roughness = m.roughness;
+  if (layer?.pbr) applyPbrOverridesAndDarkCalibration(mat, mat.color, layer.pbr);
   return mat;
 }
 
@@ -193,12 +257,15 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
       geo = geo.toNonIndexed();
       geo.computeVertexNormals(); // flat shading per triangle
     }
-    const mesh = new THREE.Mesh(geo, partMaterial(p, layer));
+    const material = partMaterial(p, layer);
+    const mesh = new THREE.Mesh(geo, material);
     mesh.name = p.name; // G5: glbNodeOverrides explode/spin target
     mesh.castShadow = layer?.castShadow3d ?? true;
     mesh.receiveShadow = layer?.castShadow3d ?? true;
     mesh.userData.partMaterial = p.material?.name ?? null;
     mesh.userData.smoothDeg = p.smoothDeg;
+    // spec 2.4 q-space bounds for zero-UV procedural PBR (no-op without pbr).
+    updateProceduralPbrBounds(material as THREE.MeshPhysicalMaterial, geo);
     group.add(mesh);
   }
   // uniform fit: max extent -> 1, centred on the origin (unit-box convention)
