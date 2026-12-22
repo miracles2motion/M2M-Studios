@@ -15,7 +15,7 @@ import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
 import { takeWasmFallbackWarnings } from './wasmFallback';
 import { showAppToast } from '../../shell/appToast';
-import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, type ReflectionEnvPreset } from './materials3d';
+import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes, type ReflectionEnvPreset } from './materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from './sceneRig3d';
 import { focalVerticalFovDeg } from '../cameraEvaluator';
 import { cameraWantsMacroFrustum, resolveCameraPlanes } from '../macroCamera3d';
@@ -674,6 +674,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const rigLayers = beat.layers.filter(isRig3dLayer);
     const activeIds = new Set([...active3DLayers.map((l) => l.id), ...rigLayers.map((l) => l.id)]);
 
+    // v0.14.4 (G7): effective physical-sky env at document or layer level.
+    let physicalSkyNeeded = reflectionEnv === 'physicalSky';
+
     for (const [id, entry] of layerCache.entries()) {
       if (!activeIds.has(id)) {
         layersGroup.remove(entry.group);
@@ -823,7 +826,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
-      applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
+      const effEnv = layerReflectionPreset(layer, doc.background);
+      if (effEnv === 'physicalSky') physicalSkyNeeded = true;
+      applyEnvironmentToGroup(entry.group, effEnv, layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
       else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer);
     }
@@ -855,7 +860,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect, { portraitFit: true });
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
-      applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), doc.background.envIntensity, resolveEnvBounce(doc.background));
+      const effEnv = layerReflectionPreset(layer, doc.background);
+      if (effEnv === 'physicalSky') physicalSkyNeeded = true;
+      applyEnvironmentToGroup(entry.group, effEnv, doc.background.envIntensity, resolveEnvBounce(doc.background));
       poseRigGroup3d(entry.group, colored, layer, isPlaying ? localSec : Math.max(0, localSec));
       if (layer.castShadow3d && layer.opacity > 0.001 && (!split || !aboveIds.has(layer.id))) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
@@ -870,6 +877,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       shadowFloor.position.set(0, -2.35, 0);
     }
 
+    // v0.14.4 (G7): install/remove the shared physical-sky dome + studio rig.
+    syncPhysicalSkyScenes({ background: bgScene, foreground: fgScene }, physicalSkyNeeded, () => {
+      layersGroup.updateWorldMatrix(true, true);
+      return new THREE.Box3().setFromObject(layersGroup);
+    });
+
     const renderPass = (above: boolean, onlyIds?: ReadonlySet<string>): void => {
       const visibility = new Map<string, boolean>();
       if (split) for (const [id, entry] of layerCache) {
@@ -881,7 +894,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       if (above) shadowFloor.visible = false;
       if (above) renderer.setClearColor('#000000', 0);
       renderer.clear(true, true, true);
-      if (!above && (worldOn || splatOn)) { renderer.render(bgScene, bgCamera); renderer.clearDepth(); }
+      if (!above && (worldOn || splatOn || skyOn)) { renderer.render(bgScene, bgCamera); renderer.clearDepth(); }
       fitDirectionalShadowFrustum(keyLight, layersGroup);
       renderForegroundPass(renderer, fgScene, fgCamera, tierProfile.ssao ? (doc.background.postFx?.ssao ?? 0) : 0, tierProfile.ssao ? (doc.background.postFx?.bloom ?? 0) : 0);
       if (above) shadowFloor.visible = floorVisible;
@@ -895,6 +908,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     // The background pass runs for a 3D world family or a splat background. Both gate on the normal silhouette state.
     const worldOn = doc.background.family === 'threeWorld' && silState === 'normal';
     const splatOn = Boolean(doc.background.splatBackground) && silState === 'normal';
+    const skyOn = physicalSkyNeeded && silState === 'normal';
     splatBgGroup.visible = splatOn;
     if (worldOn) {
       worldBgGroup.visible = true;

@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.14.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -373,14 +373,17 @@ and tell the human which beat holds the slot), `logoAspectRatio` 0.05–20,
 
 - `assembly3d: "ParametricScript3D"` (v0.14): `parametricScript3d` (string ≤40,000) holds a
   compact one-expr-per-line script compiled by the parametric kernel (Worker + manifold WASM):
-  `box/cyl/sphere/torus/gear/threadedBolt/revolved/extruded/lofted/swept` constructors,
-  `cut/join/intersect/mirror/group(pivot)/inst` combinators, `bevel(seg)` batching, `var/let`
-  with `_${name}`-only assignment, ternaries and `#` comments. Named parts become GLB nodes
+  constructors `box/cyl/sphere/torus/gear/thread/revolve/extrude2d/loft/sweep/deform`,
+  combinators `add/cut/intersect/join/mirror/group(path, members, pivot)/inst`, part ops
+  `move/rot/scale/bevel/shell/smooth/mat`, `def f(...) = …` functions, `_${name}`-private
+  variables (no `var`/`let`, no `id` argument), ternaries and `#` comments — exact grammar,
+  argument order and a verified 15-line example: §3.2b below. Named parts become GLB nodes
   usable by `glbNodeOverrides` (explode/spin/coupling); the assembly is fitted uniformly to
   max-extent 1 and centered. Pre-flight validation runs before render and reports `near_miss`
   (gap below tolerance), `missed_cut` (boolean that removed nothing) and `open_at`
-  (non-watertight boundary) — resolve warnings before a Vision Critic pass. `pbrOverrides`
-  adds zero-texture material control: `preset` (21: Gulbrandsen conductors steel/chrome/gold/
+  (non-watertight boundary) — resolve warnings before a Vision Critic pass. The layer JSON
+  key is `pbr` (TypeScript type `PbrOverrides`; never `pbrOverrides` in JSON) and adds
+  zero-texture material control: `preset` (21: Gulbrandsen conductors steel/chrome/gold/
   brass/copper/aluminum/brushed_steel, Beer's-Law `glass`/`water` via `depth`, wood/marble/
   concrete/fabric/alpine/windows/neon…), `pattern` (12 procedural GLSL patterns), realism
   `wear`/`dirt`/`roughVar`/`brush`/`plank`/`bump`/`patternScale`/`color2`; `envPreset:
@@ -464,6 +467,93 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
   ] }
 ```
 
+### 3.2b ParametricScript3D — exact grammar & signatures
+
+Live truth = `src/parametric/parse.ts` + `src/parametric/eval.ts` + the
+`phase4Wave2ParametricParse/Eval/Generators/KernelPrimitives/Ops` suites (v0.14.1+). One
+statement per logical line; `#` starts a comment; a leading `|` or an open bracket/paren
+continues the previous logical line. There is **no `var`/`let`** and **no `id` first
+argument** — constructors take geometry positionals only.
+
+**Line syntax**
+
+| Form | Exact syntax | Notes |
+|---|---|---|
+| Assignment | `name = expr` / `_name = expr` | `_`-prefix = private: never exported as a GLB node |
+| Function | `def f(a, b = 0) = expr` | body is one pipeline expression |
+| Pipe | `expr \| f(a) \| g(b)` | the piped value becomes the FIRST positional argument |
+| Call args | positionals first, then `kw=value` | e.g. `bevel("top_rim", 0.05, segs=2)` |
+| Numbers | `12` `0.5` `1e-3` + units `mm cm dm m` (length) / `deg rad` (angle) | `units("mm")` scales bare length literals (never counts) |
+| Strings / bools / tuples | `"steel"` `true` `(x, y, z)` | tuples are vectors/points |
+| Lists / comprehension | `[a, b]`, `[p for i in range(4) for p in pts if i > 0]` | multiple `for` clauses flatten |
+| Logic / math | `x if c else y` · `and or not` · `< > <= >= == !=` · `+ - * / %` · `**` · unary `-` | precedence low → high exactly as listed |
+
+**Transforms, booleans & assembly** (piped form — the target part is always the first,
+piped, argument)
+
+| Call | Signature | Notes |
+|---|---|---|
+| `move` / `translate` | `move(x = 0, y = 0, z = 0)` or `move((x, y, z))` | e.g. `part \| move(1, 0, 0)` |
+| `rot` / `rotate` | `rot(rx = 0, ry = 0, rz = 0, origin = null)` | degrees; `origin=(x, y, z)` pivots about a point |
+| `scale` | `scale(s)` uniform · `scale(sx, sy, sz)` non-uniform | components must be > 1e-9 |
+| `mirror` | `mirror("x" \| "y" \| "z")` | unions the part with its reflection |
+| `bevel` / `chamfer` / `fillet` | `bevel(selector = "all", w = 0.1, segs = 1)` (fillet default `segs = 4`) | selector ∈ `sharp all convex concave vertical horizontal top top_rim bottom bottom_rim outer_rim rims rim` |
+| `add` / `cut` / `intersect` | `cut(tool)` — aliases `union`, `subtract`/`difference` | `at=` / `rot=` / `z0=` place the TOOL; a non-touching tool is a `missed_cut` warning, not an error |
+| `join` | `join(a, b, …)` variadic | mesh concatenation, no boolean |
+| `group` | `group(path, members, pivot = null)` | `group("drive", ["drive1","drive2"], pivot=(0,0,0.75))` → GLB node tree |
+| `inst` | `inst(source, at, rot = null, scale = null, name = "")` | `at` = one point or list ≤ 256; copies become `name_0…` (default name = source variable, `_` stripped); `rot`/`scale` accept a triple or a per-copy list |
+| `mat` | `mat(name?, …kwargs)` | kwargs `color=(r, g, b)` `metallic` `roughness` `shader` `emission` … |
+
+**Constructors** (positional order; aliases in parentheses; `P` = also accepts placement
+kwargs `z0=`, `rot=(rx, ry, rz)`, `at=(x, y, z)`)
+
+| Call | Signature | Constraints |
+|---|---|---|
+| `box` (`cube`) P | `box(sx, sy = sx, sz = sy)` | all > 0 |
+| `cyl` P | `cyl(r = 0.5, h = 1, segs = 32, axis = "z")` | r, h > 0; axis `x`/`y`/`z`; segs 3–4096 |
+| `sphere` (`uvsphere`) P | `sphere(r = 0.5, segs = 32, rings = max(segs/2, 12))` | r > 0; segs 4–4096; rings 3–2048 |
+| `torus` P | `torus(R = 1, r = 0.25, segs = 32, rings = max(segs/2, 12))` | R, r > 0 |
+| `gear` P | `gear(teeth, module = 1, h = 1, pressure_angle = 20, bore = 0)` — aliases `m`, `height`, `pa` | teeth integer 4–200; pa 5–45°; `0 ≤ bore < root radius` |
+| `thread` (`helix`) P — gate-checklist "threadedBolt" | `thread(r_minor, r_major = 1.15·r_minor, pitch = 0.3·r_minor, turns = 4, segs = 28)` — aliases `r_min`/`r`, `r_out`/`r1`, `p`, `n`, `segments` | `r_major > r_minor`; pitch > 0; turns > 0.25; starts at z = 0 (height = pitch·turns) |
+| `revolve` (`lathe`) — "revolved" | `revolve(profile, segs = 32)` | profile ≥ 2 `[x, z]` points |
+| `extrude2d` (`prism`) — "extruded" | `extrude2d(pts, z0 = 0, z1 = 1, holes = [])` | polygon ≥ 3 points; `holes` = list of rings |
+| `loft` — "lofted" | `loft(sections, segs = 24, t = 0, align = true)` | ≥ 2 sections as `(z, profile)` pairs or 3D rings with equal point counts; **no placement kwargs** |
+| `sweep` — "swept" | `sweep(path, profile, scale = null, twist = 0, closed = false, up = true)` | path ≥ 2 points; profile ≥ 3 points; `scale` = number or per-point list; **no placement kwargs** |
+| `deform` | `deform(mode, path = [], axis = "z", angle = 45, factor = 0.5, subdivs = null, steps = null, corners = null)` | mode ∈ `curve` `bend` `twist` `taper` `lattice`; `curve` needs ≥ 2 path points; `lattice` needs 8 `corners`; **no placement kwargs** |
+
+**Exact JSON keys** — on a `model3d` layer the key is **`pbr`**, never `pbrOverrides`
+(that is only the TypeScript schema name `pbrOverridesSchema`):
+
+```json
+{ "id": "hero", "kind": "model3d", "assembly3d": "ParametricScript3D",
+  "parametricScript3d": "…", "pbr": { "preset": "steel", "pattern": "checker", "brush": "spun" } }
+```
+
+`pbr` also appears on `parts3d[]` (Group3D) entries and inside every `glbNodeOverrides[]`
+entry; **`glbNodeOverrides` is a model3d layer key** (array ≤ 64 of `{ nodeName, explode,
+spinAxis, spinSpeed, coupledToPartId, gearRatio, oscillate, motionKeyframes, visible,
+opacity, pbr }`).
+
+**Verified 15-line example** (parses with zero errors and compiles on the live kernel):
+
+```
+# §3.2b verified example — 15 lines; parses + compiles on the live v0.14 kernel
+smooth(35)
+_off = 0.05                   # private helper: never exported as a GLB node
+plate = box(4, 2, 0.4, z0=0) | bevel("top_rim", _off, segs=2) | mat("steel", roughness=0.3)
+plate = plate | cut(cyl(0.5, 0.6, segs=48, z0=-0.1))
+boss = cyl(0.12, 0.55, segs=24, z0=0.4) | mat("chrome")
+_posts = cyl(0.08, 0.3, segs=16, z0=0.4)
+inst(_posts, at=[(1.2, 0.7, 0), (-1.2, 0.7, 0), (1.2, -0.7, 0), (-1.2, -0.7, 0)], name="post")
+drive1 = gear(24, m=1, h=0.5, bore=0.3, z0=0.75) | mat("brass")
+drive2 = gear(12, m=1, h=0.5, bore=0.2, z0=0.75) | rot(0, 0, 15) | move(2.4, 0, 0) | mat("copper")
+arm = box(2.9, 0.3, 0.2, at=(1.2, 0, 1.15)) | mirror("y") | mat("aluminum")
+tag = extrude2d([(-0.6, 0), (0.6, 0), (0.6, 0.3), (-0.6, 0.3)], 0, 0.08) | move(0, -1.3, 0.05) | mat("gold")
+group("drive", ["drive1", "drive2", "arm"], pivot=(0, 0, 0.75))
+light("area", at=(-3, -4, 5), power=900, size=3)
+camera((6, -5, 4), (0, 0, 0.5), fov=35)
+```
+
 ---
 
 ## 4. Composition quick reference
@@ -498,7 +588,7 @@ Example coalescing swarm (animate the same channel with `motionKeyframes`):
 
 - **Deterministic motion blur:** document `motionBlur` and per-layer override use `{ enabled, shutterAngleDeg: 0..360, samples: 4..12 }` (default `180`, `8`). Legacy samples 13..16 remain valid and are capped to 12 at render time. Stage/export sample actual keyframes, parent motion, entrance and `motionTarget` drift (`dxPct`/`dyPct`/`dScale`/`dRotDeg`; aliases `dx`/`dy`/`dRot` are accepted) at document FPS. Layer `enabled: false` overrides a document default.
 - **2D frame clipping and 3D transforms:** `clipContent: true` clips a layer frame; `cornerRadiusPx` (0..256, optional) rounds it, falling back to legacy `glassmorphic.cornerRadius`. `vectorClipPathData` plus `vectorMaskMode` (`clip`, `alpha`, `luminance`, `inverted`; a path alone implies `clip`) masks the frame in `vectorViewBox` coordinates. Ordinary 2D layers now honor static and keyframed `rot3dX`/`rot3dY`/`rot3dZ`; `perspectivePx` (120..4000, default 960) is also keyframeable.
-- **3D environment:** `background.envPreset: "studioSoftbox" | "highContrastChrome" | "warmEditorial" | "darkNeon" | "luxuryStripStudio"` and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set these fields plus `envBounceColor`/`envBounceIntensity`. A valid bounce color is exactly `#RRGGBB`; intensity is `0..2` (default `0.6`, `0` disables). Precedence is layer > enabled beat override > document, independently per bounce field. Omission preserves the neutral/preset HDRI; a legacy `reflectionEnv: "none"` remains a reflection opt-out unless the layer selects an `envPreset`. `Primitive3D` adds `primitiveShape: "torusKnot"`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields and tube radius range; Tube3D retains its legacy effective radius clamp (0.01–0.3). Advanced `pbrOverrides` (v0.13.5): `anisotropy` 0–1, `anisotropyRotation` 0–6.283, `ior` 1–2.5, `thickness` 0–5, `attenuationColor` exact `#RRGGBB`, `attenuationDistance` 0–100, `dispersion` 0–1 — all optional, omitted → legacy shading.
+- **3D environment:** `background.envPreset: "studioSoftbox" | "highContrastChrome" | "warmEditorial" | "darkNeon" | "luxuryStripStudio" | "physicalSky"` (`physicalSky` = Rayleigh/Mie sky + studio rig; see §3.2) and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set these fields plus `envBounceColor`/`envBounceIntensity`. A valid bounce color is exactly `#RRGGBB`; intensity is `0..2` (default `0.6`, `0` disables). Precedence is layer > enabled beat override > document, independently per bounce field. Omission preserves the neutral/preset HDRI; a legacy `reflectionEnv: "none"` remains a reflection opt-out unless the layer selects an `envPreset`. `Primitive3D` adds `primitiveShape: "torusKnot"`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields and tube radius range; Tube3D retains its legacy effective radius clamp (0.01–0.3). Advanced `pbr` fields (type `PbrOverrides`, v0.13.5): `anisotropy` 0–1, `anisotropyRotation` 0–6.283, `ior` 1–2.5, `thickness` 0–5, `attenuationColor` exact `#RRGGBB`, `attenuationDistance` 0–100, `dispersion` 0–1 — all optional, omitted → legacy shading.
 - **3D/2D stacking:** model3d `renderPlane: "behind2d" | "above2d"` (default `behind2d`). Optional document/beat `foregroundSplitZ` (−240..240) places implicit `model3d` layers with `z > foregroundSplitZ` in the above pass; explicit `renderPlane` overrides that classification. The above pass is inserted after 2D layers with `z <= foregroundSplitZ` and before higher-z 2D layers; without a split, it is above all beat 2D. Persistent `aboveBeat` global layers and post-FX remain above every 3D pass. `shadow: "elevated"` or a custom object is an alpha-derived soft drop shadow directly under the above-2D WebGL artwork in Stage and MP4 Export; it is independent of ground `castShadow3d`.
 - `globalLayers` (document level, max 16, unique `id`s): persistent overlays drawn over or under every beat in `beatRange: [from, to]` (1-based, inclusive; omitted = every beat). `placement: "aboveBeat"` (default) or `"belowBeat"`. Text may use `{{beat.index}}`, `{{beat.total}}`, `{{beat.sectionLabel}}`, `{{format.fps}}` and `{{doc.title}}`. Counter/FPS chrome reflects the project FPS. Global-to-global parent references and nested auto-layout are supported; descendants inherit parent placement/range eligibility. Overlays are non-interactive, cannot use 3D or rig kinds, and cannot parent or path-follow beat layers.
 - `states` (per layer, max 8): timed sub-beat changes `{ atSec 0–30, durationSec 0–4, easing, text?, customColor?, scaleMul 0.25–3.5?, opacity 0–1?, rotateDeg -180–180? }`. Numbers ease from the previous state; text and colour swap when the state starts.

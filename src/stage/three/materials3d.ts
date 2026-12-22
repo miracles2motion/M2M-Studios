@@ -9,7 +9,7 @@ import {
   type ProceduralPbrPreset,
 } from '../../engine3d/proceduralMaterials';
 import { createToonMaterial } from './toon3d';
-import { applyZeroUvProceduralPbr } from './proceduralPbr3d';
+import { applyZeroUvProceduralPbr, createPhysicalSkyMaterial, createStudioRig } from './proceduralPbr3d';
 
 export type ReflectionEnvPreset = 'studio' | 'city' | 'sunset' | 'neon' | 'none' | EnvPreset;
 export type ActiveReflectionEnvPreset = Exclude<ReflectionEnvPreset, 'none'>;
@@ -260,6 +260,26 @@ export function getProceduralStudioEnvMap(
           g += k * 2.85;
           b += k * 3.8;
         }
+      } else if (preset === 'physicalSky') {
+        // v0.14.4 (G7): Rayleigh-blue sky IBL — hazy horizon, deep zenith and a
+        // Mie sun disc. Deliberately distinct from the default studio dome (the
+        // old silent fall-through); pairs with createPhysicalSkyMaterial.
+        const t = Math.pow(Math.min(1, Math.max(0, (v - 0.08) / 0.86)), 0.8);
+        r = 0.66 + (0.13 - 0.66) * t;
+        g = 0.74 + (0.31 - 0.74) * t;
+        b = 0.86 + (0.72 - 0.86) * t;
+        const dsun = Math.hypot(u - 0.62, v - 0.6);
+        if (dsun < 0.1) {
+          const sun = (1 - dsun / 0.1) ** 2;
+          r += sun * 5.2;
+          g += sun * 4.6;
+          b += sun * 3.4;
+        } else {
+          const glow = Math.exp(-(((dsun - 0.1) / 0.16) ** 2)) * 0.5;
+          r += glow;
+          g += glow * 0.92;
+          b += glow * 0.7;
+        }
       } else {
         // Default 'studio': HDR studio dome gradient + warm floor bounce
         r = 0.08 + v * 0.24 + (1 - v) * 0.06;
@@ -316,6 +336,78 @@ export function getProceduralStudioEnvMap(
   tex.needsUpdate = true;
   cachedEnvTextures.set(key, tex);
   return tex;
+}
+
+/** v0.14.4 (G7): marker names for the installed physical-sky nodes. */
+const PHYSICAL_SKY_DOME = 'm2mPhysicalSkyDome';
+const PHYSICAL_SKY_RIG = 'm2mPhysicalSkyRig';
+
+function disposeSkyNodes(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry.dispose();
+      const mat = obj.material;
+      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+      else mat.dispose();
+    }
+  });
+}
+
+export interface PhysicalSkyScenes {
+  /** Scene rendered behind the foreground pass (the dome backdrop lives here). */
+  background: THREE.Object3D | null;
+  /** Foreground scene (the auto-scaled 3-point studio rig lives here). */
+  foreground: THREE.Object3D | null;
+}
+
+/**
+ * Installs or removes the physical-sky dome (background scene) + 3-point studio
+ * rig (foreground scene) exactly when the effective envPreset is "physicalSky".
+ * Idempotent per scene and side-effect-free when the state already matches, so
+ * the Stage preview and the MP4 export renderer can call it every frame and
+ * stay pixel-identical (G7).
+ */
+export function syncPhysicalSkyScenes(
+  scenes: PhysicalSkyScenes,
+  active: boolean,
+  getBounds: () => THREE.Box3
+): void {
+  const domeHost = scenes.background;
+  const rigHost = scenes.foreground;
+  const existingDome = domeHost?.getObjectByName(PHYSICAL_SKY_DOME);
+  const existingRig = rigHost?.getObjectByName(PHYSICAL_SKY_RIG);
+  if (!active) {
+    if (existingDome && domeHost) {
+      domeHost.remove(existingDome);
+      disposeSkyNodes(existingDome);
+    }
+    if (existingRig && rigHost) rigHost.remove(existingRig);
+    return;
+  }
+  if (existingDome && existingRig) return; // already installed — idempotent
+  let bounds = getBounds();
+  const finite =
+    Number.isFinite(bounds.min.x) && Number.isFinite(bounds.min.y) && Number.isFinite(bounds.min.z) &&
+    Number.isFinite(bounds.max.x) && Number.isFinite(bounds.max.y) && Number.isFinite(bounds.max.z);
+  if (!finite || bounds.isEmpty()) {
+    bounds = new THREE.Box3(new THREE.Vector3(-2, -2, -2), new THREE.Vector3(2, 2, 2));
+  }
+  if (!existingDome && domeHost) {
+    const size = bounds.getSize(new THREE.Vector3());
+    // The dome must enclose both cameras (far plane 60): clamp radius 20..40.
+    const radius = Math.min(40, Math.max(20, Math.max(size.x, Math.max(size.y, size.z)) * 3));
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 24), createPhysicalSkyMaterial());
+    dome.name = PHYSICAL_SKY_DOME;
+    dome.position.copy(bounds.getCenter(new THREE.Vector3()));
+    dome.frustumCulled = false;
+    domeHost.add(dome);
+  }
+  if (!existingRig && rigHost) {
+    const rigGroup = new THREE.Group();
+    rigGroup.name = PHYSICAL_SKY_RIG;
+    for (const light of createStudioRig(bounds).lights) rigGroup.add(light);
+    rigHost.add(rigGroup);
+  }
 }
 
 export interface MaterialBuildOptions {
