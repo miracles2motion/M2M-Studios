@@ -2,6 +2,7 @@ import { CORE_SCHEMA, load } from 'js-yaml';
 import { deflateSync, Inflate, strFromU8, strToU8 } from 'fflate';
 import { z } from 'zod/v3';
 import { beatNodeObjectSchema, cameraRigSchema, globalLayerMetadataSchema, layerEasingSchema, layerEntranceSchema, stageLayerSchema, thingDefinitionSchema, transitionPresetSchema, type StageLayer } from '../types/motionDoc';
+import { APPROVED_MODEL3D_ASSEMBLIES } from '../ops/creationPolicy';
 import type {
   DimensionProfile, SkillChrome, SkillChromeLayer, SkillComponentRecipe, SkillContrastCheck,
   SkillContrastPair, SkillImportDiagnostics, SkillImportIssue, SkillRecipeLayer, SkillVariableModePalette,
@@ -762,7 +763,7 @@ export function compileTasteSkillImport(options: SkillImportOptions): { skill: T
   }
   const resolvedThing = (id: string) => definitions.some((entry) => record(entry).id === id);
   for (const recipe of components) for (const layer of recipe.layers) if (layer.kind === 'model3d' && !layer.assembly3d && layer.thingInstance?.thingId && !resolvedThing(layer.thingInstance.thingId)) issue(issues, 'warning', 'thing-dependency', `Component ${recipe.id} references Thing ${layer.thingInstance.thingId}; a matching definition must exist in the destination project.`, recipe.id);
-  if (profile !== '2d' && !components.some((c) => c.layers.some((l) => l.kind === 'model3d' && (['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D'].includes(l.assembly3d ?? '') || l.thingInstance?.thingId && resolvedThing(l.thingInstance.thingId))))) {
+  if (profile !== '2d' && !components.some((c) => c.layers.some((l) => l.kind === 'model3d' && (APPROVED_MODEL3D_ASSEMBLIES.has(l.assembly3d ?? '') || l.thingInstance?.thingId && resolvedThing(l.thingInstance.thingId))))) {
     const propId = `${id}-3d-prop`;
     const unique = uniqueId(propId, known, issues, 'component');
     components.push(synthesize({ id: unique, name: '3D Prop', category: '3d', description: 'Bounded procedural 3D prop for the hybrid dimension profile.', slots: [] }, preliminary, issues, radius)); fallbackCount++;

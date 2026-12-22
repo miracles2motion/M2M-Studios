@@ -1255,6 +1255,14 @@ export const glassmorphicSchema = z.object({
 });
 export type GlassmorphicSurface = z.infer<typeof glassmorphicSchema>;
 
+/**
+ * Approved model3d foreground assemblies (Appendix A validator truth).
+ * Single source of truth for the stage-layer validator AND the import/authoring
+ * policy guards (creationPolicy.isRetiredAsset), so a new assembly can never
+ * fail import while the schema accepts it (v0.14.5).
+ */
+export const assembly3dSchema = z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D', 'ParametricScript3D']);
+
 export const stageLayerSchema = z.object({
   layerRole: z.enum(['content', 'background', 'decoration', 'component']).optional(),
   id: z.string().min(1),
@@ -1639,7 +1647,7 @@ export const stageLayerSchema = z.object({
 
   // Foreground 3D: uploaded GLB, deterministic parametric primitive, or instanced voxel swarm.
   // Extrude3D / Lathe3D / Tube3D are bounded parametric geometry (alien-3D roadmap, Phase 3).
-  assembly3d: z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D', 'ParametricScript3D']).optional(),
+  assembly3d: assembly3dSchema.optional(),
   /* Phase C (R5.1): Text3D — real extruded type in the 3D scene. The glyph
      outline comes from the browser's font engine, so 3D text matches 2D text. */
   text3dString: z.string().max(48).optional(),

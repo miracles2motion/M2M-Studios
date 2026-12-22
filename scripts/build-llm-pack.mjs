@@ -301,7 +301,9 @@ function buildGeneratedEnumIndex() {
     glbClipMode: fieldEnum('glbClipMode'),
     cameraMove: extractEnumValues(src, 'cameraMoveSchema'),
     layerEasing: extractEnumValues(src, 'layerEasingSchema'),
-    assembly3d: fieldEnum('assembly3d'),
+    // v0.14.5: named schema (same lockstep idiom as envPreset) so Appendix A
+    // follows assembly3dSchema wherever it lives in the validator file.
+    assembly3d: extractEnumValues(src, 'assembly3dSchema'),
     proceduralPatternKind: (() => {
       const block = src.match(/export const proceduralSurfacePatternSchema = z\.object\(\{([\s\S]*?)\}\);/);
       return block ? fieldEnum('kind', block[1]) : null;
