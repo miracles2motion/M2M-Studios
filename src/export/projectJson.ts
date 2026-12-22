@@ -178,6 +178,24 @@ function clampFinite(value: unknown, min: number, max: number): unknown {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : value;
 }
 
+/** Rewrites the documented [x, y, z] stop shorthand into canonical {x, y, z}. */
+function healVec3(value: unknown): unknown {
+  return Array.isArray(value) && value.length === 3 && value.every((n) => typeof n === 'number' && Number.isFinite(n))
+    ? { x: value[0], y: value[1], z: value[2] }
+    : value;
+}
+
+/** Heals cameraStopSchema position/lookAt written as [x, y, z] arrays (v0.14.5). */
+function healVec3Stops(stops: unknown): void {
+  if (!Array.isArray(stops)) return;
+  for (const stop of stops) {
+    if (!stop || typeof stop !== 'object') continue;
+    const s = stop as Record<string, unknown>;
+    if ('position' in s) s.position = healVec3(s.position);
+    if ('lookAt' in s) s.lookAt = healVec3(s.lookAt);
+  }
+}
+
 export function healImportCandidate(candidate: unknown): unknown {
   if (!candidate || typeof candidate !== 'object') return candidate;
   const root = migrateLegacyVectorMacros(candidate) as Record<string, unknown>;
@@ -202,7 +220,13 @@ export function healImportCandidate(candidate: unknown): unknown {
       if (typeof l.inSec === 'number' && Number.isFinite(l.inSec)) l.inSec = Math.min(beatDurationSec, l.inSec);
       if (typeof l.outSec === 'number' && Number.isFinite(l.outSec)) l.outSec = Math.min(beatDurationSec, l.outSec);
     }
+    // Macro camera stops: spec documents stop-level lookAt/position as the
+    // [x, y, z] shorthand; heal into canonical objects before the Zod parse.
+    const beatCamera = b.camera && typeof b.camera === 'object' ? b.camera as Record<string, unknown> : null;
+    healVec3Stops(beatCamera?.splineStops);
   }
+  const cameraPath = doc.camera3dPath && typeof doc.camera3dPath === 'object' ? doc.camera3dPath as Record<string, unknown> : null;
+  healVec3Stops(cameraPath?.stops);
   return root;
 }
 

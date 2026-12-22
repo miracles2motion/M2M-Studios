@@ -1,12 +1,19 @@
-import type { MotionDoc, StageLayer } from '../types/motionDoc';
+import { assembly3dSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
 
 export const RETIRED_WIDGETS = new Set(['ClayDominoChain', 'ExpressiveClayOrb', 'Text3DMonument']);
+
+/**
+ * Approved model3d foreground assemblies — derived from assembly3dSchema so
+ * the import/authoring guards can never lag the validator (v0.14.5: this list
+ * previously omitted ParametricScript3D and rejected valid showcase imports).
+ */
+export const APPROVED_MODEL3D_ASSEMBLIES: ReadonlySet<string> = new Set<string>(assembly3dSchema.options);
 const MAX_GLB_BYTES = 25 * 1024 * 1024;
 
 export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'> & { thingInstance?: { thingId?: string } }, definitions?: unknown): boolean {
   const validThing = !layer.assembly3d && typeof layer.thingInstance?.thingId === 'string' && Array.isArray(definitions) && definitions.some((def) => def && typeof def === 'object' && (def as { id?: unknown }).id === layer.thingInstance!.thingId);
   return layer.kind === 'model3d'
-    ? !validThing && !['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D'].includes(layer.assembly3d ?? '')
+    ? !validThing && !APPROVED_MODEL3D_ASSEMBLIES.has(layer.assembly3d ?? '')
     : layer.kind === 'widget' && RETIRED_WIDGETS.has(layer.widgetKind ?? '');
 }
 

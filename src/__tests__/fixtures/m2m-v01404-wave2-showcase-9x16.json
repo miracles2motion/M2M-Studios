@@ -1,0 +1,970 @@
+{
+  "title": "M2M v0.14.04 \u2014 Wave 1+2 Parametric & PBR Test",
+  "templateId": "blank",
+  "dimensionProfile": "3d",
+  "threeDMode": "3d-featured",
+  "renderMode": "hybridCinema",
+  "motionSignature": {
+    "entrance": "editorialMaskSlide",
+    "easing": "expoOut",
+    "transitionOut": "baselineMaskWipe",
+    "staggerSec": 0.08
+  },
+  "format": {
+    "aspectRatio": "9:16",
+    "resolutionTier": "1080p",
+    "fps": 60
+  },
+  "background": {
+    "family": "solid",
+    "preset": "solidColor",
+    "customBgColor": "#070B12",
+    "stageMood": "studioCycloramaDark",
+    "lightingRig": "macroKeyLight",
+    "envPreset": "luxuryStripStudio",
+    "envIntensity": 1.05,
+    "floorMode": "shadowCatcher",
+    "postFx": {
+      "vignette": 0.14,
+      "grain": 0.04,
+      "bloom": 0.16,
+      "ssao": 0.28
+    }
+  },
+  "typography": {
+    "archetype": "precisionGrotesk",
+    "entranceMode": "editorialMaskSlide"
+  },
+  "audio": {
+    "sfxEnabled": true,
+    "soundPack": "cleanGlass",
+    "musicEnabled": true,
+    "musicBed": "minimalPluck",
+    "musicVolume": 0.26,
+    "bpm": 120,
+    "voiceoverEnabled": false
+  },
+  "brandKit": {
+    "id": "custom",
+    "name": "M2M v0.14.04 Lab",
+    "accent": "#E5B95C",
+    "secondary": "#60A5FA",
+    "inkDark": "#090B10",
+    "inkLight": "#F5F7FA",
+    "paperWarm": "#F4F1EA",
+    "stageDark": "#070B12",
+    "warningAmber": "#D97706"
+  },
+  "watermark": {
+    "enabled": false,
+    "tier": "pro",
+    "position": "bottomRight",
+    "opacity": 0.2
+  },
+  "globalLayers": [
+    {
+      "id": "gl-brand",
+      "kind": "text",
+      "name": "Lab folio header",
+      "layerRole": "decoration",
+      "placement": "aboveBeat",
+      "autoContrastOnBeatGround": true,
+      "text": "M2M v0.14.04 \u00b7 WAVE 1+2 TEST",
+      "textRole": "monoLabel",
+      "x": 34,
+      "y": 5.5,
+      "z": 120,
+      "widthPct": 60,
+      "align": "left",
+      "fontSizeMu": 1.85,
+      "fontWeight": 700,
+      "colorTone": "custom",
+      "customColor": "#94A3B8",
+      "entrance": "none",
+      "inSec": 0
+    },
+    {
+      "id": "gl-counter",
+      "kind": "text",
+      "name": "Beat and FPS counter",
+      "layerRole": "decoration",
+      "placement": "aboveBeat",
+      "autoContrastOnBeatGround": true,
+      "text": "0{{beat.index}} \u00b7 0{{beat.total}} \u00b7 {{format.fps}} FPS",
+      "textRole": "monoLabel",
+      "x": 79,
+      "y": 5.5,
+      "z": 120,
+      "widthPct": 34,
+      "align": "right",
+      "fontSizeMu": 1.85,
+      "fontWeight": 700,
+      "colorTone": "custom",
+      "customColor": "#E5B95C",
+      "entrance": "none",
+      "inSec": 0
+    }
+  ],
+  "beats": [
+    {
+      "id": "beat-1-parametric-gears",
+      "role": "hook",
+      "displayName": "01 \u2014 ParametricScript3D Gears, Bolt & Explode",
+      "durationSec": 5.5,
+      "layout": "solo",
+      "isHero": true,
+      "transitionOut": "baselineMaskWipe",
+      "voiceoverLine": "",
+      "camera": {
+        "preset": "heroTiltReveal",
+        "move": "orbitRight",
+        "moveAmount": 0.4,
+        "nearPlane": 0.01,
+        "farPlane": 80,
+        "splineStops": [
+          {
+            "atPct": 0.0,
+            "position": [
+              0.0,
+              1.35,
+              2.35
+            ],
+            "lookAt": [
+              0.0,
+              0.05,
+              0.0
+            ],
+            "focalLengthMm": 45,
+            "easing": "expoOut"
+          },
+          {
+            "atPct": 0.52,
+            "position": [
+              1.25,
+              1.15,
+              1.65
+            ],
+            "lookAt": [
+              0.05,
+              0.12,
+              0.0
+            ],
+            "focalLengthMm": 62,
+            "easing": "easeInOut"
+          },
+          {
+            "atPct": 1.0,
+            "position": [
+              -1.15,
+              1.45,
+              2.15
+            ],
+            "lookAt": [
+              0.0,
+              0.05,
+              0.0
+            ],
+            "focalLengthMm": 48,
+            "easing": "easeInOut"
+          }
+        ]
+      },
+      "layers": [
+        {
+          "id": "b1-kicker",
+          "kind": "text",
+          "name": "Beat 1 kicker",
+          "layerRole": "content",
+          "text": "G5 \u00b7 MANIFOLD WASM + PIPE DSL",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 11.5,
+          "z": 40,
+          "widthPct": 86,
+          "align": "center",
+          "fontSizeMu": 2.0,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#E5B95C",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.05
+        },
+        {
+          "id": "b1-title",
+          "kind": "text",
+          "name": "Beat 1 title",
+          "layerRole": "content",
+          "text": "13-Line Gear Train",
+          "textRole": "title",
+          "x": 50,
+          "y": 16.5,
+          "z": 42,
+          "widthPct": 88,
+          "align": "center",
+          "fontSizeMu": 5.4,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F8FAFC",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.14
+        },
+        {
+          "id": "b1-hero-gears",
+          "kind": "model3d",
+          "name": "Parametric gear train assembly",
+          "layerRole": "content",
+          "assembly3d": "ParametricScript3D",
+          "parametricScript3d": "# Beat 1: Meshing involute gear train, helical bolt & instanced corner posts\nsmooth(35)\n_bevel = 0.04\nplate = box(4.2, 2.4, 0.36, z0=0) | bevel(\"top_rim\", _bevel, segs=2) | cut(cyl(0.45, 0.6, segs=48, z0=-0.1)) | mat(\"brushed_steel\", roughness=0.28)\n_post = cyl(0.09, 0.36, segs=20, z0=0.34)\ninst(_post, at=[(1.6, 0.85, 0), (-1.6, 0.85, 0), (1.6, -0.85, 0), (-1.6, -0.85, 0)], name=\"post\")\ndrive1 = gear(24, m=0.1, h=0.28, bore=0.32, z0=0.40) | mat(\"brass\")\ndrive2 = gear(12, m=0.1, h=0.28, bore=0.16, z0=0.40) | rot(0, 0, 15) | move(1.8, 0, 0) | mat(\"copper\")\ncrown = gear(16, m=0.1, h=0.24, bore=0.22, z0=0.40) | rot(0, 0, 11.25) | move(-1.35, 0.72, 0) | mat(\"gold\")\n_shank = thread(0.16, 0.21, 0.08, 6, segs=24, z0=0.32)\nbolt = _shank | add(cyl(0.32, 0.16, segs=6, z0=0.78)) | mat(\"chrome\")\nbridge = box(2.4, 0.34, 0.16, at=(0.9, 0, 0.86)) | bevel(\"top_rim\", 0.02, segs=2) | mat(\"steel\")\ngroup(\"caliber\", [\"drive1\", \"drive2\", \"crown\", \"bolt\", \"bridge\"], pivot=(0, 0, 0.40))",
+          "x": 50,
+          "y": 52,
+          "z": 10,
+          "widthPct": 90,
+          "scale": 1.15,
+          "rot3dX": 22,
+          "rot3dY": -18,
+          "castShadow3d": true,
+          "renderPlane": "behind2d",
+          "envPreset": "luxuryStripStudio",
+          "envIntensity": 1.15,
+          "explodeProgress": 0,
+          "pbr": {
+            "preset": "brushed_steel",
+            "brush": "straight",
+            "wear": 0.18,
+            "roughVar": 0.2
+          },
+          "glbNodeOverrides": [
+            {
+              "nodeName": "plate",
+              "pbr": {
+                "preset": "brushed_steel",
+                "brush": "straight",
+                "wear": 0.25,
+                "dirt": 0.2
+              }
+            },
+            {
+              "nodeName": "drive1",
+              "spinAxis": "y",
+              "spinSpeed": 1.2,
+              "explode": {
+                "offset": [
+                  0.0,
+                  0.35,
+                  0.0
+                ],
+                "startPct": 0.05,
+                "endPct": 0.75,
+                "easing": "expoInOut"
+              },
+              "pbr": {
+                "preset": "brass",
+                "brush": "spun",
+                "wear": 0.15
+              }
+            },
+            {
+              "nodeName": "drive2",
+              "coupledToPartId": "drive1",
+              "gearRatio": -2.0,
+              "spinAxis": "y",
+              "explode": {
+                "offset": [
+                  0.18,
+                  0.55,
+                  0.0
+                ],
+                "startPct": 0.1,
+                "endPct": 0.8,
+                "easing": "expoInOut"
+              },
+              "pbr": {
+                "preset": "copper",
+                "brush": "sunburst",
+                "wear": 0.18
+              }
+            },
+            {
+              "nodeName": "crown",
+              "coupledToPartId": "drive1",
+              "gearRatio": -1.5,
+              "spinAxis": "y",
+              "explode": {
+                "offset": [
+                  -0.15,
+                  0.45,
+                  0.0
+                ],
+                "startPct": 0.12,
+                "endPct": 0.82,
+                "easing": "expoInOut"
+              },
+              "pbr": {
+                "preset": "gold",
+                "brush": "sunburst",
+                "wear": 0.12
+              }
+            },
+            {
+              "nodeName": "bolt",
+              "spinAxis": "y",
+              "spinSpeed": 2.4,
+              "explode": {
+                "offset": [
+                  0.0,
+                  0.95,
+                  0.0
+                ],
+                "startPct": 0.0,
+                "endPct": 0.7,
+                "easing": "expoInOut"
+              },
+              "pbr": {
+                "preset": "chrome",
+                "wear": 0.08
+              }
+            },
+            {
+              "nodeName": "bridge",
+              "explode": {
+                "offset": [
+                  0.0,
+                  0.72,
+                  0.0
+                ],
+                "startPct": 0.15,
+                "endPct": 0.85,
+                "easing": "expoInOut"
+              },
+              "pbr": {
+                "preset": "steel",
+                "brush": "straight",
+                "wear": 0.22
+              }
+            }
+          ],
+          "motionKeyframes": [
+            {
+              "id": "b1-exp-0",
+              "timeSec": 0.4,
+              "channel": "explodeProgress",
+              "value": 0.0,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b1-exp-1",
+              "timeSec": 2.6,
+              "channel": "explodeProgress",
+              "value": 1.0,
+              "easing": "expoInOut"
+            },
+            {
+              "id": "b1-exp-2",
+              "timeSec": 4.9,
+              "channel": "explodeProgress",
+              "value": 0.0,
+              "easing": "expoInOut"
+            }
+          ],
+          "entrance": "none",
+          "inSec": 0
+        },
+        {
+          "id": "b1-caption",
+          "kind": "text",
+          "name": "Beat 1 caption",
+          "layerRole": "content",
+          "text": "Involute gear(), helical thread(), inst() posts & glbNodeOverrides coupling",
+          "textRole": "caption",
+          "x": 50,
+          "y": 88,
+          "z": 40,
+          "widthPct": 82,
+          "align": "center",
+          "fontSizeMu": 2.3,
+          "fontWeight": 500,
+          "colorTone": "custom",
+          "customColor": "#CBD5E1",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.35
+        }
+      ]
+    },
+    {
+      "id": "beat-2-pbr-vault",
+      "role": "mechanism",
+      "displayName": "02 \u2014 Zero-UV Procedural PBR & Conductor Vault",
+      "durationSec": 5.0,
+      "layout": "solo",
+      "isHero": false,
+      "transitionOut": "verticalEditorialPush",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "solid",
+        "preset": "solidColor",
+        "customBgColor": "#0A0E16",
+        "stageMood": "studioCycloramaDark",
+        "envPreset": "highContrastChrome",
+        "envIntensity": 1.1,
+        "envBounceColor": "#E5B95C",
+        "envBounceIntensity": 0.45
+      },
+      "camera": {
+        "preset": "isometricLeft",
+        "move": "orbitLeft",
+        "moveAmount": 0.35,
+        "splineStops": [
+          {
+            "atPct": 0.0,
+            "position": [
+              -1.2,
+              1.55,
+              2.25
+            ],
+            "lookAt": [
+              0.0,
+              0.05,
+              0.0
+            ],
+            "focalLengthMm": 46,
+            "easing": "easeInOut"
+          },
+          {
+            "atPct": 1.0,
+            "position": [
+              1.3,
+              1.35,
+              2.15
+            ],
+            "lookAt": [
+              0.0,
+              0.05,
+              0.0
+            ],
+            "focalLengthMm": 52,
+            "easing": "easeInOut"
+          }
+        ]
+      },
+      "layers": [
+        {
+          "id": "b2-kicker",
+          "kind": "text",
+          "name": "Beat 2 kicker",
+          "layerRole": "content",
+          "text": "G7 \u00b7 ZERO-UV PROCEDURAL PBR",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 11.5,
+          "z": 40,
+          "widthPct": 86,
+          "align": "center",
+          "fontSizeMu": 2.0,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#60A5FA",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.05
+        },
+        {
+          "id": "b2-title",
+          "kind": "text",
+          "name": "Beat 2 title",
+          "layerRole": "content",
+          "text": "Zero Textures. Pure Math.",
+          "textRole": "title",
+          "x": 50,
+          "y": 16.5,
+          "z": 42,
+          "widthPct": 88,
+          "align": "center",
+          "fontSizeMu": 5.0,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#F8FAFC",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.14
+        },
+        {
+          "id": "b2-pbr-tray",
+          "kind": "model3d",
+          "name": "6-material PBR specimen tray",
+          "layerRole": "content",
+          "assembly3d": "ParametricScript3D",
+          "parametricScript3d": "# Beat 2: Zero-UV procedural PBR specimens on a beveled concrete plinth\nsmooth(40)\nplinth = box(3.6, 2.4, 0.24, z0=0) | bevel(\"top_rim\", 0.04, segs=2) | mat(\"concrete\")\nspec_gold = sphere(0.42, segs=48, rings=24, at=(-1.1, 0.55, 0.66)) | mat(\"gold\")\nspec_steel = cyl(0.38, 0.82, segs=48, at=(0.0, 0.55, 0.65)) | bevel(\"top_rim\", 0.05, segs=3) | mat(\"brushed_steel\")\nspec_ruby = sphere(0.42, segs=48, rings=24, at=(1.1, 0.55, 0.66)) | mat(\"glass\")\nspec_marble = torus(0.34, 0.13, segs=48, rings=24, rot=(70, 0, 20), at=(-1.1, -0.58, 0.64)) | mat(\"marble\")\nspec_wood = box(0.76, 0.76, 0.76, at=(0.0, -0.58, 0.62)) | bevel(\"all\", 0.06, segs=2) | mat(\"wood\")\nspec_copper = sphere(0.42, segs=48, rings=24, at=(1.1, -0.58, 0.66)) | mat(\"copper\")",
+          "x": 50,
+          "y": 52,
+          "z": 10,
+          "widthPct": 90,
+          "scale": 1.15,
+          "rot3dX": 26,
+          "rot3dY": 12,
+          "castShadow3d": true,
+          "renderPlane": "behind2d",
+          "envPreset": "highContrastChrome",
+          "envIntensity": 1.1,
+          "glbNodeOverrides": [
+            {
+              "nodeName": "plinth",
+              "pbr": {
+                "preset": "concrete",
+                "pattern": "noise",
+                "patternScale": 4.0,
+                "bump": 0.3,
+                "dirt": 0.35
+              }
+            },
+            {
+              "nodeName": "spec_gold",
+              "spinAxis": "y",
+              "spinSpeed": 0.6,
+              "pbr": {
+                "preset": "gold",
+                "brush": "sunburst",
+                "wear": 0.25,
+                "roughVar": 0.3
+              }
+            },
+            {
+              "nodeName": "spec_steel",
+              "spinAxis": "y",
+              "spinSpeed": -0.5,
+              "pbr": {
+                "preset": "brushed_steel",
+                "brush": "spun",
+                "wear": 0.35,
+                "dirt": 0.25,
+                "roughVar": 0.3
+              }
+            },
+            {
+              "nodeName": "spec_ruby",
+              "pbr": {
+                "preset": "glass",
+                "depth": 0.45,
+                "ior": 1.77,
+                "thickness": 1.2,
+                "attenuationColor": "#D90429",
+                "attenuationDistance": 0.55,
+                "clearcoat": 1.0
+              }
+            },
+            {
+              "nodeName": "spec_marble",
+              "spinAxis": "y",
+              "spinSpeed": 0.45,
+              "pbr": {
+                "preset": "marble",
+                "pattern": "marble",
+                "patternScale": 3.5,
+                "color2": "#334155",
+                "bump": 0.2,
+                "clearcoat": 0.6
+              }
+            },
+            {
+              "nodeName": "spec_wood",
+              "spinAxis": "y",
+              "spinSpeed": 0.35,
+              "pbr": {
+                "preset": "walnut",
+                "pattern": "wood",
+                "patternScale": 5.0,
+                "plank": 0.22,
+                "bump": 0.35,
+                "wear": 0.2
+              }
+            },
+            {
+              "nodeName": "spec_copper",
+              "spinAxis": "y",
+              "spinSpeed": -0.6,
+              "pbr": {
+                "preset": "copper",
+                "pattern": "voronoi",
+                "patternScale": 6.5,
+                "bump": 0.35,
+                "wear": 0.3
+              }
+            }
+          ],
+          "entrance": "none",
+          "inSec": 0
+        },
+        {
+          "id": "b2-caption",
+          "kind": "text",
+          "name": "Beat 2 caption",
+          "layerRole": "content",
+          "text": "Gold \u00b7 Brushed Steel \u00b7 Beer's-Law Ruby \u00b7 Marble \u00b7 Walnut Planks \u00b7 Voronoi Copper",
+          "textRole": "caption",
+          "x": 50,
+          "y": 88,
+          "z": 40,
+          "widthPct": 86,
+          "align": "center",
+          "fontSizeMu": 2.2,
+          "fontWeight": 500,
+          "colorTone": "custom",
+          "customColor": "#CBD5E1",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.3
+        }
+      ]
+    },
+    {
+      "id": "beat-3-physical-sky",
+      "role": "mechanism",
+      "displayName": "03 \u2014 Physical Sky Dome & Organic Loft/Revolve/Deform",
+      "durationSec": 5.0,
+      "layout": "solo",
+      "isHero": false,
+      "transitionOut": "baselineMaskWipe",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "solid",
+        "preset": "solidColor",
+        "customBgColor": "#101828",
+        "stageMood": "studioCycloramaDark",
+        "envPreset": "physicalSky",
+        "envIntensity": 1.15
+      },
+      "camera": {
+        "preset": "orbitSweep",
+        "move": "orbitRight",
+        "moveAmount": 0.45,
+        "splineStops": [
+          {
+            "atPct": 0.0,
+            "position": [
+              1.45,
+              0.95,
+              2.25
+            ],
+            "lookAt": [
+              0.0,
+              0.15,
+              0.0
+            ],
+            "focalLengthMm": 42,
+            "easing": "easeInOut"
+          },
+          {
+            "atPct": 1.0,
+            "position": [
+              -1.35,
+              1.35,
+              2.2
+            ],
+            "lookAt": [
+              0.0,
+              0.15,
+              0.0
+            ],
+            "focalLengthMm": 48,
+            "easing": "easeInOut"
+          }
+        ]
+      },
+      "layers": [
+        {
+          "id": "b3-kicker",
+          "kind": "text",
+          "name": "Beat 3 kicker",
+          "layerRole": "content",
+          "text": "G7 \u00b7 ENVPRESET: PHYSICALSKY",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 11.5,
+          "z": 40,
+          "widthPct": 86,
+          "align": "center",
+          "fontSizeMu": 2.0,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#FDE68A",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.05
+        },
+        {
+          "id": "b3-title",
+          "kind": "text",
+          "name": "Beat 3 title",
+          "layerRole": "content",
+          "text": "Rayleigh Sky & Deform",
+          "textRole": "title",
+          "x": 50,
+          "y": 16.5,
+          "z": 42,
+          "widthPct": 88,
+          "align": "center",
+          "fontSizeMu": 5.0,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#FFFFFF",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.14
+        },
+        {
+          "id": "b3-sky-sculpture",
+          "kind": "model3d",
+          "name": "Organic loft, revolve & twist sculpture",
+          "layerRole": "content",
+          "assembly3d": "ParametricScript3D",
+          "parametricScript3d": "# Beat 3: Physical Sky + organic revolve vessel, lofted pedestal & twisted brass spire\nsmooth(40)\nbase = loft([(0.0, [(-1.3, -1.3), (1.3, -1.3), (1.3, 1.3), (-1.3, 1.3)]), (0.28, [(-1.05, -1.05), (1.05, -1.05), (1.05, 1.05), (-1.05, 1.05)])], segs=24) | mat(\"alpine\")\nvessel = revolve([(0.0, 0.28), (0.36, 0.28), (0.58, 0.62), (0.42, 1.18), (0.24, 1.48), (0.32, 1.65), (0.0, 1.65)], segs=56) | mat(\"ceramic\")\nring = torus(0.72, 0.06, segs=56, rings=20, rot=(68, 18, 0), at=(0, 0, 0.98)) | mat(\"chrome\")\nspire = box(0.24, 0.24, 1.25, z0=0.28) | deform(\"twist\", axis=\"z\", angle=110) | move(0.95, 0.2, 0) | mat(\"gold\")\npillar = box(0.24, 0.24, 1.05, z0=0.28) | deform(\"bend\", axis=\"z\", angle=28) | move(-0.95, -0.15, 0) | mat(\"aluminum\")\ngroup(\"sculpture\", [\"vessel\", \"ring\", \"spire\", \"pillar\"], pivot=(0, 0, 0.95))",
+          "x": 50,
+          "y": 53,
+          "z": 10,
+          "widthPct": 90,
+          "scale": 1.12,
+          "rot3dX": 14,
+          "rot3dY": -22,
+          "castShadow3d": true,
+          "renderPlane": "behind2d",
+          "envPreset": "physicalSky",
+          "envIntensity": 1.15,
+          "glbNodeOverrides": [
+            {
+              "nodeName": "base",
+              "pbr": {
+                "preset": "alpine",
+                "pattern": "alpine",
+                "patternScale": 2.5,
+                "bump": 0.4
+              }
+            },
+            {
+              "nodeName": "vessel",
+              "pbr": {
+                "preset": "ceramic",
+                "clearcoat": 0.85,
+                "wear": 0.1
+              }
+            },
+            {
+              "nodeName": "ring",
+              "spinAxis": "y",
+              "spinSpeed": 0.9,
+              "pbr": {
+                "preset": "chrome"
+              }
+            },
+            {
+              "nodeName": "spire",
+              "spinAxis": "y",
+              "spinSpeed": -0.5,
+              "pbr": {
+                "preset": "gold",
+                "wear": 0.15
+              }
+            },
+            {
+              "nodeName": "pillar",
+              "pbr": {
+                "preset": "aluminum",
+                "brush": "straight",
+                "wear": 0.2
+              }
+            }
+          ],
+          "entrance": "none",
+          "inSec": 0
+        },
+        {
+          "id": "b3-caption",
+          "kind": "text",
+          "name": "Beat 3 caption",
+          "layerRole": "content",
+          "text": "Rayleigh/Mie sky dome + 3-point studio rig over loft(), revolve() & deform()",
+          "textRole": "caption",
+          "x": 50,
+          "y": 88,
+          "z": 40,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 2.25,
+          "fontWeight": 500,
+          "colorTone": "custom",
+          "customColor": "#E2E8F0",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.3
+        }
+      ]
+    },
+    {
+      "id": "beat-4-preflight-trap",
+      "role": "cta",
+      "displayName": "04 \u2014 Pre-Flight Inspector Trap (near_miss + missed_cut)",
+      "durationSec": 4.5,
+      "layout": "cta",
+      "isHero": true,
+      "transitionOut": "baselineMaskWipe",
+      "voiceoverLine": "",
+      "backgroundOverride": {
+        "enabled": true,
+        "family": "solid",
+        "preset": "solidColor",
+        "customBgColor": "#0C0A09",
+        "stageMood": "studioCycloramaDark",
+        "envPreset": "warmEditorial",
+        "envIntensity": 1.05
+      },
+      "camera": {
+        "preset": "frontClean",
+        "move": "pushIn",
+        "moveAmount": 0.3,
+        "splineStops": [
+          {
+            "atPct": 0.0,
+            "position": [
+              0.95,
+              1.05,
+              2.35
+            ],
+            "lookAt": [
+              0.15,
+              0.05,
+              0.0
+            ],
+            "focalLengthMm": 45,
+            "easing": "easeInOut"
+          },
+          {
+            "atPct": 1.0,
+            "position": [
+              0.65,
+              0.72,
+              1.55
+            ],
+            "lookAt": [
+              0.22,
+              0.08,
+              0.0
+            ],
+            "focalLengthMm": 65,
+            "easing": "expoOut"
+          }
+        ]
+      },
+      "layers": [
+        {
+          "id": "b4-kicker",
+          "kind": "text",
+          "name": "Beat 4 kicker",
+          "layerRole": "content",
+          "text": "G6 \u00b7 PRE-FLIGHT INSPECTOR TRAP",
+          "textRole": "monoLabel",
+          "x": 50,
+          "y": 11.5,
+          "z": 40,
+          "widthPct": 86,
+          "align": "center",
+          "fontSizeMu": 2.0,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#F59E0B",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.05
+        },
+        {
+          "id": "b4-title",
+          "kind": "text",
+          "name": "Beat 4 title",
+          "layerRole": "content",
+          "text": "Catch Gaps In <2ms",
+          "textRole": "title",
+          "x": 50,
+          "y": 16.5,
+          "z": 42,
+          "widthPct": 88,
+          "align": "center",
+          "fontSizeMu": 5.2,
+          "fontWeight": 800,
+          "colorTone": "custom",
+          "customColor": "#FAFAF9",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.14
+        },
+        {
+          "id": "b4-mug-trap",
+          "kind": "model3d",
+          "name": "Ceramic mug with intentional near_miss and missed_cut",
+          "layerRole": "content",
+          "assembly3d": "ParametricScript3D",
+          "parametricScript3d": "# Beat 4: Intentional near_miss (0.006 gap on handle) + missed_cut (off-target tool)\nsmooth(35)\n_cup_outer = cyl(0.50, 1.10, segs=48, z0=0) | bevel(\"top_rim\", 0.03, segs=2)\ncup = _cup_outer | cut(cyl(0.43, 1.10, segs=48, z0=0.10)) | cut(box(0.2, 0.2, 0.2, at=(6.0, 6.0, 6.0))) | mat(\"ceramic\")\nhandle = torus(0.32, 0.065, segs=36, rings=16, rot=(90, 0, 0), at=(0.891, 0, 0.56)) | mat(\"gold\")\nsaucer = cyl(0.86, 0.08, segs=48, z0=-0.08) | bevel(\"top_rim\", 0.025, segs=2) | mat(\"walnut\")",
+          "x": 50,
+          "y": 53,
+          "z": 10,
+          "widthPct": 86,
+          "scale": 1.08,
+          "rot3dX": 16,
+          "rot3dY": -25,
+          "castShadow3d": true,
+          "renderPlane": "behind2d",
+          "envPreset": "warmEditorial",
+          "envIntensity": 1.05,
+          "glbNodeOverrides": [
+            {
+              "nodeName": "cup",
+              "pbr": {
+                "preset": "ceramic",
+                "clearcoat": 0.8
+              }
+            },
+            {
+              "nodeName": "handle",
+              "pbr": {
+                "preset": "gold",
+                "wear": 0.15
+              }
+            },
+            {
+              "nodeName": "saucer",
+              "pbr": {
+                "preset": "walnut",
+                "pattern": "wood",
+                "patternScale": 4.0,
+                "bump": 0.25
+              }
+            }
+          ],
+          "entrance": "none",
+          "inSec": 0
+        },
+        {
+          "id": "b4-caption",
+          "kind": "text",
+          "name": "Beat 4 caption",
+          "layerRole": "content",
+          "text": "Handle floats 0.006 off cup (near_miss) + off-target box cut (missed_cut)",
+          "textRole": "caption",
+          "x": 50,
+          "y": 88,
+          "z": 40,
+          "widthPct": 84,
+          "align": "center",
+          "fontSizeMu": 2.25,
+          "fontWeight": 500,
+          "colorTone": "custom",
+          "customColor": "#D6D3D1",
+          "entrance": "editorialMaskSlide",
+          "easing": "expoOut",
+          "inSec": 0.3
+        }
+      ]
+    }
+  ]
+}
