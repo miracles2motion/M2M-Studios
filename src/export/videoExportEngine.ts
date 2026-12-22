@@ -100,7 +100,7 @@ import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploa
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
-import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState } from '../stage/three/materials3d';
+import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes } from '../stage/three/materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { takeWasmFallbackWarnings } from '../stage/three/wasmFallback';
@@ -594,6 +594,9 @@ export class OffscreenThreeExportRig {
     }
     this.fgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
     this.bgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
+
+    // v0.14.4 (G7): effective physical-sky env at document or layer level.
+    let physicalSkyNeeded = reflectionEnv === 'physicalSky';
     const lighting = resolveLightingRig(doc.background.lightingRig);
     this.fillLight.intensity = lighting.fillIntensity;
     this.keyLight.intensity = lighting.keyIntensity;
@@ -780,7 +783,9 @@ export class OffscreenThreeExportRig {
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
-      applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
+      const effEnv = layerReflectionPreset(layer, doc.background);
+      if (effEnv === 'physicalSky') physicalSkyNeeded = true;
+      applyEnvironmentToGroup(entry.group, effEnv, layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
       else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer);
     }
@@ -812,7 +817,9 @@ export class OffscreenThreeExportRig {
       const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect, { portraitFit: true });
       entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
       entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
-      applyEnvironmentToGroup(entry.group, layerReflectionPreset(layer, doc.background), doc.background.envIntensity, resolveEnvBounce(doc.background));
+      const effEnv = layerReflectionPreset(layer, doc.background);
+      if (effEnv === 'physicalSky') physicalSkyNeeded = true;
+      applyEnvironmentToGroup(entry.group, effEnv, doc.background.envIntensity, resolveEnvBounce(doc.background));
       poseRigGroup3d(entry.group, colored, layer, localSec);
       if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
@@ -835,8 +842,19 @@ export class OffscreenThreeExportRig {
       }
     }
 
+    // v0.14.4 (G7): install/remove the shared physical-sky dome + studio rig.
+    const skyBackground = this.bgScene;
+    const skyForeground = this.fgScene;
+    const skyBoundsGroup = this.layersGroup;
+    if (skyBackground && skyForeground && skyBoundsGroup) {
+      syncPhysicalSkyScenes({ background: skyBackground, foreground: skyForeground }, physicalSkyNeeded, () => {
+        skyBoundsGroup.updateWorldMatrix(true, true);
+        return new THREE.Box3().setFromObject(skyBoundsGroup);
+      });
+    }
+    const skyOn = plane !== 'above2d' && physicalSkyNeeded && silState === 'normal';
     this.renderer.clear(true, true, true);
-    if (this.worldBgGroup.visible || (this.splatBgGroup?.visible ?? false)) {
+    if (this.worldBgGroup.visible || (this.splatBgGroup?.visible ?? false) || skyOn) {
       this.renderer.render(this.bgScene, this.bgCamera);
       this.renderer.clearDepth();
     }

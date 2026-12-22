@@ -277,6 +277,26 @@ function buildGeneratedEnumIndex() {
     })(),
     // Macro 3D (v0.13.5-7): keep the index in lockstep with the validator.
     envPreset: extractEnumValues(src, 'envPresetSchema'),
+    // Zero-UV procedural PBR (v0.14 G7): pbr.preset / pbr.pattern / pbr.brush,
+    // scoped to the pbrOverridesSchema block (multi-line `z\n .enum([...])`).
+    'pbr.preset': (() => {
+      const i = src.indexOf('export const pbrOverridesSchema');
+      const block = i >= 0 ? src.slice(i, src.indexOf('export type PbrOverrides', i)) : '';
+      const m = block.match(/preset:\s*z\s*\.enum\(\[([^\]]+)\]\)/);
+      return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : null;
+    })(),
+    'pbr.pattern': (() => {
+      const i = src.indexOf('export const pbrOverridesSchema');
+      const block = i >= 0 ? src.slice(i, src.indexOf('export type PbrOverrides', i)) : '';
+      const m = block.match(/pattern:\s*z\s*\.enum\(\[([^\]]+)\]\)/);
+      return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : null;
+    })(),
+    'pbr.brush': (() => {
+      const i = src.indexOf('export const pbrOverridesSchema');
+      const block = i >= 0 ? src.slice(i, src.indexOf('export type PbrOverrides', i)) : '';
+      const m = block.match(/brush:\s*z\s*\.enum\(\[([^\]]+)\]\)/);
+      return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : null;
+    })(),
     material3d: extractEnumValues(src, 'material3dPresetSchema'),
     glbClipMode: fieldEnum('glbClipMode'),
     cameraMove: extractEnumValues(src, 'cameraMoveSchema'),

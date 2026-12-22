@@ -1,6 +1,6 @@
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.14.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -97,7 +97,7 @@ whatever you were given; never guess field names you have not seen.
 - **Camera-Safe Framing Lock:** reading text always stays inside `3–97% × 4–96%` after `camera.zoom`/moves/path stops are applied.
 - **Lossless Sanitizer + Single-Shot Vision Critic:** zero silent layer deletions, circular intent preserved as circles, Plan-UI copy blocked; visual review = one contact-sheet pass with ≤3 findings repaired through `replaceBeatAtomic` (single-Undo + auto-rollback) — no blind text-only per-beat Judge loops.
 - **Skill v2.1:** orientation-polymorphic packages (`grid.byAspectRatio`, `plates[].flow`, `responsive` component sizing, `visualCriticRubric`, `maxHeadlineWordsByAspectRatio`); v2.0 stays fully compatible.
-- **v0.13.3 shipped:** Multi-Beat Batch Build (`composeBeatsFromSceneTrees`, 3–5 beats/call, default ON) + Token/Request Budget HUD with honest per-call token/cached telemetry and immediate daily-429 halts; single-call Beat-1 Look-Dev (`generateBeatLookDevStudies`, 2–3 compiled studies behind a +1-call toggle); Role-Based Multi-Model Routing (Planner/Builder/Vision-Critic roles in BYOK Vault, `role`/`provider`/`model` on every flight-log entry); official MCP Server `@m2m-studio/mcp-server` (`npm run mcp:stdio` / `npm run mcp:http` → `POST /mcp`, 13 tools · 6 resources · 4 prompts).
+- **v0.13.3 shipped:** Multi-Beat Batch Build (`composeBeatsFromSceneTrees`, 3–5 beats/call, default ON) + Token/Request Budget HUD with honest per-call token/cached telemetry and immediate daily-429 halts; single-call Beat-1 Look-Dev (`generateBeatLookDevStudies`, 2–3 compiled studies behind a +1-call toggle); Role-Based Multi-Model Routing (Planner/Builder/Vision-Critic roles in BYOK Vault, `role`/`provider`/`model` on every flight-log entry); official MCP Server `@m2m-studio/mcp-server` (`npm run mcp:stdio` / `npm run mcp:http` → `POST /mcp`, 15 tools · 6 resources · 4 prompts).
 - **v0.13.5–v0.13.7 shipped (Macro 3D):** centripetal `camera.splineStops` macro lens stops + adaptive near/far planes + live `lookAtTarget`/`focusTarget` rig + Group3D exploded assembly (`explode`/`explodeProgress`/part keyframes/gear coupling) (v0.13.5); deterministic CustomGlb clip scrubbing (`glbClipName/Index/Progress/Mode/Speed`) + named sub-mesh `glbNodeOverrides` (v0.13.6); Advanced Engine macro camera rows, Explode Progress slider + keyframe action, PBR (anisotropy/ior/thickness/attenuation/dispersion) + machined surface-pattern presets, GLB scene-graph tree, and the `inspectLayer` agent read op returning real GLB node/clip names (v0.13.7).
 
 ## 4. How the human uses your JSON

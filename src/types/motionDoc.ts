@@ -317,7 +317,9 @@ export const primitive3dShapeSchema = z.enum([
   'roundedCube', 'sphere', 'cylinder', 'coin', 'torus', 'torusKnot', 'capsule', 'plane', 'phone',
 ]);
 export type Primitive3DShape = z.infer<typeof primitive3dShapeSchema>;
-export const envPresetSchema = z.enum(['studioSoftbox', 'highContrastChrome', 'warmEditorial', 'darkNeon', 'luxuryStripStudio']);
+// physicalSky (v0.14, spec §3.2/§3.2b): Rayleigh/Mie sky + studio rig — promised by the
+// guide since Wave 2, so the validator must accept it at background, beat override and layer.
+export const envPresetSchema = z.enum(['studioSoftbox', 'highContrastChrome', 'warmEditorial', 'darkNeon', 'luxuryStripStudio', 'physicalSky']);
 export type EnvPreset = z.infer<typeof envPresetSchema>;
 
 export const primitive3dFaceSchema = z.enum(['front', 'back', 'left', 'right', 'top', 'bottom']);

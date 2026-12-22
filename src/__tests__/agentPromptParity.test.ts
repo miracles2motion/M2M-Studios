@@ -6,6 +6,7 @@ import {
   componentSlotSchema,
   lightingRigSchema,
   layerEasingSchema,
+  envPresetSchema,
   material3dPresetSchema,
   primitive3dShapeSchema,
 } from '../types/motionDoc';
@@ -21,6 +22,9 @@ describe('In-App Agent Prompt Parity with Engine Capabilities', () => {
     for (const preset of material3dPresetSchema.options) expect(prompt).toContain(preset);
     for (const shape of primitive3dShapeSchema.options) expect(prompt).toContain(shape);
     for (const rig of lightingRigSchema.options) expect(prompt).toContain(rig);
+    // envPreset must carry every value from envPresetSchema — including the
+    // v0.14.4 physicalSky entry (UI prompt and schema stay in lockstep).
+    for (const preset of envPresetSchema.options) expect(prompt).toContain(preset);
     for (const field of componentSlotSchema.shape.field.options) expect(prompt).toContain(field);
   });
 
