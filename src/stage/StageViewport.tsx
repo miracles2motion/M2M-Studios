@@ -6,7 +6,8 @@ import { containerBoxPx, containerChildren, containerParent, containerRadius, co
 import { fitStageFrame } from './stageFrameFit';
 import { resolveEditorBeatTime } from './stageTime';
 import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, hasVolumetric3dBeat, model3dHasRenderableSource, wantsThreePassCanvas } from './three/renderPlanes3d';
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { compileParametric, parametricCompileEpoch, parametricCompileState, subscribeParametricCompile } from '../parametric/sceneBridge';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { computeParticles2D, particle2dGlyphGeometry, particle2dUsesCustomGeometry } from './particle2dEngine';
 import { clampTextBoxRadius, measureTextBox, metricTextGeometry, resolveTextLineHeight } from './textMeasure';
 import {
@@ -870,6 +871,38 @@ function stageMotionBlurPlan(layer: StageLayer, doc: MotionDoc, beat: BeatNode, 
 function MotionBlurGhostVisuals({ plan, baseScale, layer, doc, palette, mu, localTimeSec, localProgress, siblings, beat, beatDurationSec }: { plan: NonNullable<ReturnType<typeof stageMotionBlurPlan>>; baseScale: number; layer: StageLayer; doc: MotionDoc; palette: AccessibleStagePalette; mu: number; localTimeSec: number; localProgress: number; siblings: StageLayer[]; beat: BeatNode; beatDurationSec: number }) {
   if (layer.kind === 'model3d' || layer.kind === 'media' || layer.kind === 'rig_anchor' || !plan.ghosts.length) return null;
   return <>{plan.ghosts.map((ghost, i) => <div key={`blur-${i}`} aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', opacity: Math.min(0.22, ghost.weight * 0.18), transform: `translate(${ghost.dxPx / Math.max(0.001, baseScale)}px, ${ghost.dyPx / Math.max(0.001, baseScale)}px) rotate(${ghost.rotDeg}deg) scale(${ghost.scale})`, transformOrigin: 'center' }}><StageLayerVisual layer={layer} doc={doc} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={true} isEditing={false} siblings={siblings} beat={beat} beatDurationSec={beatDurationSec} /></div>)}</>;
+}
+
+/**
+ * v0.14.6: lightweight compiling/error state for a ParametricScript3D slot.
+ * Subscribes to sceneBridge compile settles — returns null once the Worker
+ * answers so the WebGL render takes over with no stale overlay.
+ */
+function ParametricCompilingChip({ script }: { script: string }) {
+  const epoch = useSyncExternalStore(subscribeParametricCompile, parametricCompileEpoch, () => 0);
+  const state = parametricCompileState(script);
+  useEffect(() => {
+    if (state === 'pending' && script) void compileParametric(script);
+  }, [state, script, epoch]);
+  if (state === 'ready') return null;
+  if (state === 'error') {
+    return (
+      <span
+        data-m2m-parametric-state="error"
+        style={{ fontSize: '10px', letterSpacing: '0.06em', color: 'var(--m2m-text-secondary)', opacity: 0.85 }}
+      >
+        SCRIPT ERROR — SEE PROPS
+      </span>
+    );
+  }
+  return (
+    <span
+      data-m2m-parametric-state="compiling"
+      style={{ fontSize: '10px', letterSpacing: '0.08em', color: 'var(--m2m-text-secondary)', opacity: 0.65 }}
+    >
+      COMPILING SCRIPT…
+    </span>
+  );
 }
 
 export function StageLayerVisual({
@@ -2078,7 +2111,60 @@ export function StageLayerVisual({
   if (layer.kind === 'model3d') {
     const hMul = clamp(layer.heightScale ?? 1, 0.1, 2.8);
     if (webGlActive && (!editorCanvas || model3dHasRenderableSource(layer))) {
-      return <div style={{ width: '100%', height: `${mu * 22 * hMul}px`, borderRadius: '12px' }} />;
+      return (
+        <div
+          style={{
+            width: '100%',
+            height: `${mu * 22 * hMul}px`,
+            borderRadius: '12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {/* v0.14.6: subtle compiling state while the worker first builds the script. */}
+          {editorCanvas && layer.assembly3d === 'ParametricScript3D' && (
+            <ParametricCompilingChip script={layer.parametricScript3d ?? ''} />
+          )}
+        </div>
+      );
+    }
+
+    // v0.14.6: ParametricScript3D NEVER shows the GLB-upload placeholder —
+    // only a lightweight compiling/error state until the Worker answers.
+    if (layer.assembly3d === 'ParametricScript3D') {
+      return (
+        <div
+          data-m2m-model-placeholder={editorCanvas ? 'parametric' : undefined}
+          aria-label="Parametric 3D model"
+          style={{
+            width: '100%',
+            height: `${mu * 20 * hMul}px`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderRadius: `${mu * 1.2}px`,
+          }}
+        >
+          <ParametricCompilingChip script={layer.parametricScript3d ?? ''} />
+        </div>
+      );
+    }
+
+    // v0.14.6: the dashed upload slot is strictly for a CustomGlb with no
+    // uploaded bytes — procedural assemblies never ask the human to upload.
+    if (layer.assembly3d !== 'CustomGlb') {
+      return (
+        <div
+          data-m2m-model-placeholder={editorCanvas ? 'procedural' : undefined}
+          aria-label="Procedural 3D model"
+          style={{
+            width: '100%',
+            height: `${mu * 20 * hMul}px`,
+            borderRadius: `${mu * 1.2}px`,
+          }}
+        />
+      );
     }
 
     // Thumbnails stay lightweight; the editor also shows this truthful slot when no model source exists.

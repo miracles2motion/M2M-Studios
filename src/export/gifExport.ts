@@ -19,6 +19,7 @@ import { releasePooledCanvases } from '../stage/matteAdjustment';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { takeWasmFallbackWarnings } from '../stage/three/wasmFallback';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
+import { preloadParametricScripts } from '../parametric/sceneBridge';
 import {
   normalizeMotionDoc,
   resolvePixelDimensions,
@@ -217,6 +218,7 @@ export async function exportAnimatedGif(options: GifExportOptions): Promise<Vide
     await Promise.all(
       [...new Set(doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl!))].map(preloadUserGlb)
     );
+    await preloadParametricScripts(doc); // v0.14.6: settle every script before Frame 0
     await Promise.all(
       doc.beats.flatMap((beat) => beat.layers).filter(isSettleSwarmLayer).map((layer) => prepareSettleBake(layer.particleCount, layer.vectorSeed || 1))
     );
@@ -227,6 +229,8 @@ export async function exportAnimatedGif(options: GifExportOptions): Promise<Vide
       doc.renderMode === 'hybridCinema' ||
       doc.background.family === 'threeWorld' ||
       Boolean(doc.background.splatBackground) ||
+      doc.background.envPreset === 'physicalSky' ||
+      doc.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.envPreset === 'physicalSky') ||
       doc.beats.some((b) => b.layers.some((l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d')));
     const threeRig = any3D ? new OffscreenThreeExportRig(width, height) : null;
     if (threeRig) await threeRig.attachSplatBackground(doc);

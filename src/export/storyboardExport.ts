@@ -3,6 +3,7 @@ import { ensureDocTypeFontsLoaded } from '../fonts/fontRegistry';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { takeWasmFallbackWarnings } from '../stage/three/wasmFallback';
 import { preloadUserGlb } from '../stage/three/uploadedGlb';
+import { preloadParametricScripts } from '../parametric/sceneBridge';
 import {
   normalizeMotionDoc,
   resolvePixelDimensions,
@@ -146,6 +147,7 @@ async function prepareRenderResources(doc: MotionDoc, width: number, height: num
       .filter((l) => l.assembly3d === 'CustomGlb' && l.glbDataUrl)
       .map((l) => preloadUserGlb(l.glbDataUrl!))
   );
+  await preloadParametricScripts(doc); // v0.14.6: settle every script before Frame 0
   await Promise.all(
     doc.beats
       .flatMap((b) => b.layers)
@@ -160,6 +162,8 @@ async function prepareRenderResources(doc: MotionDoc, width: number, height: num
   const needs3D =
     doc.background.family === 'threeWorld' ||
     Boolean(doc.background.splatBackground) ||
+    doc.background.envPreset === 'physicalSky' ||
+    doc.beats.some((beat) => beat.backgroundOverride?.enabled && beat.backgroundOverride.envPreset === 'physicalSky') ||
     doc.beats.some((b) =>
       b.layers.some(
         (l) => l.kind === 'model3d' || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d')

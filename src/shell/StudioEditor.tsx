@@ -789,6 +789,7 @@ export const StudioEditor: React.FC = () => {
                   return (
                     <button
                       key={tab.id}
+                      data-studio-left-tab={tab.id}
                       type="button"
                       onClick={() => setDesktopLeftTab(tab.id)}
                       style={{
@@ -1310,6 +1311,7 @@ export const StudioEditor: React.FC = () => {
                 return (
                   <button
                     key={item.id}
+                    data-studio-left-tab={item.id}
                     type="button"
                     onClick={() => setMobileTab(item.id)}
                     style={{
@@ -1642,6 +1644,7 @@ export const StudioEditor: React.FC = () => {
               return (
                 <button
                   key={item.id}
+                  data-studio-left-tab={item.id}
                   type="button"
                   onClick={() => {
                     setMobileTab(item.id);

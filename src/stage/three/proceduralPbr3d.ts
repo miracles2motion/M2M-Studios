@@ -472,7 +472,15 @@ export function attachProceduralPbr(
       .replace('#include <color_fragment>', `#include <color_fragment>\n${PBR_APPLY_COLOR}`)
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n\troughnessFactor = clamp(roughnessFactor + vPbrRoughDelta, 0.02, 1.0);\n\tmetalnessFactor = clamp(metalnessFactor + vPbrMetalDelta, 0.0, 1.0);'
+        '#include <roughnessmap_fragment>\n\troughnessFactor = clamp(roughnessFactor + vPbrRoughDelta, 0.02, 1.0);'
+      )
+      // v0.14.6: metalnessFactor is declared inside <metalnessmap_fragment>,
+      // which three places AFTER <roughnessmap_fragment> — injecting the metal
+      // delta next to the roughness delta referenced it before declaration and
+      // failed real WebGL shader compilation ("undeclared identifier").
+      .replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\n\tmetalnessFactor = clamp(metalnessFactor + vPbrMetalDelta, 0.0, 1.0);'
       )
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${PBR_APPLY_BUMP}`)
       .replace('#include <emissivemap_fragment>', `${PBR_APPLY_EMISSIVE}\n#include <emissivemap_fragment>`);
