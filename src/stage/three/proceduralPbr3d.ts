@@ -134,6 +134,11 @@ uniform float uPbrWear;
 uniform float uPbrDirt;
 uniform float uPbrRoughVar;
 uniform int uPbrBrush;
+// v0.14.13: 'uPbrBrush' was declared and populated but never read by any
+// chunk, so the brush knob did nothing. These two gate/strength uniforms let
+// PBR_APPLY_COLOR read it (only brushed/anisotropic finishes opt in).
+uniform float uPbrBrushOn;
+uniform float uPbrBrushAmt;
 uniform float uPbrPlank;
 uniform float uPbrBump;
 varying vec3 vPbrObjPos;
@@ -185,16 +190,83 @@ float pbrFbm(vec3 p, int octaves) {
   }
   return sum / max(norm, 1e-5);
 }
+
+// ---------------------------------------------------------------------------
+// v0.14.13 mobile-WebGL2 hardening. Three sources of the reported black/white
+// pixel static are handled here: (1) hard 0/1 band patterns aliasing below one
+// pixel, (2) 'pow' with a negative base, and (3) 'normalize'/'inversesqrt' of a
+// zero-length vector, which is undefined on tiled (Adreno/Mali) drivers.
+// ---------------------------------------------------------------------------
+
+// NaN/Inf test that works in GLSL ES 1.00 ('x != x' is the NaN test).
+float pbrFinite(float v) {
+  return (v == v && v < 1e20 && v > -1e20) ? 1.0 : 0.0;
+}
+vec3 pbrFinite3(vec3 v) {
+  return vec3(pbrFinite(v.x), pbrFinite(v.y), pbrFinite(v.z));
+}
+
+// 'pow(x, e)' is undefined for x < 0 on many mobile drivers.
+float pbrPow(float x, float e) {
+  return pow(clamp(x, 0.0, 1.0), e);
+}
+
+// Guarded normalize: a zero-length argument must not reach the Fresnel terms.
+vec3 pbrSafeNormalize(vec3 v) {
+  float l2 = dot(v, v);
+  return l2 > 1e-10 ? v * inversesqrt(l2) : vec3(0.0, 1.0, 0.0);
+}
+
+// Analytic anti-aliasing for hard 0/1 band patterns. 'stripes' and 'checker'
+// emit one step per world unit; at patternScale 24 on a phone that is a
+// sub-pixel square wave, which aliased into harsh black/white static. Once a
+// pixel's footprint spans a whole band the value collapses to the pattern mean
+// (0.5) instead of flickering between 0 and 1.
+float pbrAABinary1(float polarity, float x) {
+  float fw = max(fwidth(x), 1e-6);
+  float b = fract(x);
+  float d = min(b, 1.0 - b);
+  return mix(0.5, polarity, clamp(d / fw, 0.0, 1.0));
+}
+float pbrAABinary3(float polarity, vec3 c) {
+  float fw = max(fwidth(c.x) + fwidth(c.y) + fwidth(c.z), 1e-6);
+  vec3 b = fract(c);
+  vec3 d = min(b, 1.0 - b);
+  float dm = min(d.x, min(d.y, d.z));
+  return mix(0.5, polarity, clamp(dm / fw, 0.0, 1.0));
+}
+
+// The brushed satin grain behind the 'brush' knob. 'straight' lays a linear
+// grain, 'spun' lays concentric rings about the part's Y axis and 'sunburst'
+// lays radial spokes (written as cos(theta) so no 'atan' is needed). Returns a
+// signed value scaled by 'amt'; callers fold it into roughness and albedo.
+float pbrBrushStreak(vec3 p, float seed, float amt) {
+  if (uPbrBrushOn < 0.5 || amt <= 0.0) return 0.0;
+  float coord;
+  if (uPbrBrush == 1) {
+    coord = length(vec2(p.x, p.z)) * 60.0;
+  } else if (uPbrBrush == 2) {
+    float r = max(length(vec2(p.x, p.z)), 1e-4);
+    coord = (p.x / r) * 40.0;
+  } else {
+    coord = p.x * 60.0;
+  }
+  float g = pbrFbm(vec3(coord, coord * 0.13 + seed * 7.0, seed), 3);
+  return (clamp(g, 0.0, 1.0) - 0.5) * amt;
+}
+
 // 12 zero-UV patterns (bob pack 4.4/5.3 formulas)
 float pbrPattern(vec3 q, vec3 p, float halfH) {
   int k = uPbrPattern;
   if (k == 1) {
-    return mod(floor(q.x) + floor(q.y) + floor(q.z), 2.0);
+    // v0.14.13: analytic AA — a hard 0/1 checker below one pixel per cell
+    // aliased into black/white static on mobile WebGL2.
+    return pbrAABinary3(mod(floor(q.x) + floor(q.y) + floor(q.z), 2.0), q);
   } else if (k == 2) {
     return clamp((pbrFbm(q, 5) - 0.2) / 0.6, 0.0, 1.0);
   } else if (k == 3) {
     float t = 0.6 * q.x + 0.4 * q.z + 6.0 * pbrFbm(q * 0.8, 6);
-    float v = pow(1.0 - abs(sin(t)), 6.0);
+    float v = pbrPow(1.0 - abs(sin(t)), 6.0);
     return v * 0.85 + 0.15 * pbrFbm(q * 3.0, 3);
   } else if (k == 4) {
     float r = sqrt((q.y + 3.7) * (q.y + 3.7) + (1.6 * q.z + 2.3) * (1.6 * q.z + 2.3))
@@ -244,7 +316,9 @@ float pbrPattern(vec3 q, vec3 p, float halfH) {
   } else if (k == 8) {
     return 0.5 + 0.5 * sin(2.0 * q.x + 2.0 * pbrFbm(q * 0.5, 3));
   } else if (k == 9) {
-    return mod(floor(q.z), 2.0);
+    // v0.14.13: analytic AA — 'stripes' at patternScale 24 is a sub-pixel
+    // square wave on a phone; fade to the pattern mean instead of flickering.
+    return pbrAABinary1(mod(floor(q.z), 2.0), q.z);
   } else if (k == 10) {
     return clamp((pbrFbm(q, 5) - 0.2) / 0.6, 0.0, 1.0);
   } else if (k == 11) {
@@ -255,7 +329,7 @@ float pbrPattern(vec3 q, vec3 p, float halfH) {
     float run = pbrHash13(cell);
     float lit = step(0.45, pbrHash13(cell + vec3(11.0, 5.0, 2.0)));
     float pane = step(0.1, bayU) * step(bayU, 0.9) * step(0.3, bayV);
-    float bright = 0.15 + 0.85 * pow(pbrHash13(cell + vec3(3.0, 7.0, 1.0)), 3.0);
+    float bright = 0.15 + 0.85 * pbrPow(pbrHash13(cell + vec3(3.0, 7.0, 1.0)), 3.0);
     float s = mix(0.0, bright, pane * lit);
     s = mix(0.55, s, pane);
     return clamp(s + 0.05 * run, 0.0, 1.0);
@@ -284,7 +358,7 @@ const PBR_APPLY_COLOR = /* glsl */ `
   float sPbr = pbrPattern(qPbr, pPbr, uPbrBBoxSize.y * 0.5);
   // alpine: slope rock + elevation snowline (bob 4.4)
   if (uPbrPattern == 10) {
-    vec3 nPbrObj = normalize(vPbrObjNormal);
+    vec3 nPbrObj = pbrSafeNormalize(vPbrObjNormal);
     float grain = sPbr;
     float rock = smoothstep(0.8, 0.62, nPbrObj.z + (grain - 0.5) * 0.3);
     float lineZ = uPbrBBoxCenter.z + 0.35 * uPbrBBoxSize.y * 0.5;
@@ -303,7 +377,7 @@ const PBR_APPLY_COLOR = /* glsl */ `
     vPbrRoughDelta = -0.75 * step(0.5, sPbr);
     vPbrMetalDelta = 0.6 * step(0.5, sPbr);
     vPbrEmissive = vec3(1.0, 0.85, 0.62) * 2.5 * max(sPbr - 0.5, 0.0) * 2.0;
-  } else {
+  } else if (uPbrPattern > 0) {
     diffuseColor.rgb = mix(uPbrColor, uPbrColor2, sPbr);
     if (uPbrPattern == 3 || uPbrPattern == 4) {
       vPbrRoughDelta = clamp((sPbr - 0.5) * 0.1, -0.48, 0.48);
@@ -333,6 +407,16 @@ const PBR_APPLY_COLOR = /* glsl */ `
     diffuseColor.rgb *= 1.0 - 0.7 * grime;
     vPbrRoughDelta += 0.4 * grime;
   }
+  // v0.14.13: the brushed satin grain. 'uPbrBrush' used to be a dead uniform
+  // (declared, populated, never read), so every brushed_steel finish rendered
+  // as a flat conductor with no directional streak at all. The grain modulates
+  // roughness and a little albedo along the authored brush direction.
+  float brPbr = pbrBrushStreak(pPbr, uPbrSeed, uPbrBrushAmt);
+  vPbrRoughDelta = clamp(vPbrRoughDelta + brPbr * 0.35, -1.0, 1.0);
+  diffuseColor.rgb *= 1.0 + brPbr * 0.10;
+  // v0.14.13: a NaN/Inf albedo or roughness reaches the GGX/Fresnel terms and
+  // renders the whole part as 1-bit black/white static on mobile WebGL2.
+  diffuseColor.rgb = clamp(mix(vec3(1.0), diffuseColor.rgb, pbrFinite3(diffuseColor.rgb)), 0.0, 1.0);
   vPbrRoughDelta = clamp(vPbrRoughDelta, -0.6, 0.9);
 }
 `;
@@ -385,7 +469,12 @@ const PBR_APPLY_BUMP = /* glsl */ `
   vec3 bumped = normal;
   if (abs(det) > 1e-8) {
     vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
-    bumped = normalize(abs(det) * normal - grad * bumpAmt);
+    // v0.14.13: 'normalize' of a zero-length vector is undefined on tiled
+    // mobile drivers and was a second source of the 1-bit static. Guard the
+    // length explicitly and keep the unmodified normal as the fallback.
+    vec3 cand = abs(det) * normal - grad * bumpAmt;
+    float lcand = dot(cand, cand);
+    if (lcand > 1e-10) bumped = cand * inversesqrt(lcand);
   }
   // Final NaN/Inf guard: (x != x) is the GLSL NaN test, and a zero-length
   // normal would also divide by zero in the Fresnel term below.
@@ -430,6 +519,17 @@ function makeUniforms(pbr: PbrOverrides, preset?: ProceduralPreset): Record<stri
     uPbrDirt: { value: pbr.dirt ?? 0 },
     uPbrRoughVar: { value: pbr.roughVar ?? 0 },
     uPbrBrush: { value: BRUSH_IDS[pbr.brush ?? 'straight'] ?? 0 },
+    // v0.14.13: the brush only runs when it was authored or the preset is an
+    // anisotropic (satin) conductor — `brushed_steel` is the only such preset.
+    uPbrBrushOn: {
+      value: pbr.brush !== undefined || preset?.anisotropy !== undefined ? 1 : 0,
+    },
+    uPbrBrushAmt: {
+      value:
+        pbr.anisotropy ??
+        preset?.anisotropy ??
+        (pbr.brush !== undefined || preset?.anisotropy !== undefined ? 0.45 : 0),
+    },
     uPbrPlank: { value: pbr.plank ?? 0 },
     uPbrBump: { value: pbr.bump ?? preset?.bump ?? 0.25 },
   };
@@ -454,7 +554,23 @@ export function applyProceduralPreset(
     mat.sheenRoughness = 0.5; // spec 2.4
   }
   if (preset.transmission !== undefined) {
-    mat.transmission = preset.transmission;
+    // v0.14.13: `glass`/`water` must stay transmissive by default even when an
+    // override omits `pbr.transmission`. Below the hero-glass threshold the
+    // crystal falls back to a plain alpha blend and renders as a solid disc
+    // that hides the dial/movement behind it.
+    const glassFloor = presetName === 'glass' || presetName === 'water' ? 0.92 : 0;
+    const wantTransmission = Math.max(preset.transmission, glassFloor);
+    if (mat.transmission !== wantTransmission) {
+      mat.transmission = wantTransmission;
+      // three only re-evaluates program parameters when `version` bumps, so a
+      // transmission change without this left the material on the program it
+      // was first compiled with (an OPAQUE one) and the crystal stayed solid.
+      mat.needsUpdate = true;
+    }
+    if (wantTransmission > 0 && !mat.transparent) {
+      mat.transparent = true;
+      mat.needsUpdate = true;
+    }
     mat.ior = preset.ior ?? 1.5;
     if (preset.depth !== undefined) {
       // Beer's law: sigma = -ln(color)/depth -> three's attenuation pair
@@ -573,12 +689,21 @@ export function applyZeroUvProceduralPbr(
   pbr: PbrOverrides
 ): void {
   const preset = pbr.preset ? applyProceduralPreset(mat, pbr.preset) : undefined;
-  if (pbr.pattern || pbr.preset) {
-    const effective = preset ?? (pbr.pattern ? undefined : undefined);
-    if (pbr.pattern || effective?.pattern) {
-      attachProceduralPbr(mat, pbr, preset);
-    }
-  }
+  // v0.14.13: a preset-only pbr stopped at `applyProceduralPreset` unless it
+  // carried an explicit `pattern`, so `brushed_steel` (`pattern: 0`) never
+  // received the procedural program — `uPbrBrush`, wear, dirt and roughVar
+  // were all dead on it. Attach for patterns, authored brushes, anisotropic
+  // satin presets and explicit wear knobs alike.
+  const needsPbr =
+    Boolean(pbr.pattern) ||
+    Boolean(preset?.pattern) ||
+    pbr.brush !== undefined ||
+    Boolean(preset?.anisotropy) ||
+    Boolean(pbr.wear) ||
+    Boolean(pbr.dirt) ||
+    Boolean(pbr.roughVar) ||
+    Boolean(pbr.bump);
+  if (needsPbr) attachProceduralPbr(mat, pbr, preset);
   // Beer's law depth without a preset (author-specified absorption)
   if (pbr.depth !== undefined && pbr.depth > 0) {
     mat.transmission = mat.transmission > 0 ? mat.transmission : 1;

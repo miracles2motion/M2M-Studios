@@ -17,7 +17,11 @@ import * as THREE from 'three';
 import type { GlbNodeOverride, PbrOverrides } from '../../types/motionDoc';
 import { coupledRotationRad, partExplodePose, samplePartKeyframes } from './partKinematics';
 import { evaluateOscillateWave } from './proceduralForeground3d';
-import { applyPbrOverridesAndDarkCalibration } from './materials3d';
+import {
+  LOW_TRANSMISSION_MAX,
+  applyPbrOverridesAndDarkCalibration,
+  disableAnisotropyWithoutUv,
+} from './materials3d';
 
 export interface GlbOverrideControls {
   /** Layer-level exploded-assembly driver (0..1); each override's `explode` config is gated by it. */
@@ -48,6 +52,17 @@ interface RestNode {
    * no geometry (nothing to pivot around).
    */
   spinPivot: THREE.Vector3 | null;
+  /**
+   * v0.14.13: the `pbr` block the materials were collected with. Rest POSE is
+   * captured once (at build time, after the Z-up -> Y-up bake and the uniform
+   * unit fit), but materials are (re)collected whenever the node override's
+   * `pbr` differs — priming the cache must not freeze a pbr-less snapshot.
+   */
+  pbr?: PbrOverrides;
+  /** v0.14.13: false while `materials` is still an unprimed empty list. */
+  materialsCollected?: boolean;
+  /** v0.14.13: authored `Object3D.renderOrder`, restored after a blend. */
+  baseRenderOrder: number;
 }
 
 const rotScratch = new THREE.Euler();
@@ -107,6 +122,11 @@ function collectMaterials(node: THREE.Object3D, pbr?: PbrOverrides): RestMateria
         const physical = mat as THREE.MeshPhysicalMaterial;
         applyPbrOverridesAndDarkCalibration(physical, physical.color ?? fallbackColor, pbr);
       }
+      // v0.14.13: a brushed/anisotropic material on UV-less geometry blows up
+      // in `D_GGX_Anisotropic` (see materials3d.disableAnisotropyWithoutUv).
+      if ((mat as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
+        disableAnisotropyWithoutUv(mat as THREE.MeshPhysicalMaterial, (child as THREE.Mesh).geometry);
+      }
       out.push({
         mat,
         baseOpacity: mat.opacity,
@@ -118,33 +138,98 @@ function collectMaterials(node: THREE.Object3D, pbr?: PbrOverrides): RestMateria
   return out;
 }
 
+/** v0.14.13: true when `obj` is still attached under `root`. */
+function reachableFrom(root: THREE.Object3D, obj: THREE.Object3D | null): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (cur === root) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+/**
+ * v0.14.13: exact-name lookup for `glbNodeOverrides`. `buildParametricGroup`
+ * registers EVERY named node — the part meshes AND the `group(path, …)`
+ * containers — in `userData.m2mNodeIndex`, so group assemblies resolve under
+ * their authored path just like mesh leaves. Reachability is re-checked so a
+ * rebuilt subtree can never hand back a detached object.
+ */
+function resolveOverrideNode(model: THREE.Object3D, name: string): THREE.Object3D | undefined {
+  const index = model.userData.m2mNodeIndex as Map<string, THREE.Object3D> | undefined;
+  const hit = index?.get(name);
+  if (hit && reachableFrom(model, hit)) return hit;
+  return model.getObjectByName(name);
+}
+
+/** Rest-pose snapshot (transform + bounds pivot); materials are filled later. */
+function restEntryFor(node: THREE.Object3D): RestNode {
+  return {
+    node,
+    position: node.position.clone(),
+    quaternion: node.quaternion.clone(),
+    euler: new THREE.Euler().setFromQuaternion(node.quaternion, node.rotation.order),
+    scale: node.scale.clone(),
+    visible: node.visible,
+    materials: [],
+    spinPivot: localBoundsCenter(node),
+    materialsCollected: false,
+    baseRenderOrder: node.renderOrder,
+  };
+}
+
 function cacheRestNodes(
   model: THREE.Object3D,
   overrides: readonly GlbNodeOverride[],
   cache: Map<string, RestNode | null> = new Map<string, RestNode | null>(),
 ): Map<string, RestNode | null> {
   for (const override of overrides) {
-    if (cache.has(override.nodeName)) continue;
-    const node = model.getObjectByName(override.nodeName);
-    // Node names come from the uploaded binary; a missing name is a no-op
-    // (exact-name lookup, first match wins — documented in the spec).
+    const cached = cache.get(override.nodeName);
+    if (cached === null) continue; // known missing name
+    const node =
+      cached && reachableFrom(model, cached.node) ? cached.node : resolveOverrideNode(model, override.nodeName);
+    // Node names come from the uploaded binary / the script; a missing name is
+    // a no-op (exact-name lookup — documented in the spec).
     if (!node) {
       cache.set(override.nodeName, null);
       continue;
     }
-    cache.set(override.nodeName, {
-      node,
-      position: node.position.clone(),
-      quaternion: node.quaternion.clone(),
-      euler: new THREE.Euler().setFromQuaternion(node.quaternion, node.rotation.order),
-      scale: node.scale.clone(),
-      visible: node.visible,
-      materials: collectMaterials(node, override.pbr),
-      spinPivot: localBoundsCenter(node),
-    });
+    const entry = cached ?? restEntryFor(node);
+    // Materials are keyed by the `pbr` block that produced them: a cache that
+    // was primed at build time (no pbr known yet) must not freeze a pbr-less
+    // snapshot, and an authored pbr edit must re-apply.
+    if (!entry.materialsCollected || entry.pbr !== override.pbr) {
+      entry.materials = collectMaterials(node, override.pbr);
+      entry.pbr = override.pbr;
+      entry.materialsCollected = true;
+    }
+    if (!cached) cache.set(override.nodeName, entry);
   }
   model.userData.glbRestCache = cache;
   return cache;
+}
+
+/**
+ * v0.14.13: capture the rest pose for EVERY named node in the tree — part
+ * meshes and `group(path, …)` containers alike — at build time, i.e. after the
+ * Z-up -> Y-up bake and the uniform max-extent-1 fit. Capturing lazily on the
+ * first frame instead meant that mounting the Stage on a frame where
+ * `explodeProgress` was already 1 (a seek to t = 16.5s, or an export range
+ * starting mid-timeline) froze the EXPLODED pose as "rest", so every later
+ * frame recomputed `rest + delta` from a wrong baseline and the assembly read
+ * as sealed for the whole timeline. Materials stay uncollected here: they are
+ * filled on the first `applyGlbNodeOverrides`, the first moment the node's
+ * `pbr` block is known.
+ */
+export function primeGlbRestCache(model: THREE.Object3D): void {
+  const cache =
+    (model.userData.glbRestCache as Map<string, RestNode | null> | undefined) ??
+    new Map<string, RestNode | null>();
+  model.traverse((obj) => {
+    if (obj === model || !obj.name || cache.has(obj.name)) return;
+    cache.set(obj.name, restEntryFor(obj));
+  });
+  model.userData.glbRestCache = cache;
 }
 
 /**
@@ -166,8 +251,16 @@ export function applyGlbNodeOverrides(
     // Lazy fill: an override naming a node not seen at first evaluation gets
     // its rest transform cached on demand (production rebuilds on authored
     // changes via the layer signature; this keeps same-instance edits safe).
-    const missing = overrides.filter((override) => !cache!.has(override.nodeName));
-    if (missing.length) cacheRestNodes(model, missing, cache);
+    // v0.14.13: entries primed by `primeGlbRestCache` at build time carry the
+    // POSE but no materials yet — the node's `pbr` block is only known here,
+    // so they must be collected (or re-collected after a pbr edit) too.
+    const pending = overrides.filter((override) => {
+      const entry = cache!.get(override.nodeName);
+      if (!entry) return true; // never seen
+      if (entry === null) return false; // known missing name
+      return !entry.materialsCollected || entry.pbr !== override.pbr;
+    });
+    if (pending.length) cacheRestNodes(model, pending, cache);
   }
   const explodeProgress = controls.explodeProgress ?? 0;
 
@@ -244,19 +337,56 @@ export function applyGlbNodeOverrides(
     // Visibility + opacity (keyframed opacity wins, then static override, else restore rest).
     node.visible = override.visible ?? rest.visible;
     const opacity = kf?.opacity ?? override.opacity;
+    // v0.14.13: hero glass at a partial opacity (the sapphire crystal at
+    // 0.26) must BLEND against what is already in the frame — the dial behind
+    // it — instead of depth-writing over it. Physical transmission is kept
+    // (it samples the opaque buffer, so the movement stays visible), depth
+    // writing is dropped, and the node is lifted above any other transparent
+    // shell. `renderOrder` lives on the Object3D, not the material.
+    let heroGlassBlend = false;
+    if (opacity !== undefined && opacity < 0.999) {
+      heroGlassBlend = rest.materials.some((entry) => {
+        const m = entry.mat as THREE.MeshPhysicalMaterial;
+        return m.isMeshPhysicalMaterial && m.transmission > LOW_TRANSMISSION_MAX;
+      });
+    }
+    node.renderOrder = heroGlassBlend ? Math.max(rest.baseRenderOrder, 1) : rest.baseRenderOrder;
     for (const entry of rest.materials) {
+      // `#define OPAQUE` is a PROGRAM parameter in three
+      // (`opaque: material.transparent === false && ...`), so a `transparent`
+      // flip without `needsUpdate` leaves the material on its previous
+      // program: `diffuseColor.a` stays forced to 1.0 and a glass node at
+      // opacity 0.26 renders as a solid disc over the dial.
+      const prevTransparent = entry.mat.transparent;
       if (opacity !== undefined) {
+        const partial = opacity < 0.999;
         entry.mat.opacity = entry.baseOpacity * opacity;
-        entry.mat.transparent = entry.baseTransparent || opacity < 0.999;
-        // v0.14.12 (Addendum 2): `depthWrite` was only restored in the ELSE
-        // branch, so a part that started opaque kept depth-writing after the
-        // override made it translucent — it read as completely opaque.
-        entry.mat.depthWrite = entry.mat.transparent ? false : entry.baseDepthWrite;
+        entry.mat.transparent = entry.baseTransparent || partial;
+        const physical = entry.mat as THREE.MeshPhysicalMaterial;
+        const heroGlass =
+          physical.isMeshPhysicalMaterial && physical.transmission > LOW_TRANSMISSION_MAX;
+        if (partial && heroGlass) {
+          // Hero glass at a partial opacity (the sapphire crystal at 0.26):
+          // keep the physical transmission so the dial stays visible through
+          // it, keep the authored depth write so the closed shell does not
+          // self-sort, and let the node's lifted `renderOrder` (set above)
+          // blend it after the opaque pass.
+          entry.mat.depthWrite = entry.baseDepthWrite;
+        } else if (partial) {
+          // Low-transmission / plain translucent node: blend, never depth-write.
+          entry.mat.depthWrite = false;
+        } else {
+          // v0.14.12 (Addendum 2): `depthWrite` was only restored in the ELSE
+          // branch, so a part that started opaque kept depth-writing after the
+          // override made it translucent — it read as completely opaque.
+          entry.mat.depthWrite = entry.mat.transparent ? false : entry.baseDepthWrite;
+        }
       } else {
         entry.mat.opacity = entry.baseOpacity;
         entry.mat.transparent = entry.baseTransparent;
         entry.mat.depthWrite = entry.baseDepthWrite;
       }
+      if (entry.mat.transparent !== prevTransparent) entry.mat.needsUpdate = true;
     }
   }
 }

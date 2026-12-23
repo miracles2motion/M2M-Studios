@@ -18,14 +18,21 @@ import * as THREE from 'three';
 import { evalScript, type EvalResult } from './eval';
 import { parseParametricScript } from './parse';
 import { recordParametricResult } from './scriptDiagnostics';
-import type { MotionDoc, StageLayer } from '../types/motionDoc';
+import type { MotionDoc, PbrOverrides, StageLayer } from '../types/motionDoc';
 import {
   LOW_TRANSMISSION_MAX,
   applyLowTransmissionGem,
   applyPbrOverridesAndDarkCalibration,
   applyTransmissionRouting,
+  disableAnisotropyWithoutUv,
 } from '../stage/three/materials3d';
-import { applyProceduralPreset, updateProceduralPbrBounds } from '../stage/three/proceduralPbr3d';
+import {
+  PROCEDURAL_PBR_PRESETS,
+  applyProceduralPreset,
+  applyZeroUvProceduralPbr,
+  updateProceduralPbrBounds,
+} from '../stage/three/proceduralPbr3d';
+import { primeGlbRestCache } from '../stage/three/glbNodes';
 import { shade } from './mesh';
 import {
   MIN_BATCH_PARTS,
@@ -295,6 +302,20 @@ function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE
   // The 21-name table lives in proceduralPbr3d (steel/gold/wood/…); the old
   // guard asked engine3d's 7 TEXTURE presets, so `mat("gold")` never applied.
   if (m?.name) applyProceduralPreset(mat, m.name);
+  // v0.14.13: `applyProceduralPreset` alone never reached
+  // `attachProceduralPbr`, so a preset-only `mat("brushed_steel")` kept a dead
+  // `uPbrBrush` and rendered as a flat conductor with no satin grain at all.
+  // Anisotropic satin presets (only brushed_steel today) opt into the
+  // procedural program here, BEFORE the script's own colour/roughness knobs so
+  // those knobs still win over the preset defaults.
+  const scriptPreset = m?.name ? PROCEDURAL_PBR_PRESETS[m.name] : undefined;
+  if (scriptPreset?.anisotropy !== undefined && m?.name) {
+    applyZeroUvProceduralPbr(mat, {
+      preset: m.name as NonNullable<PbrOverrides['preset']>,
+      ...(m.roughness !== undefined ? { roughness: m.roughness } : {}),
+      ...(m.metallic !== undefined ? { metalness: m.metallic } : {}),
+    });
+  }
   // Script-explicit knobs (mat(..., roughness = 0.28)) win over preset defaults.
   if (m?.color && m.color.length >= 3) mat.color.setRGB(m.color[0], m.color[1], m.color[2]);
   if (m?.metallic !== undefined) mat.metalness = m.metallic;
@@ -463,6 +484,11 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
     mesh.userData.microPart = micro;
     // spec 2.4 q-space bounds for zero-UV procedural PBR (no-op without pbr).
     updateProceduralPbrBounds(b.material, b.geo);
+    // v0.14.13: parametric geometry has no `uv`, so three cannot build a
+    // tangent frame for `anisotropy` — the degenerate frame made
+    // `D_GGX_Anisotropic` divide by zero and painted every brushed part with
+    // 1-bit black/white static. The procedural brush supplies the satin now.
+    disableAnisotropyWithoutUv(b.material, b.geo);
     group.add(mesh);
   }
 
@@ -512,6 +538,22 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
   ];
   group.userData.parametricWarnings = compiled.warnings;
   group.userData.parametricIssues = compiled.issues;
+  // ---- v0.14.13: node-override lookup + one-shot rest-pose capture ----
+  // `glbNodeOverrides` must resolve BOTH the named part meshes and the
+  // `group(path, …)` containers under their exact authored path. An explicit
+  // index beats `getObjectByName` (first traversal match) and makes the
+  // container registration verifiable.
+  const nodeIndex = new Map<string, THREE.Object3D>();
+  group.traverse((obj) => {
+    if (obj !== group && obj.name) nodeIndex.set(obj.name, obj);
+  });
+  group.userData.m2mNodeIndex = nodeIndex;
+  // Rest pose is cached ONCE, after the Z-up -> Y-up bake and the uniform
+  // max-extent-1 fit above. Capturing lazily on the first frame instead meant
+  // that mounting the Stage on a frame where `explodeProgress` was already 1
+  // (a seek to t = 16.5s, or an export range that starts mid-timeline) froze
+  // the EXPLODED pose as "rest" and every later frame looked sealed.
+  primeGlbRestCache(group);
   return group;
 }
 

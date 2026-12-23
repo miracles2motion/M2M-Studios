@@ -586,6 +586,46 @@ export function usesTransmissionPass(transmission: number): boolean {
   return Number.isFinite(transmission) && transmission > LOW_TRANSMISSION_MAX;
 }
 
+/**
+ * v0.14.13: three builds the anisotropic tangent frame from screen derivatives
+ * of `uv` (`getTangentFrame`). Parametric geometry carries no UV attribute, so
+ * the frame comes back zero-length, `dotTH`/`dotBH` are identically zero and
+ * `D_GGX_Anisotropic` reduces to `1 / (PI * a2 * dotNH^4)` — Inf/NaN pixels
+ * that Android WebGL2 renders as the harsh 1-bit black/white static reported
+ * on every `brushed_steel` part. Finishes without `anisotropy` (`gold`,
+ * `fabric`) never enter that path, which is why they stayed clean.
+ *
+ * The satin look comes from the procedural `brush` grain instead, so anisotropy
+ * is forced off wherever there is no usable tangent frame. Returns true when
+ * the material was changed (the caller must treat that as a program rebuild).
+ */
+export function disableAnisotropyWithoutUv(
+  mat: THREE.MeshPhysicalMaterial,
+  geometry?: THREE.BufferGeometry | null
+): boolean {
+  if (!(mat.anisotropy > 0) || !geometry) return false;
+  let usable = geometry.userData.m2mUvUsable as boolean | undefined;
+  if (usable === undefined) {
+    const uv = geometry.attributes.uv;
+    if (uv && uv.count > 0) {
+      const n = Math.min(uv.count, 256);
+      let nonzero = false;
+      for (let i = 0; i < n && !nonzero; i++) {
+        if (uv.getX(i) !== 0 || uv.getY(i) !== 0) nonzero = true;
+      }
+      usable = nonzero;
+    } else {
+      usable = Boolean(geometry.attributes.tangent);
+    }
+    geometry.userData.m2mUvUsable = usable;
+  }
+  // A real tangent frame is fine — leave the authored anisotropy alone.
+  if (usable) return false;
+  mat.anisotropy = 0;
+  mat.needsUpdate = true;
+  return true;
+}
+
 /** Glassy jewel look without the transmission pass (v0.14.9 Fix 3). */
 export function applyLowTransmissionGem(
   material: THREE.MeshPhysicalMaterial,
