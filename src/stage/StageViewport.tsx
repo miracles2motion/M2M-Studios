@@ -77,6 +77,7 @@ import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
 import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from './cameraEvaluator';
+import { frameBudgetWarnings } from './frameBudget';
 import { evaluateDynamicFocus } from './three/cameraStops3d';
 import { evaluateParticles } from './particleEvaluator';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
@@ -2539,7 +2540,20 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     aspect: Math.max(0.2, stageSize.w / Math.max(1, stageSize.h)),
     localProgress: Math.min(1, Math.max(0, localSec / Math.max(0.1, currentBeat.durationSec))),
   });
-  const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: focusLive.focusDistance, aperture: focusLive.aperture, dof: focusLive.dof } });
+  // v0.14.9 (Fix 6): when the beat authors a macro frustum, blur comes from a
+  // real thin-lens CoC over nearPlane/farPlane + the resolved focus distance —
+  // aperture 1.8 at dof 0.45 finally shows shallow bokeh instead of a flat
+  // couple of pixels on every plane.
+  const camFocus = cameraFocusBlur(
+    { ...currentBeat, camera: { ...currentBeat.camera, focusDistance: focusLive.focusDistance, aperture: focusLive.aperture, dof: focusLive.dof } },
+    currentBeat.camera.nearPlane !== undefined && currentBeat.camera.farPlane !== undefined
+      ? {
+          nearPlane: currentBeat.camera.nearPlane,
+          farPlane: currentBeat.camera.farPlane,
+          viewportHeightPx: Math.max(1, stageSize.h),
+        }
+      : undefined
+  );
   const camFocalPx = focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, Math.max(320, stageSize.w));
   // Wave 3C (W3-G6): followTarget pans to keep the named layer centred; it
   // rides the same transform as the authored pan so both stay in one plane.
@@ -3347,7 +3361,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                     frameP50Ms: telemetry?.frameP50Ms,
                     frameP95Ms: telemetry?.frameP95Ms,
                     frameMaxMs: telemetry?.frameMaxMs,
-                    warnings: frameTimeMs > 16 ? ['3D frame exceeded 16ms budget'] : [],
+                    warnings: frameBudgetWarnings(doc.format.fps, frameTimeMs, telemetry?.frameMaxMs),
                   });
                 }}
                 onWasmFallback={(message) => {

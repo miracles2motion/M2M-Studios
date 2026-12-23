@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
 import { textToSvgPath } from './text3d';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { SMOOTH_ANGLE_DEFAULT_DEG } from '../../parametric/sceneBridge';
 
 /**
  * Bounded parametric geometry for the alien-3D roadmap (Phase 3): SVG extrusion, lathe and spline
@@ -392,7 +394,15 @@ export function buildExtrudeGeometry(
   reverseTriangleWinding(geometry);
   normalizePlanarUvs(geometry);
   if (capSubdivision || (bevelOpts?.subdivisions ?? 0) > 0) subdivideCaps(geometry);
-  return assertBudget(finish(geometry));
+  const finished = finish(geometry);
+  // v0.14.9 (Fix 6): ExtrudeGeometry hands back flat side walls, so a bevelled
+  // edge stair-steps under motion (the `bridge-left` / `bridge-right` macro
+  // aliasing). Rebuild normals with a crease threshold: the cap stays crisp,
+  // the bevel+wall run reads as one smooth surface.
+  const creased = bevelEnabled
+    ? toCreasedNormals(finished, THREE.MathUtils.degToRad(SMOOTH_ANGLE_DEFAULT_DEG))
+    : finished;
+  return assertBudget(creased);
 }
 
 /* ---------- World engine Phase H (3): cap subdivision for Extrude3D deform ----------

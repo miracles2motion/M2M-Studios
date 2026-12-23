@@ -37,6 +37,9 @@ function sanitizeGlslSnippet(raw: string | undefined): string {
 export function createAlphaMaskTexture(svgPath: string): THREE.CanvasTexture | null {
   if (!svgPath || typeof document === 'undefined' || typeof Path2D === 'undefined') return null;
   if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) return null;
+  const alphaKey = `alphaMask:${svgPath}`;
+  const alphaHit = peekSurfaceTexture<THREE.CanvasTexture>(alphaKey);
+  if (alphaHit) return alphaHit;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
@@ -62,10 +65,8 @@ export function createAlphaMaskTexture(svgPath: string): THREE.CanvasTexture | n
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
+  configureSurfaceSampler(tex, true);
+  return rememberSurfaceTexture(alphaKey, tex);
 }
 
 /**
@@ -73,6 +74,9 @@ export function createAlphaMaskTexture(svgPath: string): THREE.CanvasTexture | n
  * Works identically in browser and headless/Vitest environments.
  */
 export function createProceduralReliefTexture(relief: SurfaceRelief): THREE.DataTexture {
+  const reliefKey = `relief:${JSON.stringify(relief)}`;
+  const reliefHit = peekSurfaceTexture<THREE.DataTexture>(reliefKey);
+  if (reliefHit) return reliefHit;
   const size = 128;
   const data = new Uint8Array(size * size * 4);
   const scale = Math.max(1, Math.min(64, relief.scale ?? 12));
@@ -105,11 +109,89 @@ export function createProceduralReliefTexture(relief: SurfaceRelief): THREE.Data
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = surfaceTextureAnisotropy;
   tex.needsUpdate = true;
-  return tex;
+  return rememberSurfaceTexture(reliefKey, tex);
 }
 
 const surfaceTextureCache = new Map<string, THREE.Texture>();
+/** Insertion-ordered so eviction drops the OLDEST entry, never the whole map. */
+const SURFACE_TEXTURE_CACHE_CAP = 256;
+/**
+ * v0.14.9 (Fix 2/6): anisotropy handed over from
+ * `renderer.capabilities.getMaxAnisotropy()` so beveled side walls stop
+ * stair-stepping under macro magnification.
+ */
+let surfaceTextureAnisotropy = 1;
+let surfaceTexturesCreated = 0;
+
+export function setSurfaceTextureAnisotropy(value: number): void {
+  if (Number.isFinite(value) && value >= 1) surfaceTextureAnisotropy = Math.min(16, value);
+}
+export function getSurfaceTextureAnisotropy(): number {
+  return surfaceTextureAnisotropy;
+}
+/** How many unique surface textures are currently cached. */
+export function surfaceTextureCacheSize(): number {
+  return surfaceTextureCache.size;
+}
+/** How many surface textures have been created since the last reset. */
+export function surfaceTexturesCreatedCount(): number {
+  return surfaceTexturesCreated;
+}
+export function resetSurfaceTextureStats(): void {
+  surfaceTexturesCreated = 0;
+}
+
+/**
+ * Caches a generated texture under `key`, evicting (and disposing) the oldest
+ * entry past the cap. Dedupe is by content key, so a second build of the same
+ * Group3D assembly — or a project reopen — allocates ZERO new textures.
+ */
+export function rememberSurfaceTexture<T extends THREE.Texture>(key: string, tex: T): T {
+  const hit = surfaceTextureCache.get(key);
+  if (hit) return hit as T;
+  while (surfaceTextureCache.size >= SURFACE_TEXTURE_CACHE_CAP) {
+    const oldest = surfaceTextureCache.keys().next();
+    if (oldest.done) break;
+    const victim = surfaceTextureCache.get(oldest.value);
+    surfaceTextureCache.delete(oldest.value);
+    victim?.dispose();
+  }
+  surfaceTextureCache.set(key, tex);
+  surfaceTexturesCreated += 1;
+  return tex;
+}
+
+/** True when this key already produced a texture (skip generation entirely). */
+export function peekSurfaceTexture<T extends THREE.Texture>(key: string): T | undefined {
+  return surfaceTextureCache.get(key) as T | undefined;
+}
+
+/**
+ * Project close / switch: drop and dispose every cached surface texture so a
+ * reopened project starts at zero and nothing leaks across sessions.
+ */
+export function releaseSurfaceTextureCache(): void {
+  for (const tex of surfaceTextureCache.values()) tex.dispose();
+  surfaceTextureCache.clear();
+}
+
+/** Shared sampler settings: trilinear mipmaps + anisotropy (Fix 6a). */
+function configureSurfaceSampler(tex: THREE.Texture, mipmap: boolean): void {
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  if (mipmap) {
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = surfaceTextureAnisotropy;
+  } else {
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+  }
+  tex.needsUpdate = true;
+}
 
 function hexToRgbBytes(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -249,10 +331,9 @@ export function createProceduralPatternTexture(pattern: ProceduralSurfacePattern
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
+  tex.anisotropy = surfaceTextureAnisotropy;
   tex.needsUpdate = true;
-  if (surfaceTextureCache.size > 128) surfaceTextureCache.clear();
-  surfaceTextureCache.set(key, tex);
-  return tex;
+  return rememberSurfaceTexture(key, tex);
 }
 
 function fract(v: number): number {
@@ -360,14 +441,8 @@ export function rasterizeSvgToCanvasTexture(
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.flipY = false;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  if (surfaceTextureCache.size > 128) surfaceTextureCache.clear();
-  surfaceTextureCache.set(key, tex);
-  return tex;
+  configureSurfaceSampler(tex, true);
+  return rememberSurfaceTexture(key, tex);
 }
 
 /**
@@ -408,10 +483,9 @@ export function createProceduralPatternAuxTexture(
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
+  tex.anisotropy = surfaceTextureAnisotropy;
   tex.needsUpdate = true;
-  if (surfaceTextureCache.size > 128) surfaceTextureCache.clear();
-  surfaceTextureCache.set(key, tex);
-  return tex;
+  return rememberSurfaceTexture(key, tex);
 }
 
 export function applySurfaceMapToMaterial(

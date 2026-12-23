@@ -60,11 +60,26 @@ describe('M2M Engine V6 Architecture (NEON + Claude Proposals & AI Asset Pipelin
     const partGroup = group.getObjectByName('group3d-part-beads')!;
     expect(partGroup).toBeDefined();
     expect(partGroup.scale.x).toBe(1);
-    expect(partGroup.children).toHaveLength(6);
-    const first = partGroup.children[0] as THREE.Group;
-    const dist = Math.hypot(first.position.x, first.position.z);
-    expect(dist).toBeCloseTo(0.8, 3);
-    expect(first.scale.x).toBeCloseTo(0.12, 3);
+    // v0.14.9 (Fix 3): a rigid radial set is ONE draw call (InstancedMesh)
+    // instead of one Group per bead. The distribution guarantees move to the
+    // per-instance matrices.
+    expect(partGroup.children).toHaveLength(1);
+    const inst = partGroup.children[0] as THREE.InstancedMesh;
+    expect(inst.isInstancedMesh).toBe(true);
+    expect(inst.count).toBe(6);
+    const m = new THREE.Matrix4();
+    inst.getMatrixAt(0, m);
+    const pos = new THREE.Vector3().setFromMatrixPosition(m);
+    expect(Math.hypot(pos.x, pos.z)).toBeCloseTo(0.8, 3);
+    const scl = new THREE.Vector3().setFromMatrixScale(m);
+    expect(scl.x).toBeCloseTo(0.12, 3);
+    // Every instance sits on the authored radius, none collapse to centre.
+    for (let i = 0; i < inst.count; i++) {
+      inst.getMatrixAt(i, m);
+      const p = new THREE.Vector3().setFromMatrixPosition(m);
+      expect(Math.hypot(p.x, p.z)).toBeCloseTo(0.8, 3);
+      expect(Number.isFinite(p.y)).toBe(true);
+    }
   });
 
   it('3. Pivot3D hierarchy + 6-DOF oscillate waveforms + strict child material isolation work deterministically', () => {

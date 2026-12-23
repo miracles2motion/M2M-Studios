@@ -18,6 +18,7 @@ import {
   type SharedFrame,
 } from './proceduralGeometry3d';
 import { applyMaterialGraphToGroup } from './materialGraph3d';
+import { MIN_BATCH_PARTS, batchStaticGroupParts, type StaticBatchEntry } from './partBatching';
 import { buildAsset } from '../../engine3d/buildAsset';
 import { addToonOutlines } from './toon3d';
 import { DEFORM_PANEL_SEGMENTS, attachDeform, deformDisplacementAt, geometryBox, isDeformActive, type DeformBox } from './deform3d';
@@ -49,6 +50,8 @@ import {
 import {
   applySurfaceGradientToGeometry,
   applySurfaceMapToMaterial,
+  getSurfaceTextureAnisotropy,
+  rememberSurfaceTexture,
   attachCustomMeshShader,
   createAlphaMaskTexture,
   createProceduralReliefTexture,
@@ -204,14 +207,143 @@ function createSurfaceMaterial(input: SurfaceMaterialInput, silhouetteState: 'no
   if (material instanceof THREE.MeshPhysicalMaterial) {
     const allowTransmission = activePreviewTier ? activePreviewTier.transmission : true;
     if (input.transmission > 0 && allowTransmission) {
-      material.transmission = input.transmission;
-      material.transparent = true;
-      material.opacity = clampedOpacity;
-      material.thickness = 0.7;
-      material.ior = 1.45;
+      if (usesTransmissionPass(input.transmission)) {
+        material.transmission = input.transmission;
+        material.transparent = true;
+        material.opacity = clampedOpacity;
+        material.thickness = 0.7;
+        material.ior = 1.45;
+      } else {
+        // v0.14.9 (Fix 3): a low-transmission gem (the watch's 7 rubies at
+        // 0.2) must NOT switch on Three.js's full-scene opaque re-render pass.
+        // Beer's-Law tint + clearcoat + a high-IOR specular reads as a jewel
+        // for a fraction of the cost; only true hero glass pays for refraction.
+        applyLowTransmissionGem(material, input.transmission, clampedOpacity);
+      }
     }
   }
   return material;
+}
+
+/** Below this, `transmission` is a tint, not refraction — no transmission pass. */
+export const LOW_TRANSMISSION_MAX = 0.25;
+
+/**
+ * True when a material must opt into Three.js's transmission pass (a second
+ * full-scene opaque render). Everything at or under `LOW_TRANSMISSION_MAX`
+ * uses the cheap Fresnel/clearcoat stand-in instead.
+ */
+export function usesTransmissionPass(transmission: number): boolean {
+  return Number.isFinite(transmission) && transmission > LOW_TRANSMISSION_MAX;
+}
+
+/** Glassy jewel look without the transmission pass (Fix 3). */
+export function applyLowTransmissionGem(
+  material: THREE.MeshPhysicalMaterial,
+  transmission: number,
+  opacity: number
+): void {
+  const t = Math.min(1, Math.max(0, transmission));
+  material.transmission = 0;
+  material.transparent = true;
+  // Slightly see-through, but never fully clear — the authored colour reads
+  // as a body tint instead of vanishing.
+  material.opacity = Math.min(1, opacity * (0.55 + 0.45 * t));
+  material.depthWrite = t < 0.5;
+  material.roughness = Math.min(material.roughness, 0.08);
+  material.clearcoat = 1;
+  material.clearcoatRoughness = 0.04;
+  material.ior = 1.77; // gem-grade Fresnel (ruby/sapphire)
+  material.specularIntensity = 1;
+  material.envMapIntensity = Math.max(material.envMapIntensity, 1.35);
+}
+
+/**
+ * v0.14.9 (Fix 3): collapse rigid, same-material Group3D parts into one
+ * BatchedMesh per material (watch: screws, lugs, collars, gold rings).
+ * Runs once at build time, after parenting and before normalisation, so the
+ * assembly's world transforms are still the authored ones.
+ */
+function batchStaticGroup3dParts(assemblyGroup: THREE.Group): void {
+  assemblyGroup.updateMatrixWorld(true);
+  const invAssembly = assemblyGroup.matrixWorld.clone().invert();
+  const candidates: THREE.Mesh[] = [];
+  assemblyGroup.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.userData.staticBatchable) return;
+    // Every ancestor up to the assembly must be rigid too, otherwise the
+    // batch would freeze a part that rides a kinematic parent.
+    let ancestor: THREE.Object3D | null = obj.parent;
+    let rigid = true;
+    while (ancestor && ancestor !== assemblyGroup) {
+      if (ancestor.userData?.kinematic) rigid = false;
+      ancestor = ancestor.parent;
+    }
+    if (rigid) candidates.push(obj as THREE.Mesh);
+  });
+  if (candidates.length < MIN_BATCH_PARTS) return;
+  const byMaterial = new Map<THREE.Material, THREE.Mesh[]>();
+  for (const mesh of candidates) {
+    const mat = mesh.material as THREE.Material;
+    const list = byMaterial.get(mat);
+    if (list) list.push(mesh);
+    else byMaterial.set(mat, [mesh]);
+  }
+  for (const [material, meshes] of byMaterial) {
+    if (meshes.length < MIN_BATCH_PARTS) continue;
+    const entries: StaticBatchEntry[] = [];
+    for (const mesh of meshes) {
+      mesh.updateWorldMatrix(true, false);
+      entries.push({
+        name: mesh.name,
+        geometry: mesh.geometry,
+        material,
+        matrix: invAssembly.clone().multiply(mesh.matrixWorld),
+        castShadow: mesh.castShadow,
+        receiveShadow: mesh.receiveShadow,
+        renderOrder: mesh.renderOrder,
+        source: mesh,
+      });
+    }
+    const batch = batchStaticGroupParts(entries);
+    if (!batch) continue;
+    batch.renderOrder = entries[0].renderOrder;
+    assemblyGroup.add(batch);
+    for (const mesh of meshes) mesh.removeFromParent();
+  }
+}
+
+/**
+ * v0.14.9 (Fix 2/3): identical Group3D part inputs share ONE material, so
+ * `screw-1..5` / `lug-*` / collars stop minting a fresh material (and its
+ * texture set) per part. Materials carrying the bbox-driven procedural-PBR
+ * uniform are NEVER shared — that uniform is per-geometry.
+ */
+const group3dMaterialCache = new Map<string, THREE.Material>();
+const GROUP3D_MATERIAL_CACHE_CAP = 512;
+
+function acquireGroup3dMaterial(
+  input: SurfaceMaterialInput,
+  silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'
+): THREE.Material {
+  const key = `${silhouetteState}|${JSON.stringify(input)}`;
+  const hit = group3dMaterialCache.get(key);
+  if (hit) return hit;
+  const mat = createSurfaceMaterial(input, silhouetteState);
+  if ((mat as THREE.MeshPhysicalMaterial).userData?.m2mProceduralPbr) return mat;
+  while (group3dMaterialCache.size >= GROUP3D_MATERIAL_CACHE_CAP) {
+    const oldest = group3dMaterialCache.keys().next();
+    if (oldest.done) break;
+    const victim = group3dMaterialCache.get(oldest.value);
+    group3dMaterialCache.delete(oldest.value);
+    victim?.dispose();
+  }
+  group3dMaterialCache.set(key, mat);
+  return mat;
+}
+
+/** Zero-thickness sheets never take part in rigid batching (depth artefacts). */
+function zeroThicknessSheetFor(part: ResolvedGroup3DPart): boolean {
+  return part.kind === 'Sheet3D' || (part.kind === 'Extrude3D' && part.extrudeDepth <= 0.0001);
 }
 
 function createPrimitiveSurfaceMaterial(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal'): THREE.Material {
@@ -284,10 +416,15 @@ function createDecalTexture(decal: Primitive3DFaceDecal): THREE.CanvasTexture | 
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.minFilter = THREE.LinearFilter;
+  // v0.14.9 (Fix 2): face decals used to mint a FRESH CanvasTexture per part
+  // per build — the Caliber 01 leak (205 textures for 13 surfaceMap parts).
+  // Dedupe by content so a reopen allocates zero new textures.
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = getSurfaceTextureAnisotropy();
   texture.needsUpdate = true;
-  return texture;
+  return rememberSurfaceTexture(`decal:${JSON.stringify(decal)}`, texture);
 }
 
 function addFaceDecal(pivot: THREE.Group, shape: Primitive3DShape, face: string, decal: Primitive3DFaceDecal, opacity: number): void {
@@ -1117,9 +1254,13 @@ function buildGroup3dAssembly(
       baseScale: [number, number, number],
       meshPivotOffset: [number, number, number],
     ) => {
+      const updatersBefore = updaters.length;
       bindKinematics(targetGroup, instancePhaseOffset, basePos, baseRot, baseScale);
+      // v0.14.9 (Fix 3): a group that received a per-frame updater can never be
+      // collapsed into the static batch — the batch would freeze its motion.
+      if (updaters.length > updatersBefore) targetGroup.userData.kinematic = true;
       if (!geometry) return;
-      const material = createSurfaceMaterial(part, silhouetteState);
+      const material = acquireGroup3dMaterial(part, silhouetteState);
       if (isDeformActive(part.deform3d)) {
         const useParentSpace = part.deform3d!.deformSpace === 'parent' && Boolean(part.parentPartId && partDeforms.has(part.parentPartId));
         const parentDef = useParentSpace && part.parentPartId ? partDeforms.get(part.parentPartId) : undefined;
@@ -1160,6 +1301,17 @@ function buildGroup3dAssembly(
       mesh.userData.groupPartId = part.id;
       mesh.userData.pointWeight = part.pointWeight ?? 0;
       mesh.renderOrder = part.renderOrder;
+      // v0.14.9 (Fix 3): only rigid, opaque, undeformed parts with a SHARED
+      // (non-bbox-dependent) material may collapse into a BatchedMesh later.
+      mesh.userData.staticBatchable =
+        !zeroThicknessSheetFor(part) &&
+        !isDeformActive(part.deform3d) &&
+        !part.customVertexShader &&
+        !part.customFragmentShader &&
+        !part.motionKeyframes?.length &&
+        part.opacity > 0.999 &&
+        !part.radialArray &&
+        !(material as THREE.MeshPhysicalMaterial).userData?.m2mProceduralPbr;
       const zeroThicknessSheet =
         part.kind === 'Sheet3D' || (part.kind === 'Extrude3D' && part.extrudeDepth <= 0.0001);
       mesh.castShadow = layer.castShadow3d && part.opacity > 0.001;
@@ -1172,6 +1324,58 @@ function buildGroup3dAssembly(
 
     if (part.radialArray) {
       const { count, radius, phaseStep, yOffset, tiltOutDeg, jitterSeed } = part.radialArray;
+      // v0.14.9 (Fix 3): a rigid radial set (dial-hour-markers x12) is ONE
+      // draw call instead of N. Kinematic/deformed/faded parts keep the
+      // per-instance Groups so their animation still resolves per instance.
+      const rigidRadial =
+        geometry !== null &&
+        !isDeformActive(part.deform3d) &&
+        !part.customVertexShader &&
+        !part.customFragmentShader &&
+        !part.motionKeyframes?.length &&
+        !part.spinSpeed &&
+        !part.oscillate &&
+        !part.hinge &&
+        !part.translate &&
+        !part.explode &&
+        !layer.explode3d &&
+        part.opacity > 0.999;
+      if (rigidRadial) {
+        const material = acquireGroup3dMaterial(part, silhouetteState);
+        const inst = new THREE.InstancedMesh(geometry!, material, count);
+        inst.name = `group3d-part-${part.id}-instances`;
+        inst.userData.groupPartId = part.id;
+        inst.userData.pointWeight = part.pointWeight ?? 0;
+        inst.renderOrder = part.renderOrder;
+        inst.castShadow = layer.castShadow3d && part.opacity > 0.001;
+        inst.receiveShadow = layer.castShadow3d;
+        const local = new THREE.Matrix4();
+        const compose = new THREE.Matrix4();
+        const quat = new THREE.Quaternion();
+        const euler = new THREE.Euler();
+        const pos = new THREE.Vector3();
+        const scl = new THREE.Vector3(part.scale[0], part.scale[1], part.scale[2]);
+        for (let i = 0; i < count; i++) {
+          const jitter = jitterSeed > 0 ? ((((jitterSeed * 9301 + i * 49297 + 233280) % 233280) / 233280) - 0.5) * 0.14 : 0;
+          const angle = (i / count) * Math.PI * 2 + jitter;
+          pos.set(Math.cos(angle) * radius + piv[0], yOffset + piv[1], Math.sin(angle) * radius + piv[2]);
+          euler.set(
+            baseRx,
+            -angle + baseRy + THREE.MathUtils.degToRad(phaseStep * i),
+            THREE.MathUtils.degToRad(-tiltOutDeg) + baseRz
+          );
+          quat.setFromEuler(euler);
+          compose.compose(pos, quat, scl);
+          // mesh sits at -pivot inside its instance group (same as a Group).
+          local.makeTranslation(-piv[0], -piv[1], -piv[2]);
+          inst.setMatrixAt(i, compose.multiply(local));
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        inst.computeBoundingSphere();
+        inst.computeBoundingBox();
+        partGroup.add(inst);
+        partGroups.set(part.id, partGroup);
+      } else {
       for (let i = 0; i < count; i++) {
         const instGroup = new THREE.Group();
         instGroup.name = `group3d-part-${part.id}-${i}`;
@@ -1188,6 +1392,7 @@ function buildGroup3dAssembly(
         instGroup.scale.set(part.scale[0], part.scale[1], part.scale[2]);
         attachPartInstance(instGroup, i * phaseStep, [ix, iy, iz], [iRotX, iRotY, iRotZ], part.scale, piv);
         partGroup.add(instGroup);
+      }
       }
     } else {
       attachPartInstance(
@@ -1228,6 +1433,7 @@ function buildGroup3dAssembly(
     }
   }
 
+  batchStaticGroup3dParts(assemblyGroup);
   assemblyGroup.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(assemblyGroup);
   // v0.12.13 (Bug 2): a non-finite union (NaN vertex slipped past a part) must

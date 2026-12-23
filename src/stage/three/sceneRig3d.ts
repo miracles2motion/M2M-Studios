@@ -54,8 +54,43 @@ export const LIGHTING_RIG_PARAMS: Record<LightingRig, LightingRigParams> = {
   flatCatalog: { fillIntensity: 1.35, keyIntensity: 1.2, keyPosition: [0.8, 6.8, 6.2], rimIntensity: 0, rimTint: 'accent2' },
 };
 
-export function resolveLightingRig(rig: LightingRig | undefined): LightingRigParams {
-  return LIGHTING_RIG_PARAMS[rig ?? 'softboxCyclorama'] ?? LIGHTING_RIG_PARAMS.softboxCyclorama;
+/**
+ * v0.14.9 (Fix 5): `dimKey` eases the top key down slightly when the beat is
+ * dominated by ceramic / flat dielectric plates, so white faces keep a smooth
+ * roll-off under AgX instead of clipping to paper white. Authored rigs keep
+ * their exact published values when no such layer is present.
+ */
+export const CERAMIC_KEY_DIM = 0.9;
+
+export interface LightingRigOptions {
+  /** True when an active layer is ceramic / a flat glossy dielectric plate. */
+  dimKey?: boolean;
+}
+
+export function resolveLightingRig(
+  rig: LightingRig | undefined,
+  opts: LightingRigOptions = {}
+): LightingRigParams {
+  const base = LIGHTING_RIG_PARAMS[rig ?? 'softboxCyclorama'] ?? LIGHTING_RIG_PARAMS.softboxCyclorama;
+  if (!opts.dimKey || CERAMIC_KEY_DIM >= 1) return base;
+  return { ...base, keyIntensity: Math.round(base.keyIntensity * CERAMIC_KEY_DIM * 1000) / 1000 };
+}
+
+/**
+ * A layer reads as a ceramic / flat plate when it is authored as `ceramic`
+ * (material or procedural-PBR preset) or as a smooth colourless dielectric
+ * (metalless, gloss-smooth) — the surfaces that blow out under a hard key.
+ */
+export function isFlatCeramicLayer(layer: {
+  material3d?: string;
+  pbr?: { preset?: string; metallic?: number; roughness?: number };
+}): boolean {
+  if (layer.material3d === 'ceramic') return true;
+  const preset = layer.pbr?.preset;
+  if (preset === 'ceramic') return true;
+  const metallic = layer.pbr?.metallic;
+  const roughness = layer.pbr?.roughness;
+  return metallic !== undefined && metallic <= 0.05 && roughness !== undefined && roughness <= 0.2;
 }
 
 export function resolveEffectiveFloorMode(

@@ -146,3 +146,58 @@ export function createParametricBatch(members: readonly ParametricPartGeometry[]
   batch.computeBoundingSphere();
   return batch;
 }
+
+
+/* ==========================================================================
+   v0.14.9 (Fix 3) — native Group3D draw-call batching.
+   Wave 3B taught ParametricScript3D to instance/batch; the same rules now
+   apply to Group3D assemblies (watch screws, lugs, collars, radial markers).
+   ========================================================================== */
+
+export interface StaticBatchEntry {
+  name: string;
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  /** Mesh transform relative to the batch's parent (assembly frame). */
+  matrix: THREE.Matrix4;
+  castShadow: boolean;
+  receiveShadow: boolean;
+  renderOrder: number;
+  source: THREE.Mesh;
+}
+
+/**
+ * Collapses ≥ MIN_BATCH_PARTS rigid, same-material Group3D parts into ONE
+ * `BatchedMesh`. Returns null (caller keeps the plain meshes) when the batch
+ * is not worth it — too few members or a mixed material set.
+ */
+export function batchStaticGroupParts(entries: readonly StaticBatchEntry[]): THREE.BatchedMesh | null {
+  if (entries.length < MIN_BATCH_PARTS) return null;
+  const material = entries[0].material;
+  for (const e of entries) if (e.material !== material) return null;
+  let maxVertices = 0;
+  let maxIndices = 0;
+  for (const e of entries) {
+    const pos = e.geometry.getAttribute('position');
+    if (!pos) return null;
+    maxVertices += pos.count;
+    maxIndices += e.geometry.getIndex()?.count ?? 0;
+  }
+  if (maxVertices === 0 || maxIndices === 0) return null;
+  const batch = new THREE.BatchedMesh(entries.length, maxVertices, maxIndices, material);
+  batch.name = 'group3d-static-batch';
+  batch.castShadow = entries[0].castShadow;
+  batch.receiveShadow = entries[0].receiveShadow;
+  const partIds: string[] = [];
+  for (const e of entries) {
+    const geometryId = batch.addGeometry(e.geometry);
+    const instanceId = batch.addInstance(geometryId);
+    batch.setMatrixAt(instanceId, e.matrix);
+    if (e.source.userData.groupPartId) partIds.push(String(e.source.userData.groupPartId));
+  }
+  // Fades / point weights stay addressable by original part id.
+  batch.userData.batchedParts = partIds;
+  batch.userData.sourceMeshes = entries.map((e) => e.source);
+  batch.computeBoundingSphere();
+  return batch;
+}
