@@ -29,9 +29,20 @@ describe('Milestone 3 — 3D Visuals, Lighting, Rigs & GLB Determinism', () => {
   it('computes bounded WebGL HDR bloom parameters', () => {
     expect(webglBloomPlan(0)).toBeNull();
     expect(webglBloomPlan(-0.2)).toBeNull();
+    // Wave 3A §1.3 (W3-G1): threshold reads HDR radiance above 1.0 (default
+    // 1.25, range 0.5..3.0) and strength sits in the 0.15..0.35 band.
     const p = webglBloomPlan(0.8)!;
-    expect(p.threshold).toBeGreaterThan(0.4);
-    expect(p.intensity).toBeGreaterThan(0.5);
+    expect(p.threshold).toBe(1.25);
+    expect(p.threshold).toBeGreaterThan(1);
+    expect(p.intensity).toBeGreaterThan(0.15);
+    expect(p.intensity).toBeLessThanOrEqual(0.35);
+    // Authored threshold wins and is clamped into the schema band.
+    expect(webglBloomPlan(0.5, 2.4)!.threshold).toBe(2.4);
+    expect(webglBloomPlan(0.5, 99)!.threshold).toBe(3);
+    expect(webglBloomPlan(0.5, 0.01)!.threshold).toBe(0.5);
+    expect(webglBloomPlan(0.5, Number.NaN)!.threshold).toBe(1.25);
+    // Strength 1.0 (the schema maximum) is the top of the band.
+    expect(webglBloomPlan(1)!.intensity).toBeCloseTo(0.35, 6);
   });
 
   it('unlocks camera lookAt via explicit coordinates or focusAnchor rack tracking', () => {

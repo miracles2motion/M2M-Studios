@@ -325,9 +325,30 @@ export function bevelMesh(
     count++;
   }
   if (count === 0) return { mesh: m, count: 0 };
+  // Part 0.4 (W3-G0): a degenerate boolean must never swallow the specimen.
+  // `bevel("all", …)` on `box()` once returned an empty/degenerate mesh in the
+  // live audit, so the whole part vanished while its siblings rendered. Keep
+  // the un-beveled solid whenever the kernel answer is not a usable solid.
+  const usable = (mesh: SolidMesh): SolidMesh | null => {
+    if (!mesh || mesh.indices.length < 3 || mesh.positions.length < 9) return null;
+    for (let i = 0; i < mesh.indices.length; i++) {
+      if (mesh.indices[i] * 3 + 2 >= mesh.positions.length) return null;
+    }
+    for (let i = 0; i < mesh.positions.length; i++) {
+      if (!Number.isFinite(mesh.positions[i])) return null;
+    }
+    return mesh;
+  };
   let out = m;
-  if (fills.length > 0) out = unionSync(out, fills); // concave fills first (§3.7 step 6)
-  if (cuts.length > 0) out = subtractSync(out, mergeMeshes(cuts));
+  if (fills.length > 0) {
+    // concave fills first (§3.7 step 6)
+    const filled = usable(unionSync(out, fills));
+    if (filled) out = filled;
+  }
+  if (cuts.length > 0) {
+    const cut = usable(subtractSync(out, mergeMeshes(cuts)));
+    if (cut) out = cut;
+  }
   return { mesh: out, count };
 }
 

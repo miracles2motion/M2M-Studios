@@ -1,6 +1,6 @@
 # M2M Studio — Create Your Own Taste Skill Guide
 
-Guide version: v0.14.07 · Skill v2.1 orientation-polymorphic authoring · State this version first.
+Guide version: v0.14.08 · Skill v2.1 orientation-polymorphic authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what aesthetic, brand, or motion style you want. Then save the generated `.md` file and click **`+ Import Skill / Design System JSON`** in M2M Studio's **Marketplace** tab.
 

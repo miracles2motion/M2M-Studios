@@ -15,6 +15,8 @@ import {
   overlayFxPixel,
   resolveFilmGrade,
   resolvePostFx,
+  darkStudioVignetteMood,
+  vignetteColors,
   vignetteGradient,
   type OverlayFxKind,
   type PostFxSettings,
@@ -90,11 +92,14 @@ export function PostFxOverlay({
   timeSec,
   disableBloom = false,
   zIndexBase = 42,
+  stageMood,
 }: {
   postFx: PostFxSettings;
   timeSec: number;
   disableBloom?: boolean;
   zIndexBase?: number;
+  /** Wave 3A §1.4: enables the dark-studio vignette tint on obsidian/cyclorama-dark. */
+  stageMood?: string;
 }) {
   const fx = resolvePostFx(postFx);
   const bloom = !disableBloom ? bloomPlan(fx.bloom) : null;
@@ -202,17 +207,21 @@ export function PostFxOverlay({
             zIndex: zIndexBase + 4,
           }}
         >
-          {fx.vignette > 0 && (
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                background: `radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) ${Math.round(
-                  vignetteGradient(fx.vignette).innerRadiusFactor * 100
-                )}%, rgba(0,0,0,${vignetteGradient(fx.vignette).edgeAlpha.toFixed(4)}) 100%)`,
-              }}
-            />
-          )}
+          {fx.vignette > 0 && (() => {
+            const g = vignetteGradient(fx.vignette);
+            const c = vignetteColors(darkStudioVignetteMood(stageMood));
+            return (
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  background: `radial-gradient(ellipse at 50% 50%, ${c.center} ${Math.round(
+                    g.innerRadiusFactor * 100
+                  )}%, rgba(${c.edge[0]},${c.edge[1]},${c.edge[2]},${g.edgeAlpha.toFixed(4)}) 100%)`,
+                }}
+              />
+            );
+          })()}
           {grainUrl && (
             <div
               style={{

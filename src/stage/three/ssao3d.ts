@@ -22,12 +22,24 @@ export interface SsaoPlan {
 
 export const SSAO_MAX_SAMPLES = 16;
 
-export function ssaoPlan(strength: number): SsaoPlan | null {
+/**
+ * Wave 3A §1.4 (W3-G2): the world-space AO range scales with the hero
+ * bounding radius — `0.03 * heroRadius .. 0.08 * heroRadius` (midpoint
+ * `0.05 * r`). The default radius of 24 reproduces the legacy `1.2` exactly,
+ * so callers that do not know the hero keep the old look.
+ */
+export const SSAO_HERO_RADIUS_DEFAULT = 24;
+
+export function ssaoPlan(strength: number, heroRadius?: number): SsaoPlan | null {
   if (!Number.isFinite(strength) || strength <= 0) return null;
   const s = Math.min(1, strength);
+  const r = typeof heroRadius === 'number' && Number.isFinite(heroRadius) && heroRadius > 0
+    ? heroRadius
+    : SSAO_HERO_RADIUS_DEFAULT;
+  const rangeWorld = Math.min(0.08 * r, Math.max(0.03 * r, 0.05 * r));
   return {
     radiusUv: 0.008 + 0.018 * s,
-    rangeWorld: 1.2,
+    rangeWorld,
     bias: 0.012,
     intensity: 0.35 + 0.5 * s,
     sampleCount: 12,
@@ -39,12 +51,26 @@ export interface WebGlBloomPlan {
   intensity: number;
 }
 
-export function webglBloomPlan(strength: number): WebGlBloomPlan | null {
+/** Wave 3A §1.3 (W3-G1): HDR bloom — threshold reads LINEAR radiance > 1. */
+export const BLOOM_THRESHOLD_DEFAULT = 1.25;
+export const BLOOM_THRESHOLD_MIN = 0.5;
+export const BLOOM_THRESHOLD_MAX = 3;
+
+export function clampBloomThreshold(threshold: number | undefined): number {
+  if (typeof threshold !== 'number' || !Number.isFinite(threshold)) return BLOOM_THRESHOLD_DEFAULT;
+  return Math.min(BLOOM_THRESHOLD_MAX, Math.max(BLOOM_THRESHOLD_MIN, threshold));
+}
+
+export function webglBloomPlan(strength: number, threshold?: number): WebGlBloomPlan | null {
   if (!Number.isFinite(strength) || strength <= 0) return null;
   const s = Math.min(1, strength);
   return {
-    threshold: 0.78 - 0.22 * s,
-    intensity: 0.28 + 0.65 * s,
+    // Default 1.25 (range 0.5..3.0): only radiance ABOVE 1.0 — i.e. genuine
+    // HDR highlights, not midtones — enters the glow. The legacy
+    // `0.78 - 0.22*s` cut into midtones and produced a grey haze.
+    threshold: clampBloomThreshold(threshold),
+    // Spec band: strength 0.15..0.35, default 0.25 at the midpoint of 0..1.
+    intensity: 0.15 + 0.2 * s,
   };
 }
 
@@ -244,10 +270,12 @@ export function renderForegroundPass(
   fgCamera: THREE.PerspectiveCamera,
   strength: number,
   bloomStrength = 0,
+  bloomThreshold?: number,
+  heroRadius?: number,
 ): void {
   renderer.render(fgScene, fgCamera);
-  const plan = ssaoPlan(strength);
-  const bloom = webglBloomPlan(bloomStrength);
+  const plan = ssaoPlan(strength, heroRadius);
+  const bloom = webglBloomPlan(bloomStrength, bloomThreshold);
   if ((!plan && !bloom) || fgScene.children.length === 0) return;
 
   const size = typeof renderer.getDrawingBufferSize === 'function'
@@ -290,7 +318,13 @@ export function renderForegroundPass(
     state.bloomMaterial.uniforms.uIntensity.value = bloom.intensity;
     renderer.setRenderTarget(state.bloomTarget);
     renderer.clear(true, true, true);
+    // Wave 3A §1.3: the bright pass must see LINEAR HDR radiance. Tone mapping
+    // is off for this one source render only, so values above 1.0 (specular
+    // kicks, emissives, sky) survive into `smoothstep(threshold, +0.3, lum)`.
+    const prevToneMapping = renderer.toneMapping;
+    renderer.toneMapping = THREE.NoToneMapping;
     renderer.render(fgScene, fgCamera);
+    renderer.toneMapping = prevToneMapping;
 
     state.quad.material = state.bloomMaterial;
     renderer.setRenderTarget(prevTarget);

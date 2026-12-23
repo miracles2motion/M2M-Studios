@@ -2238,6 +2238,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   const setMobileSheetSnap = useStudioStore((s) => s.setMobileSheetSnap);
   const mutateDoc = useStudioStore((s) => s.mutateDoc);
   const recordRenderDiagnostic = useStudioStore((s) => s.recordRenderDiagnostic);
+  /** Wave 3C: partIds already reported by the `clearance()` linter (dedupe). */
+  const collisionLoggedRef = useRef<Set<string>>(new Set());
   const motionPreview = useStudioStore((s) => s.motionPreview);
   const applyBeatChoreographyStagger = useStudioStore((s) => s.applyBeatChoreographyStagger);
 
@@ -2539,6 +2541,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   });
   const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: focusLive.focusDistance, aperture: focusLive.aperture, dof: focusLive.dof } });
   const camFocalPx = focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, Math.max(320, stageSize.w));
+  // Wave 3C (W3-G6): followTarget pans to keep the named layer centred; it
+  // rides the same transform as the authored pan so both stay in one plane.
+  const camTxPct = camMoveFrame.txPct + (camMoveFrame.followXpct ?? 0);
+  const camTyPct = camMoveFrame.tyPct + (camMoveFrame.followYpct ?? 0);
+  const camRotXDeg = clamp(camPitch * (doc.renderMode === '2.5dSpatial' ? 0.6 : 0.3), -20, 20) + (camMoveFrame.rotXAddDeg ?? 0);
+  const camRotZDeg = clamp(camRoll * 0.5, -14, 14) + (camMoveFrame.rotZAddDeg ?? 0);
   const cameraWantsPlane = cameraWantsPlane2d({
     renderMode: doc.renderMode,
     camera: currentBeat.camera,
@@ -3322,7 +3330,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 height={stageSize.h}
                 freeOrbit={freeOrbit3d}
                 aboveCanvas={above3dCanvasRef}
-                onFrameSample={(frameTimeMs, drawCalls, triangles) => {
+                onFrameSample={(frameTimeMs, drawCalls, triangles, telemetry) => {
                   setGpuMs(frameTimeMs);
                   recordRenderDiagnostic({
                     at: Date.now(),
@@ -3333,6 +3341,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                     frameTimeMs,
                     drawCalls,
                     triangles,
+                    geometries: telemetry?.geometries,
+                    textures: telemetry?.textures,
+                    frame0Ms: telemetry?.frame0Ms,
+                    frameP50Ms: telemetry?.frameP50Ms,
+                    frameP95Ms: telemetry?.frameP95Ms,
+                    frameMaxMs: telemetry?.frameMaxMs,
                     warnings: frameTimeMs > 16 ? ['3D frame exceeded 16ms budget'] : [],
                   });
                 }}
@@ -3345,6 +3359,25 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                     durationMs: 0,
                     warnings: [message],
                   });
+                }}
+                onCameraCollision={(issues) => {
+                  // Wave 3C (W3-G5): `clearance()` hits -> structured diagnostic.
+                  // Dedupe per part so a static breach logs once, not per frame.
+                  for (const issue of issues) {
+                    if (collisionLoggedRef.current.has(issue.partId)) continue;
+                    collisionLoggedRef.current.add(issue.partId);
+                    recordRenderDiagnostic({
+                      at: Date.now(),
+                      kind: 'camera_collision',
+                      fps: doc.format.fps,
+                      resolution: `${dims.width}x${dims.height}`,
+                      durationMs: 0,
+                      warnings: [
+                        `camera_collision @ ${issue.timeSec.toFixed(2)}s on ${issue.partId} ` +
+                          `(clearance ${issue.clearance.toFixed(3)}): ${issue.suggestion}`,
+                      ],
+                    });
+                  }
                 }}
               />
             </Suspense>
@@ -3448,7 +3481,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
               // projected z occlude its own text and shifts the separate WebGL canvas.
               transformStyle: 'flat',
               transform: cameraPlaneActive
-                ? `perspective(${camFocalPx}px) translate(${camMoveFrame.txPct.toFixed(2)}%, ${camMoveFrame.tyPct.toFixed(2)}%) scale(${(camZoom * camMoveFrame.scaleMul).toFixed(3)}) rotateX(${clamp(camPitch * (doc.renderMode === '2.5dSpatial' ? 0.6 : 0.3), -20, 20).toFixed(2)}deg) rotateY(${clamp(camYaw * 0.6 + camMoveFrame.rotYAddDeg, -26, 26).toFixed(2)}deg) rotateZ(${clamp(camRoll * 0.5, -14, 14).toFixed(2)}deg)`
+                ? `perspective(${camFocalPx}px) translate(${camTxPct.toFixed(2)}%, ${camTyPct.toFixed(2)}%) scale(${(camZoom * camMoveFrame.scaleMul).toFixed(3)}) rotateX(${camRotXDeg.toFixed(2)}deg) rotateY(${clamp(camYaw * 0.6 + camMoveFrame.rotYAddDeg, -26, 26).toFixed(2)}deg) rotateZ(${camRotZDeg.toFixed(2)}deg)`
                 : undefined,
               filter: isMotionActive && camFocus.foregroundBlurPx > 0.4 ? `blur(${camFocus.foregroundBlurPx}px)` : undefined,
               pointerEvents: 'none',
@@ -4015,6 +4048,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
             timeSec={evalTimeSec}
             disableBloom={!chromeTierProfile.cssBloom}
             zIndexBase={43}
+            stageMood={effectiveBeatDoc.background.stageMood}
           />
 
           {/* Smart Center Alignment Snap Hairlines */}

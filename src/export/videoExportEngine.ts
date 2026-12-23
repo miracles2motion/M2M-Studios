@@ -101,12 +101,14 @@ import { preloadParametricScripts } from '../parametric/sceneBridge';
 import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
-import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes } from '../stage/three/materials3d';
-import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from '../stage/three/sceneRig3d';
+import { applyEnvironmentToGroup, envIntensityValue, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes } from '../stage/three/materials3d';
+import { applyToneMapping } from '../stage/three/toneMapping3d';
+import { acquireStudioEnvRT, releaseStudioEnvRTs } from '../stage/three/materials3d';
+import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, heroBoundingRadius, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { takeWasmFallbackWarnings } from '../stage/three/wasmFallback';
 import { rigPartWithContrastStroke } from '../stage/rigPartContrast';
-import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteGradient, type PostFxSettings } from '../stage/postFx2d';
+import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteColors, vignetteGradient, darkStudioVignetteMood, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
 import { EXPORT_VERTEX_BUDGET, withVertexBudget } from '../stage/three/proceduralGeometry3d';
 import { getDefaultWidgetData, widgetBorderColorWithOpacity } from '../stage/widgets/MotionWidgets';
@@ -422,8 +424,10 @@ export class OffscreenThreeExportRig {
       renderer.setSize(width, height, false);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.06; // per-doc exposure applied at render (see below)
+      // Wave 3A §1.1 (W3-G1): identical mapping to the Stage preview. The
+      // constructor has no doc yet — the per-frame apply below writes the
+      // authored pair before the first frame is drawn.
+      applyToneMapping(renderer, undefined);
       renderer.autoClear = false;
       renderer.info.autoReset = false; // v0.12.12 Part 2.8: frame-accumulated stats parity with Stage.
       renderer.info.reset();
@@ -441,13 +445,10 @@ export class OffscreenThreeExportRig {
       this.splatBgGroup = splatBgGroup;
 
       const fgScene = new THREE.Scene();
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      pmrem.compileEquirectangularShader();
-      const envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap());
+      const envRT = acquireStudioEnvRT(renderer, 'studio');
       fgScene.environment = envRT.texture;
       bgScene.environment = envRT.texture;
       this.envRT = envRT;
-      pmrem.dispose();
 
       const fgCamera = new THREE.PerspectiveCamera(38, aspect, 0.1, 60);
       fgCamera.position.set(0, 0, 8.5);
@@ -589,8 +590,10 @@ export class OffscreenThreeExportRig {
     const reflectionEnv = resolveReflectionEnv(doc.background.envPreset, doc.background.reflectionEnv);
     const reflectionKey = reflectionEnvKey(reflectionEnv, doc.background);
     if (this.lastReflectionEnv !== reflectionKey) {
-      this.envRT?.dispose(); this.envRT = null;
-      if (reflectionEnv !== 'none') { const pmrem = new THREE.PMREMGenerator(this.renderer); pmrem.compileEquirectangularShader(); this.envRT = pmrem.fromEquirectangular(getProceduralStudioEnvMap(reflectionEnv, doc.background)); pmrem.dispose(); }
+      // Wave 3A §1.2: shared (renderer, preset + bounce) PMREM cache — no
+      // per-frame PMREMGenerator bake, identical to the Stage preview.
+      this.envRT = null;
+      if (reflectionEnv !== 'none') this.envRT = acquireStudioEnvRT(this.renderer, reflectionEnv, doc.background);
       this.fgScene.environment = this.envRT?.texture ?? null; this.bgScene.environment = this.envRT?.texture ?? null; this.lastReflectionEnv = reflectionKey;
     }
     this.fgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
@@ -603,7 +606,7 @@ export class OffscreenThreeExportRig {
     this.keyLight.intensity = lighting.keyIntensity;
     // Phase 2c fidelity knobs (first model3d layer wins; defaults = legacy).
     const fidLayer = beat.layers.find((l) => l.kind === 'model3d' && (l.exposure3d !== undefined || l.keyLightIntensity3d !== undefined || l.shadowSoftness3d !== undefined));
-    this.renderer.toneMappingExposure = fidLayer?.exposure3d ?? 1.06;
+    applyToneMapping(this.renderer, doc.background, fidLayer?.exposure3d);
     if (fidLayer?.keyLightIntensity3d !== undefined) this.keyLight.intensity = fidLayer.keyLightIntensity3d;
     this.keyLight.shadow.radius = fidLayer?.shadowSoftness3d ?? 1;
     this.keyLight.position.set(lighting.keyPosition[0], lighting.keyPosition[1], lighting.keyPosition[2]);
@@ -865,7 +868,9 @@ export class OffscreenThreeExportRig {
       this.fgScene,
       this.fgCamera,
       this.ssaoStrength,
-      doc.background.postFx?.bloom ?? 0
+      doc.background.postFx?.bloom ?? 0,
+      doc.background.postFx?.bloomThreshold,
+      heroBoundingRadius(this.layersGroup)
     );
     return this.canvas;
   }
@@ -883,10 +888,8 @@ export class OffscreenThreeExportRig {
     }
     if (this.worldBgGroup) disposeObject3dResources(this.worldBgGroup);
     if (this.shadowFloor) disposeObject3dResources(this.shadowFloor);
-    if (this.envRT) {
-      this.envRT.dispose();
-      this.envRT = null;
-    }
+    if (this.renderer) releaseStudioEnvRTs(this.renderer);
+    this.envRT = null;
     if (this.renderer) {
       this.splatMod?.disposeSplatRenderer(this.renderer);
       disposeSsao(this.renderer);
@@ -2683,7 +2686,7 @@ let bloomScratchCanvas: HTMLCanvasElement | null = null;
 let bloomFallbackCanvas: HTMLCanvasElement | null = null;
 let overlayFxTileCanvas: HTMLCanvasElement | null = null;
 
-function applyPostFxToCtx(ctx: CanvasRenderingContext2D, width: number, height: number, timeSec: number, fx: PostFxSettings): void {
+function applyPostFxToCtx(ctx: CanvasRenderingContext2D, width: number, height: number, timeSec: number, fx: PostFxSettings, stageMood?: string): void {
   // Optical grade first (exact shared pixel math), so glow/halation sit on the graded image.
   // Skipped bit-identically when the grade is the identity (POST_FX_OFF and legacy docs).
   const grade = resolveFilmGrade(fx);
@@ -2805,9 +2808,10 @@ function applyPostFxToCtx(ctx: CanvasRenderingContext2D, width: number, height: 
   }
   if (fx.vignette > 0) {
     const g = vignetteGradient(fx.vignette);
+    const colors = vignetteColors(darkStudioVignetteMood(stageMood));
     const gradient = ctx.createRadialGradient(width / 2, height / 2, Math.min(width, height) * g.innerRadiusFactor, width / 2, height / 2, Math.max(width, height) * g.outerRadiusFactor);
-    gradient.addColorStop(0, 'rgba(0,0,0,0)');
-    gradient.addColorStop(1, `rgba(0,0,0,${g.edgeAlpha.toFixed(4)})`);
+    gradient.addColorStop(0, colors.center);
+    gradient.addColorStop(1, `rgba(${colors.edge[0]},${colors.edge[1]},${colors.edge[2]},${g.edgeAlpha.toFixed(4)})`);
     ctx.save();
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, width, height);
@@ -4420,9 +4424,21 @@ export function renderMotionDocSubframeToCtx(params: {
     const pitchRad = (clamp(camPitch * (doc.renderMode === '2.5dSpatial' ? 0.6 : 0.3), -20, 20) * Math.PI) / 180;
     const yawRad = (clamp(camYaw * 0.6 + camMoveFrame.rotYAddDeg, -26, 26) * Math.PI) / 180;
     const rollRad = (clamp(camRoll * 0.5, -14, 14) * Math.PI) / 180;
-    ctx.translate(width * 0.5 + (camMoveFrame.txPct / 100) * width, height * 0.5 + (camMoveFrame.tyPct / 100) * height);
-    ctx.scale(camZoom * camMoveFrame.scaleMul * Math.cos(yawRad), camZoom * camMoveFrame.scaleMul * Math.cos(pitchRad));
-    ctx.rotate(rollRad);
+    const followX = camMoveFrame.followXpct ?? 0;
+    const followY = camMoveFrame.followYpct ?? 0;
+    // Wave 3C (W3-G6): 2D camera-plane tilt (rotX) and Dutch roll (rotZ)
+    // ride the same transform the Stage DOM plane applies.
+    const tiltRad = ((camMoveFrame.rotXAddDeg ?? 0) * Math.PI) / 180;
+    const dutchRad = ((camMoveFrame.rotZAddDeg ?? 0) * Math.PI) / 180;
+    ctx.translate(
+      width * 0.5 + ((camMoveFrame.txPct + followX) / 100) * width,
+      height * 0.5 + ((camMoveFrame.tyPct + followY) / 100) * height
+    );
+    ctx.scale(
+      camZoom * camMoveFrame.scaleMul * Math.cos(yawRad),
+      camZoom * camMoveFrame.scaleMul * Math.cos(pitchRad) * Math.cos(tiltRad)
+    );
+    ctx.rotate(rollRad + dutchRad);
     ctx.translate(-width * 0.5, -height * 0.5);
   }
 
@@ -4527,7 +4543,7 @@ export function renderMotionDocSubframeToCtx(params: {
     ctx.restore();
   }
 
-  applyPostFxToCtx(ctx, width, height, evalTimeSec, resolvePostFx(effectiveDocPostFx(doc)));
+  applyPostFxToCtx(ctx, width, height, evalTimeSec, resolvePostFx(effectiveDocPostFx(doc)), doc.background.stageMood);
   // Phase 2b: watermark painted LAST (post-postFx) — glued on top, never blurred/washed.
   if (doc.watermark.enabled && doc.watermark.tier === 'free') {
     ctx.save();

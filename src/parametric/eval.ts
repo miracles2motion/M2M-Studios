@@ -96,6 +96,15 @@ export interface PartValue {
   material: MaterialState | null;
   /** smooth(angle=35) / flat() hint consumed by the mesh stage. */
   smoothDeg: number | null;
+  /**
+   * Wave 3B (W3-G3): when `array` / `radial` produced this part, the union
+   * mesh above is kept for booleans + stats but the renderer draws the BASE
+   * solid N times through these rigid transforms as ONE `InstancedMesh`.
+   * Any later geometry edit (`keepPart`) drops the set.
+   */
+  instanceBase?: SolidMesh;
+  /** Row-major 4x4 Z-up transforms, 16 floats per instance. */
+  instanceMatrices?: Float32Array;
 }
 
 interface DefValue {
@@ -248,6 +257,9 @@ export interface EvalPartReport {
   mesh: SolidMesh;
   material: MaterialState | null;
   smoothDeg: number | null;
+  /** Wave 3B: rigid instance set from `array` / `radial` (see PartValue). */
+  instanceBase?: SolidMesh;
+  instanceMatrices?: Float32Array;
   watertight: boolean;
   volume: number;
   bboxMin: [number, number, number];
@@ -602,7 +614,8 @@ def('tube_cyl', pipeB);
 def('revolve', {
   params: [
     { name: 'profile', kind: 'any' },
-    { name: 'segs', kind: 'num', default: () => 32, clamp: [3, 4096] },
+    // Wave 3A §1.4: >= 64 radial segments so a Lathe crease never facets
+    { name: 'segs', kind: 'num', default: () => 64, clamp: [3, 4096] },
   ],
   placement: true,
   run: (b) => {
@@ -896,7 +909,8 @@ function bevelParams(defSegs: number) {
   ];
 }
 
-def('bevel', { params: bevelParams(1), run: runBevel() });
+// Wave 3A §1.4: bevelSegments >= 3 by default (chamfer keeps its straight 1).
+def('bevel', { params: bevelParams(3), run: runBevel() });
 def('chamfer', { params: bevelParams(1), run: runBevel() });
 def('fillet', { params: bevelParams(4), run: runBevel() });
 
@@ -1025,7 +1039,8 @@ def('tube', {
   params: [
     { name: 'path', kind: 'any' },
     { name: 'r', kind: 'any' },
-    { name: 'segs', kind: 'num', default: () => 16 },
+    // Wave 3A §1.4: >= 64 radial segments around the swept profile.
+    { name: 'segs', kind: 'num', default: () => 64 },
     { name: 'closed', kind: 'bool', default: () => false },
   ],
   run: (b) => {
@@ -1272,14 +1287,26 @@ def('array', {
       }
       const h = kernelBoolean('add', copies[0], copies.slice(1));
       ctx.kernels.add(h);
-      return { ...self, kernel: h };
+      // Wave 3B (W3-G3): kernel-backed primitives take this branch for every
+      // authored `box`/`cyl`, so the instance set MUST be published here too —
+      // materialize the base solid without mutating `self` (its mesh stays
+      // unset so the report still exports the UNION for booleans + stats).
+      const base = fromKernel(self.kernel);
+      const mats = new Float32Array(n * 16);
+      for (let i = 0; i < n; i++) mats.set(translationMat4(step[0] * i, step[1] * i, step[2] * i), i * 16);
+      return { ...self, kernel: h, instanceBase: base, instanceMatrices: mats };
     }
     const src = self.mesh as SolidMesh;
     const copies: SolidMesh[] = [];
+    // Wave 3B (W3-G3): keep the union for booleans/stats, but hand the mesh
+    // stage the rigid instance set so it can draw N copies as ONE InstancedMesh.
+    const mats = new Float32Array(n * 16);
     for (let i = 0; i < n; i++) {
-      copies.push(applyMat4(src, translationMat4(step[0] * i, step[1] * i, step[2] * i)));
+      const m = translationMat4(step[0] * i, step[1] * i, step[2] * i);
+      copies.push(applyMat4(src, m));
+      mats.set(m, i * 16);
     }
-    return { ...self, mesh: booleanOpSync('add', copies[0], copies.slice(1)) };
+    return { ...self, mesh: booleanOpSync('add', copies[0], copies.slice(1)), instanceBase: src, instanceMatrices: mats };
   },
 });
 
@@ -1319,12 +1346,21 @@ def('radial', {
       }
       const h = kernelBoolean('add', copies[0], copies.slice(1));
       ctx.kernels.add(h);
-      return { ...self, kernel: h };
+      // Wave 3B (W3-G3): same instance-set publication as `array` (see above).
+      const base = fromKernel(self.kernel);
+      const mats = new Float32Array(n * 16);
+      for (let i = 0; i < n; i++) mats.set(placeMat(i), i * 16);
+      return { ...self, kernel: h, instanceBase: base, instanceMatrices: mats };
     }
     const src = self.mesh as SolidMesh;
     const copies: SolidMesh[] = [];
-    for (let i = 0; i < n; i++) copies.push(applyMat4(src, placeMat(i)));
-    return { ...self, mesh: booleanOpSync('add', copies[0], copies.slice(1)) };
+    const mats = new Float32Array(n * 16);
+    for (let i = 0; i < n; i++) {
+      const m = placeMat(i);
+      copies.push(applyMat4(src, m));
+      mats.set(m, i * 16);
+    }
+    return { ...self, mesh: booleanOpSync('add', copies[0], copies.slice(1)), instanceBase: src, instanceMatrices: mats };
   },
 });
 
@@ -2365,6 +2401,8 @@ export function evalScriptSync(stmts: Stmt[]): EvalResult {
       mesh,
       material: p.material,
       smoothDeg: p.smoothDeg,
+      instanceBase: p.instanceBase,
+      instanceMatrices: p.instanceMatrices,
       watertight: st.watertight,
       volume: st.volume,
       bboxMin: st.bboxMin,

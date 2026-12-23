@@ -29,13 +29,15 @@ function mockShader(): { uniforms: Record<string, THREE.IUniform>; vertexShader:
 }
 
 describe('G7 zero-UV procedural PBR (spec 2.4)', () => {
-  it('ships all 21 named presets with the measured conductor/dielectric data', () => {
+  it('ships all 24 named presets with the measured conductor/dielectric data', () => {
     const names = Object.keys(PROCEDURAL_PBR_PRESETS);
-    expect(names.length).toBe(21);
+    expect(names.length).toBe(24);
     for (const n of [
       'steel', 'brushed_steel', 'chrome', 'aluminum', 'gold', 'brass', 'copper',
       'glass', 'water', 'plastic', 'rubber', 'ceramic', 'wood', 'oak', 'walnut',
       'marble', 'concrete', 'fabric', 'alpine', 'windows', 'neon',
+      // Wave 3A §1.4: faceted-gem optical model (corundum IOR 1.77).
+      'gemstone', 'ruby', 'sapphire',
     ]) {
       expect(names, `preset ${n}`).toContain(n);
     }
@@ -57,6 +59,16 @@ describe('G7 zero-UV procedural PBR (spec 2.4)', () => {
     expect(PROCEDURAL_PBR_PRESETS.alpine.pattern).toBe(PATTERN_IDS.alpine);
     expect(PROCEDURAL_PBR_PRESETS.windows.emissionStrength).toBe(2.5);
     expect(PROCEDURAL_PBR_PRESETS.neon.emissionStrength).toBe(5);
+    // Wave 3A §1.4: gem presets are dielectric + transmitting with a short
+    // Beer's-law absorption depth and the corundum IOR.
+    for (const g of ['gemstone', 'ruby', 'sapphire'] as const) {
+      const p = PROCEDURAL_PBR_PRESETS[g];
+      expect(p.metallic, g).toBe(0);
+      expect(p.clearcoat, g).toBe(1);
+      expect(p.transmission, g).toBeCloseTo(0.9, 6);
+      expect(p.ior, g).toBe(1.77);
+      expect(p.depth, g).toBeCloseTo(0.02, 6);
+    }
   });
 
   it('exposes exactly the 12 spec patterns with bob shader-kind ids', () => {

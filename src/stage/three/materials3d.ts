@@ -113,6 +113,32 @@ function createMicroTexture(kind: 'clay' | 'metal' | 'paper'): THREE.DataTexture
 }
 
 /**
+ * Wave 3A §1.2 (W3-G1): a rectangular studio softbox with a feathered edge.
+ *
+ * `feather` is the fraction of the box taken by the falloff (15..30% per the
+ * spec); the inner `1 - feather` region is full output and the outer ring
+ * ramps `1 -> 0` on a raised cosine, so the box edge is a soft gradient
+ * instead of the hard `if (u > a && u < b)` wall that used to clip specular
+ * highlights into visible rectangles. Returns 0 outside the box.
+ */
+export function featheredSoftbox(
+  u: number,
+  v: number,
+  opts: { centerU: number; centerV: number; halfU: number; halfV: number; feather?: number }
+): number {
+  const { centerU, centerV, halfU, halfV } = opts;
+  const feather = Math.min(0.3, Math.max(0.15, opts.feather ?? 0.22));
+  const du = Math.abs(u - centerU) / Math.max(1e-6, halfU);
+  const dv = Math.abs(v - centerV) / Math.max(1e-6, halfV);
+  const d = Math.max(du, dv);
+  if (d >= 1) return 0;
+  const inner = 1 - feather;
+  if (d <= inner) return 1;
+  const t = (d - inner) / feather;
+  return 0.5 + 0.5 * Math.cos(Math.PI * t);
+}
+
+/**
  * Generates an offline, zero-network procedural HDR-range reflection map
  * for the selected 3D Reflection Environment (`studio | city | sunset | neon`),
  * decoupled from the 2D stage background so metallic, vinyl, and frosted-glass
@@ -143,13 +169,14 @@ export function getProceduralStudioEnvMap(
 
       if (preset === 'highContrastChrome') {
         r = g = b = 0.025 + v * 0.04;
-        const strip = Math.exp(-(((u - 0.2) / 0.045) ** 2)) * Math.exp(-(((v - 0.68) / 0.18) ** 2));
-        const edge = Math.exp(-(((u - 0.76) / 0.035) ** 2)) * Math.exp(-(((v - 0.48) / 0.3) ** 2));
+        // Two feathered softboxes: a narrow vertical key strip and a broad rim.
+        const strip = featheredSoftbox(u, v, { centerU: 0.2, centerV: 0.68, halfU: 0.075, halfV: 0.27, feather: 0.28 });
+        const edge = featheredSoftbox(u, v, { centerU: 0.76, centerV: 0.48, halfU: 0.06, halfV: 0.45, feather: 0.3 });
         r += strip * 6 + edge * 3; g += strip * 6 + edge * 3.5; b += strip * 6 + edge * 4;
       } else if (preset === 'warmEditorial') {
         r = 0.16 + v * 0.24; g = 0.10 + v * 0.18; b = 0.08 + v * 0.12;
-        const key = Math.exp(-(((u - 0.3) / 0.15) ** 2)) * Math.exp(-(((v - 0.62) / 0.24) ** 2));
-        const fill = Math.exp(-(((u - 0.8) / 0.22) ** 2)) * Math.exp(-(((v - 0.4) / 0.22) ** 2));
+        const key = featheredSoftbox(u, v, { centerU: 0.3, centerV: 0.62, halfU: 0.24, halfV: 0.36, feather: 0.3 });
+        const fill = featheredSoftbox(u, v, { centerU: 0.8, centerV: 0.4, halfU: 0.33, halfV: 0.33, feather: 0.3 });
         r += key * 3.7 + fill * 0.5; g += key * 2.7 + fill * 0.8; b += key * 1.4 + fill * 1.1;
       } else if (preset === 'darkNeon') {
         r = 0.012; g = 0.015; b = 0.035 + v * 0.05;
@@ -163,10 +190,12 @@ export function getProceduralStudioEnvMap(
         r = 0.03 + v * 0.05 + floorBounce * 0.42;
         g = 0.03 + v * 0.05 + floorBounce * 0.4;
         b = 0.035 + v * 0.055 + floorBounce * 0.38;
+        // Wave 3A §1.2: broad feathered softbox strips (22% cosine edge) with a
+        // gentle along-length cosine so anisotropic metal highlights stay smooth.
         const strip = (centerV: number, widthV: number, gain: number): number => {
-          const dv = (v - centerV) / widthV;
+          const box = featheredSoftbox(u, v, { centerU: 0.5, centerV, halfU: 0.62, halfV: widthV, feather: 0.22 });
           const along = 0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, Math.max(0, u)));
-          return Math.exp(-(dv * dv)) * gain * along;
+          return box * gain * along;
         };
         const key = strip(0.74, 0.1, 4.6);
         const fill = strip(0.56, 0.055, 2.1);
@@ -237,13 +266,11 @@ export function getProceduralStudioEnvMap(
         g = 0.03 + v * 0.05;
         b = 0.07 + v * 0.14;
 
-        // Overhead ultraviolet strip
-        if (v > 0.76 && u > 0.15 && u < 0.85) {
-          const soft = Math.sin(((u - 0.15) / 0.7) * Math.PI) * ((v - 0.76) / 0.24);
-          r += soft * 1.8;
-          g += soft * 0.55;
-          b += soft * 3.4;
-        }
+        // Overhead ultraviolet strip — feathered (Wave 3A §1.2).
+        const uvStrip = featheredSoftbox(u, v, { centerU: 0.5, centerV: 0.88, halfU: 0.35, halfV: 0.12, feather: 0.25 });
+        r += uvStrip * 1.8;
+        g += uvStrip * 0.55;
+        b += uvStrip * 3.4;
         // Electric magenta panel at u ~ 0.24
         const dMag = Math.hypot(u - 0.24, v - 0.52);
         if (dMag < 0.22) {
@@ -286,13 +313,13 @@ export function getProceduralStudioEnvMap(
         g = 0.09 + v * 0.27 + (1 - v) * 0.05;
         b = 0.14 + v * 0.36 + (1 - v) * 0.04;
 
-        // High-intensity overhead softbox strip (HDR > 1.0 specular kick)
-        if (v > 0.72 && u > 0.18 && u < 0.82) {
-          const soft = Math.sin(((u - 0.18) / 0.64) * Math.PI) * ((v - 0.72) / 0.28);
-          r += soft * 3.4;
-          g += soft * 3.3;
-          b += soft * 3.15;
-        }
+        // High-intensity overhead softbox strip (HDR > 1.0 specular kick).
+        // Wave 3A §1.2: feathered rectangle (25% cosine edge) — the old hard
+        // `u > 0.18 && u < 0.82` test clipped the specular into a visible box.
+        const overhead = featheredSoftbox(u, v, { centerU: 0.5, centerV: 0.86, halfU: 0.32, halfV: 0.14, feather: 0.25 });
+        r += overhead * 3.4;
+        g += overhead * 3.3;
+        b += overhead * 3.15;
 
         // Warm key window at u ~ 0.25
         const dKey = Math.hypot(u - 0.25, v - 0.54);
@@ -338,9 +365,90 @@ export function getProceduralStudioEnvMap(
   return tex;
 }
 
+/**
+ * Wave 3A §1.2: the PMREM prefilter cache, shared by the Stage preview and the
+ * MP4 export renderer — one bake per (renderer, preset + bounce) instead of a
+ * per-frame `PMREMGenerator` in export. LRU-capped and released with the
+ * renderer (context loss / engine dispose).
+ */
+const pmremByRenderer = new WeakMap<THREE.WebGLRenderer, Map<string, THREE.WebGLRenderTarget>>();
+const PMREM_SHARED_MAX = 8;
+
+export function acquireStudioEnvRT(
+  renderer: THREE.WebGLRenderer,
+  preset: ActiveReflectionEnvPreset,
+  bounce: EnvBounceSettings = {}
+): THREE.WebGLRenderTarget {
+  const key = reflectionEnvKey(preset === 'studioSoftbox' ? 'studio' : preset, bounce);
+  let map = pmremByRenderer.get(renderer);
+  if (!map) {
+    map = new Map<string, THREE.WebGLRenderTarget>();
+    pmremByRenderer.set(renderer, map);
+  }
+  const hit = map.get(key);
+  if (hit) {
+    // LRU touch so hot environments survive eviction pressure.
+    map.delete(key);
+    map.set(key, hit);
+    return hit;
+  }
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const rt = pmrem.fromEquirectangular(getProceduralStudioEnvMap(preset, bounce));
+  pmrem.dispose();
+  map.set(key, rt);
+  while (map.size > PMREM_SHARED_MAX) {
+    const oldest = map.keys().next().value as string;
+    map.get(oldest)?.dispose();
+    map.delete(oldest);
+  }
+  return rt;
+}
+
+/** Drops every cached prefilter for one renderer (context loss / dispose). */
+export function releaseStudioEnvRTs(renderer: THREE.WebGLRenderer): void {
+  const map = pmremByRenderer.get(renderer);
+  if (!map) return;
+  for (const rt of map.values()) rt.dispose();
+  pmremByRenderer.delete(renderer);
+}
+
+/** Context loss: drop the source equirect textures too (rebuilt on demand). */
+export function disposeProceduralEnvMaps(): void {
+  for (const tex of cachedEnvTextures.values()) tex.dispose();
+  cachedEnvTextures.clear();
+}
+
 /** v0.14.4 (G7): marker names for the installed physical-sky nodes. */
 const PHYSICAL_SKY_DOME = 'm2mPhysicalSkyDome';
 const PHYSICAL_SKY_RIG = 'm2mPhysicalSkyRig';
+
+/**
+ * Part 0.3 (W3-G0): the legacy default rig (`fillLight` / `keyLight` /
+ * `rimLight` — direct children of the foreground scene) and the auto-scaled
+ * `createStudioRig` point lights must NEVER light the same frame: together
+ * they white the scene out to flat gray. While the physical-sky rig is
+ * installed every other direct light of the foreground scene is parked at
+ * intensity 0 (recorded once in `userData`) and restored on deactivation.
+ * Called every frame, so a per-frame rig-preset write can never undo it.
+ */
+function parkLegacyRigLights(host: THREE.Object3D | null, park: boolean): void {
+  if (!host) return;
+  for (const child of host.children) {
+    if (!child || !(child as THREE.Light).isLight) continue;
+    if (child.name === PHYSICAL_SKY_RIG) continue;
+    const light = child as THREE.Light;
+    if (park) {
+      // Record the authored intensity once, then re-zero EVERY frame: the rig
+      // preset writes `fillLight.intensity` earlier in the same frame.
+      if (light.userData.m2mSkyParked === undefined) light.userData.m2mSkyParked = light.intensity;
+      light.intensity = 0;
+    } else if (light.userData.m2mSkyParked !== undefined) {
+      light.intensity = light.userData.m2mSkyParked as number;
+      delete light.userData.m2mSkyParked;
+    }
+  }
+}
 
 function disposeSkyNodes(root: THREE.Object3D): void {
   root.traverse((obj) => {
@@ -377,6 +485,7 @@ export function syncPhysicalSkyScenes(
   const existingDome = domeHost?.getObjectByName(PHYSICAL_SKY_DOME);
   const existingRig = rigHost?.getObjectByName(PHYSICAL_SKY_RIG);
   if (!active) {
+    parkLegacyRigLights(rigHost, false);
     if (existingDome && domeHost) {
       domeHost.remove(existingDome);
       disposeSkyNodes(existingDome);
@@ -384,6 +493,9 @@ export function syncPhysicalSkyScenes(
     if (existingRig && rigHost) rigHost.remove(existingRig);
     return;
   }
+  // Single-rig exposure (Part 0.3): park the legacy 3-point rig FIRST so the
+  // already-installed early return below cannot leave both rigs lighting.
+  parkLegacyRigLights(rigHost, true);
   if (existingDome && existingRig) return; // already installed — idempotent
   let bounds = getBounds();
   const finite =
@@ -400,6 +512,9 @@ export function syncPhysicalSkyScenes(
     dome.name = PHYSICAL_SKY_DOME;
     dome.position.copy(bounds.getCenter(new THREE.Vector3()));
     dome.frustumCulled = false;
+    // Part 0.3: the dome is the backdrop — draw it behind every other object
+    // so no later pass can paint an opaque wall over the Rayleigh/Mie sky.
+    dome.renderOrder = -1000;
     domeHost.add(dome);
   }
   if (!existingRig && rigHost) {

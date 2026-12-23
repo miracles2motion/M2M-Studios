@@ -20,7 +20,19 @@ import { parseParametricScript } from './parse';
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
 import { applyPbrOverridesAndDarkCalibration } from '../stage/three/materials3d';
 import { applyProceduralPreset, updateProceduralPbrBounds } from '../stage/three/proceduralPbr3d';
-import { isProceduralPbrPreset } from '../engine3d/proceduralMaterials';
+import { shade } from './mesh';
+import {
+  MIN_BATCH_PARTS,
+  MICRO_PART_RATIO,
+  createParametricBatch,
+  createParametricInstances,
+  isShareableMaterial,
+  materialSignature,
+  planPartBatches,
+} from '../stage/three/partBatching';
+
+/** Wave 3A §1.4: default crease-smoothing angle when a script omits `smooth()`. */
+export const SMOOTH_ANGLE_DEFAULT_DEG = 35;
 
 export interface CompiledParametric {
   script: string;
@@ -205,10 +217,23 @@ function compileInWorker(script: string): Promise<CompiledParametric> {
   });
 }
 
-function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE.Material {
+/**
+ * Wave 3 / Part 0.2 — STRICT material precedence on ParametricScript3D:
+ *   glbNodeOverrides[].pbr  >  script mat(...)  >  layer-level pbr
+ * The layer `pbr` is only a FALLBACK for parts that carry neither a script
+ * `mat(...)` nor a matching `glbNodeOverrides[].pbr` (it used to clobber
+ * per-part brass/copper/gold/chrome with one flat `brushed_steel`).
+ */
+function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE.MeshPhysicalMaterial {
   const m = p.material;
   const color = m?.color;
   const opacity = layer?.opacity ?? 1;
+  // Any script `mat(...)` call — by name, colour or explicit knobs — outranks
+  // the layer block, whether or not the name resolves to a known preset.
+  const hasScriptMat = m != null;
+  const hasNodePbr = Boolean(
+    layer?.glbNodeOverrides?.some((o) => o.nodeName === p.name && o.pbr)
+  );
   // v0.14.6: MeshPhysicalMaterial so the SHARED proceduralPbr3d pipeline
   // applies here exactly as it does for every other assembly:
   //   script mat(...) preset  ->  layer-level pbr  ->  per-node glbNodeOverrides pbr
@@ -224,12 +249,16 @@ function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE
     opacity,
   });
   mat.name = m?.name && m.name.length > 0 ? m.name : p.name;
-  if (m?.name && isProceduralPbrPreset(m.name)) applyProceduralPreset(mat, m.name);
+  // The 21-name table lives in proceduralPbr3d (steel/gold/wood/…); the old
+  // guard asked engine3d's 7 TEXTURE presets, so `mat("gold")` never applied.
+  if (m?.name) applyProceduralPreset(mat, m.name);
   // Script-explicit knobs (mat(..., roughness = 0.28)) win over preset defaults.
   if (m?.color && m.color.length >= 3) mat.color.setRGB(m.color[0], m.color[1], m.color[2]);
   if (m?.metallic !== undefined) mat.metalness = m.metallic;
   if (m?.roughness !== undefined) mat.roughness = m.roughness;
-  if (layer?.pbr) applyPbrOverridesAndDarkCalibration(mat, mat.color, layer.pbr);
+  if (layer?.pbr && !hasScriptMat && !hasNodePbr) {
+    applyPbrOverridesAndDarkCalibration(mat, mat.color, layer.pbr);
+  }
   return mat;
 }
 
@@ -246,28 +275,122 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
       compiled.errors[0]?.message ?? 'parametric script produced no parts';
     return group;
   }
+
+  interface BuiltPart {
+    part: (typeof compiled.parts)[number];
+    geo: THREE.BufferGeometry;
+    material: THREE.MeshPhysicalMaterial;
+    /** World-space max extent BEFORE the unit fit (for the micro-part rule). */
+    rawExtent: number;
+    instances?: Float32Array;
+    micro: boolean;
+  }
+
+  const built: BuiltPart[] = [];
   for (const p of compiled.parts) {
-    const source = p.mesh;
-    let geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(source.positions, 3));
-    geo.setIndex(new THREE.BufferAttribute(source.indices, 1));
-    if (p.smoothDeg != null && p.smoothDeg >= 45) {
-      geo.computeVertexNormals();
-    } else {
-      geo = geo.toNonIndexed();
-      geo.computeVertexNormals(); // flat shading per triangle
+    const smoothDeg = p.smoothDeg ?? SMOOTH_ANGLE_DEFAULT_DEG;
+    const source = p.instanceBase ?? p.mesh;
+    const shaded = shade(source, smoothDeg);
+    const sp = shaded.positions;
+    const sn = shaded.normals;
+    const posOut = new Float32Array(sp.length);
+    const nrmOut = new Float32Array(sn.length);
+    for (let i = 0; i < sp.length; i += 3) {
+      // Part 0.1 (W3-G0): bake the Z-up -> Y-up rotation (-90 deg X,
+      // det +1 so winding is preserved) BEFORE the uniform max-extent fit.
+      posOut[i] = sp[i];
+      posOut[i + 1] = sp[i + 2];
+      posOut[i + 2] = -sp[i + 1];
+      // Same rotation on the normals (orthonormal => already unit length).
+      nrmOut[i] = sn[i];
+      nrmOut[i + 1] = sn[i + 2];
+      nrmOut[i + 2] = -sn[i + 1];
     }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(posOut, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nrmOut, 3));
+    geo.setIndex(new THREE.BufferAttribute(shaded.indices, 1));
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
     const material = partMaterial(p, layer);
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.name = p.name; // G5: glbNodeOverrides explode/spin target
-    mesh.castShadow = layer?.castShadow3d ?? true;
+    built.push({
+      part: p,
+      geo,
+      material,
+      rawExtent: geo.boundingBox ? geo.boundingBox.getSize(new THREE.Vector3()).length() : 0,
+      instances: p.instanceMatrices,
+      micro: false,
+    });
+  }
+
+  // ---- Wave 3B §2: micro-part rule (shadow skip + no transmission pass) ----
+  // The unit fit normalises the whole assembly's largest extent to 1, so a part
+  // under 2.5% of that is a micro-part: it cannot cast a readable shadow and a
+  // transmission re-render for it costs a whole extra pass for nothing.
+  const maxRaw = built.reduce((acc, b) => Math.max(acc, b.rawExtent), 1e-9);
+  for (const b of built) {
+    b.micro = b.rawExtent / maxRaw < MICRO_PART_RATIO;
+    if (b.micro && b.material.transmission > 0) b.material.transmission = 0;
+  }
+
+  // ---- Wave 3B §2: share identical materials (one state change per group) ----
+  const bySignature = new Map<string, THREE.MeshPhysicalMaterial>();
+  for (const b of built) {
+    // Procedural-PBR materials carry a PER-GEOMETRY bbox uniform, so they can
+    // never be shared across parts with different boxes.
+    if (!isShareableMaterial(b.material)) continue;
+    const sig = materialSignature(b.material);
+    const shared = bySignature.get(sig);
+    if (shared) b.material = shared;
+    else bySignature.set(sig, b.material);
+  }
+
+  // ---- Wave 3B §2: same-material rigid parts collapse into ONE BatchedMesh ----
+  const overrideNames = new Set((layer?.glbNodeOverrides ?? []).map((o) => o.nodeName));
+  const batchable = built.filter(
+    (b) => !b.instances && !overrideNames.has(b.part.name) && isShareableMaterial(b.material)
+  );
+  const batches = planPartBatches(batchable.map((b) => materialSignature(b.material)));
+  const batchedSet = new Set<BuiltPart>();
+  for (const indices of batches) {
+    if (indices.length < MIN_BATCH_PARTS) continue;
+    const members = indices.map((i) => batchable[i]);
+    const batch = createParametricBatch(
+      members.map((m) => ({
+        name: m.part.name,
+        geo: m.geo,
+        material: m.material,
+        castShadow: !m.micro && (layer?.castShadow3d ?? true),
+        receiveShadow: layer?.castShadow3d ?? true,
+      }))
+    );
+    if (!batch) continue;
+    for (const m of members) batchedSet.add(m);
+    group.add(batch);
+  }
+
+  for (const b of built) {
+    if (batchedSet.has(b)) continue;
+    let mesh: THREE.Mesh;
+    if (b.instances) {
+      // Wave 3B §2: `array` / `radial` draw the base solid N times as one
+      // InstancedMesh instead of N merged triangles in a single draw.
+      mesh = createParametricInstances(b.geo, b.material, b.instances);
+    } else {
+      mesh = new THREE.Mesh(b.geo, b.material);
+    }
+    mesh.name = b.part.name; // G5: glbNodeOverrides explode/spin target
+    const micro = b.micro;
+    mesh.castShadow = micro ? false : layer?.castShadow3d ?? true;
     mesh.receiveShadow = layer?.castShadow3d ?? true;
-    mesh.userData.partMaterial = p.material?.name ?? null;
-    mesh.userData.smoothDeg = p.smoothDeg;
+    mesh.userData.partMaterial = b.part.material?.name ?? null;
+    mesh.userData.smoothDeg = b.part.smoothDeg;
+    mesh.userData.microPart = micro;
     // spec 2.4 q-space bounds for zero-UV procedural PBR (no-op without pbr).
-    updateProceduralPbrBounds(material as THREE.MeshPhysicalMaterial, geo);
+    updateProceduralPbrBounds(b.material, b.geo);
     group.add(mesh);
   }
+
   // uniform fit: max extent -> 1, centred on the origin (unit-box convention)
   const box = new THREE.Box3().setFromObject(group);
   const size = box.getSize(new THREE.Vector3());

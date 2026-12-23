@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
  */
 const stageSrc = readFileSync('src/stage/three/ThreeVolumetricStage.tsx', 'utf8');
 const storeSrc = readFileSync('src/store/studioStore.ts', 'utf8');
+const materialsSrc = readFileSync('src/stage/three/materials3d.ts', 'utf8');
 
 describe('Wave 1 · Gate G3 · pooled WebGL + PMREM + lookahead (structural)', () => {
   it('pools one WebGL context across mounts instead of creating/disposing per mount', () => {
@@ -27,13 +28,21 @@ describe('Wave 1 · Gate G3 · pooled WebGL + PMREM + lookahead (structural)', (
   });
 
   it('caches PMREM bakes per reflectionKey and invalidates on context loss', () => {
-    expect(stageSrc).toContain('const pmremEnvCache = new Map<string, THREE.WebGLRenderTarget>();');
+    // Wave 3A §1.2: the bake cache moved into materials3d so Stage AND MP4
+    // export share one (renderer, preset + bounce) entry — still one cache,
+    // still no re-bake per mount, and the Stage keeps its acquireEnvRT seam.
+    expect(materialsSrc).toContain('const pmremByRenderer = new WeakMap<THREE.WebGLRenderer, Map<string, THREE.WebGLRenderTarget>>();');
+    expect(materialsSrc).toContain('export function acquireStudioEnvRT(');
+    expect(materialsSrc).toContain('export function releaseStudioEnvRTs(');
     expect(stageSrc).toContain('function acquireEnvRT(');
-    expect(stageSrc).toContain('function invalidatePmremCache(): void');
-    // both bake sites go through the cache (no direct PMREMGenerator outside acquireEnvRT)
-    expect((stageSrc.match(/new THREE\.PMREMGenerator\(/g) ?? []).length).toBe(1);
+    expect(stageSrc).toContain('function invalidatePmremCache(');
+    // the only bake site is the shared cache (no direct PMREMGenerator in the Stage)
+    expect((stageSrc.match(/new THREE\.PMREMGenerator\(/g) ?? []).length).toBe(0);
+    expect((materialsSrc.match(/new THREE\.PMREMGenerator\(/g) ?? []).length).toBe(1);
     expect(stageSrc).toContain('acquireEnvRT(renderer, reflectionEnvKey(initialEnv, doc.background)');
     expect(stageSrc).toContain('acquireEnvRT(eng.renderer, reflectionKey, reflectionEnv, doc.background)');
+    // context loss / pool replacement releases the cached render targets
+    expect(stageSrc).toContain('releaseStudioEnvRTs(renderer)');
   });
 
   it('dispatches Beat N+1 prewarm 250 ms before the cut', () => {
