@@ -277,6 +277,10 @@ function buildGeneratedEnumIndex() {
     })(),
     // Macro 3D (v0.13.5-7): keep the index in lockstep with the validator.
     envPreset: extractEnumValues(src, 'envPresetSchema'),
+    // Wave 3A (v0.14.8) colour engine + Wave 3C (v0.14.8) CameraRig v2 enums.
+    toneMapping: fieldEnum('toneMapping'),
+    splineTiming: fieldEnum('splineTiming'),
+    collisionAvoidance: fieldEnum('collisionAvoidance'),
     // Zero-UV procedural PBR (v0.14 G7): pbr.preset / pbr.pattern / pbr.brush,
     // scoped to the pbrOverridesSchema block (multi-line `z\n .enum([...])`).
     'pbr.preset': (() => {
