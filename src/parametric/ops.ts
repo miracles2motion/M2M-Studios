@@ -798,6 +798,28 @@ function isPointList(v: unknown): v is P3[] {
   );
 }
 
+/**
+ * v0.14.12 (Workstream 1): `>= 2` equal-length rings of `(x, y[, z])` tuples.
+ *
+ * The old guard called `isPointList(sections)` — i.e. it asked whether the
+ * ARRAY OF RINGS was itself a list of points. That is only accidentally true
+ * for rings of exactly 2 or 3 points, so every normal ring (>= 4 points)
+ * fell through to `loft sections must be (z, profile) pairs or 3D rings`
+ * even though §3.2b documents `loft(sections, ...)` accepting 3D rings.
+ *
+ * Rings are accepted regardless of the axis they progress along (Z, Y or X);
+ * `skinLoft` connects ring r to r+1 by index, and `orient()` normalises the
+ * winding afterwards so Y-up / X-up progressions are not rendered inside-out.
+ */
+function isSectionRingList(v: unknown): v is P3[][] {
+  return (
+    Array.isArray(v) &&
+    v.length >= 2 &&
+    v.every((ring) => isPointList(ring)) &&
+    (v as P3[][]).every((ring) => Array.isArray(ring[0]) && (ring[0] as unknown[]).length >= 2)
+  );
+}
+
 /** Add points along the current LONGEST edge until the ring has n points
  * (corners preserved — [loft_ring]). */
 function equalizeRing(ring: P2[], n: number): P2[] {
@@ -948,21 +970,23 @@ export function loftSections(
       below = eq;
       return eq.map(([x, y]) => [x, y, z] as V3);
     });
-  } else if (isPointList(sections) && (sections as unknown[]).every((r) => Array.isArray((r as P3[])[0]))) {
-    const list = sections as unknown as P3[][];
+  } else if (isSectionRingList(sections)) {
+    const list = sections;
     const n = list[0].length;
     if (!list.every((r) => r.length === n)) throw new Error('loft sections need equal point counts');
-    rings3 = list.map((r) => r.map((q) => [q[0], q[1], q[2]] as V3));
-    void n;
+    // 2D rings are legal too — they sit at z = 0 rather than producing NaN.
+    rings3 = list.map((r) => r.map((q) => [q[0], q[1], q[2] ?? 0] as V3));
   } else {
     throw new Error('loft sections must be (z, profile) pairs or 3D rings');
   }
   if (t > 1e-9) {
     // open wall: skin without caps, thicken by t along vertex normals
-    const openSkin = skinLoft(rings3, false);
-    return thicken(openSkin, t);
+    return orient(thicken(skinLoft(rings3, false), t));
   }
-  return skinLoft(rings3, true);
+  // v0.14.12 (Workstream 1): `orient` is a no-op for the classic Z-up
+  // (z, profile) loft (already positive volume) but flips Y-up / X-up ring
+  // progressions that would otherwise skin inside-out.
+  return orient(skinLoft(rings3, true));
 }
 
 /** Thicken an open surface into a closed shell of thickness t (front offset

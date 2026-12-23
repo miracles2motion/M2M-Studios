@@ -342,31 +342,58 @@ const PBR_APPLY_BUMP = /* glsl */ `
   vec3 pPbr = vPbrObjPos - uPbrBBoxCenter;
   vec3 qPbr = pPbr * uPbrScale + 1.234e-4;
   float halfPbrH = uPbrBBoxSize.y * 0.5;
-  float ePbr = 0.5 / max(uPbrScale, 1e-3) * 0.05;
+  // v0.14.12 (Addendum 1): the old step was 0.5 / max(scale, 1e-3) * 0.05,
+  // which underflows to 1e-6 at high patternScale. The gradient is a
+  // difference DIVIDED by that step, so it exploded past the mediump range
+  // (+/-16384, ~10 mantissa bits) on mobile WebGL2 and brushed/anisotropic
+  // finishes collapsed into 1-bit black-and-white static. Clamp the step into
+  // a range where the quotient stays finite in highp and mediump alike.
+  float ePbr = clamp(0.5 / max(uPbrScale, 1e-3) * 0.05, 1e-3, 0.25);
   float hC = pbrHeight(qPbr, pPbr, halfPbrH);
   float hX = pbrHeight(qPbr + vec3(ePbr, 0.0, 0.0), pPbr, halfPbrH);
   float hY = pbrHeight(qPbr + vec3(0.0, ePbr, 0.0), pPbr, halfPbrH);
   float hZ = pbrHeight(qPbr + vec3(0.0, 0.0, ePbr), pPbr, halfPbrH);
-  vec3 gPbr = (vec3(hX, hY, hZ) - hC) / max(ePbr, 1e-6);
+  vec3 gPbr = (vec3(hX, hY, hZ) - hC) / ePbr;
   // wear micro-grain (distance-faded by screen derivative length)
   if (uPbrWear > 0.0) {
     float grain = pbrValueNoise(pPbr * 700.0);
     gPbr += (grain - 0.5) * min(1.0, 0.25 * uPbrWear) * 40.0;
   }
+  // v0.14.12 (Addendum 1): an unbounded analytic gradient is the other half
+  // of the mobile static - clamp before it meets the screen derivatives.
+  gPbr = clamp(gPbr, vec3(-64.0), vec3(64.0));
   // Mikkelsen screen-space surface gradient against the view-space normal
   vec3 dpdx = dFdx(-vViewPosition);
   vec3 dpdy = dFdy(-vViewPosition);
-  float dhx = dFdx(hC) + dFdx(dot(gPbr, vec3(1.0)) * 0.0);
+  float dhx = dFdx(hC);
   float dhy = dFdy(hC);
   // fold the analytic gradient into screen space via chain rule
   dhx += dot(gPbr, dFdx(vPbrObjPos));
   dhy += dot(gPbr, dFdy(vPbrObjPos));
+  // v0.14.12 (Addendum 1): screen derivatives of a 700x-frequency brush
+  // pattern are huge on tiled mobile GPUs; clamp so the gradient cannot
+  // overflow mediump.
+  dhx = clamp(dhx, -256.0, 256.0);
+  dhy = clamp(dhy, -256.0, 256.0);
   vec3 r1 = cross(dpdy, normal);
   vec3 r2 = cross(normal, dpdx);
   float det = dot(dpdx, r1);
-  vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
-  float bumpAmt = uPbrBump * 0.02 * uPbrScale;
-  normal = normalize(abs(det) * normal - grad * bumpAmt);
+  // v0.14.12 (Addendum 1): a degenerate footprint makes the gradient infinite
+  // and normalize(0) returns NaN, which then poisons the Fresnel term and
+  // renders the whole part black. Skip the perturbation instead.
+  float bumpAmt = clamp(uPbrBump * 0.02 * uPbrScale, 0.0, 0.5);
+  vec3 bumped = normal;
+  if (abs(det) > 1e-8) {
+    vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
+    bumped = normalize(abs(det) * normal - grad * bumpAmt);
+  }
+  // Final NaN/Inf guard: (x != x) is the GLSL NaN test, and a zero-length
+  // normal would also divide by zero in the Fresnel term below.
+  if (!(bumped.x == bumped.x && bumped.y == bumped.y && bumped.z == bumped.z) ||
+      dot(bumped, bumped) < 1e-8) {
+    bumped = normal;
+  }
+  normal = bumped;
 }
 `;
 
@@ -484,7 +511,13 @@ export function attachProceduralPbr(
         '#include <begin_vertex>',
         '#include <begin_vertex>\n\tvPbrObjPos = position;\n\tvPbrObjNormal = normal;'
       );
-    shader.fragmentShader = shader.fragmentShader
+    // v0.14.12 (Addendum 1): the noise/hash core and every derivative below
+    // are meaningless at mediump. Force highp for everything the procedural
+    // patch declares; where a mobile driver still downgrades, the clamps in
+    // PBR_APPLY_BUMP keep the result finite.
+    shader.fragmentShader =
+      'precision highp float;\n' +
+      shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>\n${PBR_UNIFORMS_GLSL}\n${PBR_FUNCS_GLSL}\nfloat vPbrRoughDelta;float vPbrMetalDelta;vec3 vPbrEmissive;`
@@ -492,6 +525,8 @@ export function attachProceduralPbr(
       .replace('#include <color_fragment>', `#include <color_fragment>\n${PBR_APPLY_COLOR}`)
       .replace(
         '#include <roughnessmap_fragment>',
+        // v0.14.12 (Addendum 1): the 0.02 floor keeps the GGX denominator
+        // (`4 NoL NoV + a2`) and the anisotropic tangent terms off zero.
         '#include <roughnessmap_fragment>\n\troughnessFactor = clamp(roughnessFactor + vPbrRoughDelta, 0.02, 1.0);'
       )
       // v0.14.6: metalnessFactor is declared inside <metalnessmap_fragment>,

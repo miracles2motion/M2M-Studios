@@ -21,6 +21,8 @@ import {
 import { parseAssetLibrary } from '../assets/projectAssetLibrary';
 import { layerAuthoringBounds } from '../types/layerBounds';
 import { migrateLegacyVectorMacros } from './legacyVectorMacros';
+import { collectParametricDiagnostics } from '../parametric/scriptDiagnostics';
+import { lintMotionDoc } from '../ops/lintMotionDoc';
 
 export interface BuildExportOptions {
   project: ProjectRecord;
@@ -74,7 +76,27 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
     tokens: M2M_UI_TOKENS as unknown as Record<string, unknown>,
     blueprint: opts.project.blueprint,
     rail: opts.project.rail,
-    opLog: opts.project.opLog,
+    // v0.14.12 (Workstream 2): the exported file must never claim a clean QA
+    // score for a doc that lints as broken. `opLog` is copied from the store,
+    // so its last `qaScoreAfter` can be stale (it was recorded before the
+    // ParametricScript3D layer failed to compile) — stamp the score the doc
+    // actually has at export time when it differs.
+    opLog: (() => {
+      const exportQaScore = lintMotionDoc(normalizedDoc).score;
+      const last = opts.project.opLog[opts.project.opLog.length - 1];
+      if (last && last.qaScoreAfter === exportQaScore) return opts.project.opLog;
+      return [
+        ...opts.project.opLog,
+        {
+          id: `op_export_qa_${Date.now()}`,
+          at: Date.now(),
+          source: 'user',
+          action: 'export_qa',
+          summary: `QA at export: ${exportQaScore}`,
+          qaScoreAfter: exportQaScore,
+        },
+      ];
+    })(),
     intentLedger: opts.project.intentLedger,
     creativeBrief: opts.project.creativeBrief,
     implementationPlan: opts.project.implementationPlan,
@@ -82,12 +104,39 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
     ...(opts.project.assetLibrary !== undefined ? { assetLibrary: opts.project.assetLibrary } : {}),
     projectCreatedAt: new Date(opts.project.createdAt).toISOString(),
     diagnostics: opts.includeDiagnostics
-      ? {
-          environment: detectEnvironment(),
-          uiInteractionLog: opts.uiInteractionLog.filter((entry) => entry.projectId === opts.project.id || !entry.projectId && entry.route === `/studio/${opts.project.id}` && (!entry.detail?.projectId || entry.detail.projectId === opts.project.id)).slice(-150),
-          aiFlightLog: opts.project.aiFlightLog.slice(-50),
-          renderDiagnostics: opts.renderDiagnostics.filter((entry) => entry.projectId === opts.project.id).slice(-30),
-        }
+      ? (() => {
+          // v0.14.12 (Workstream 2): a failed ParametricScript3D compile must
+          // be visible in the exported report. Previously this object only
+          // carried the three logs, so a scene whose parametric layers had not
+          // produced a single triangle still exported as `warnings: []`.
+          const parametric = collectParametricDiagnostics(normalizedDoc);
+          const scriptErrorWarnings = parametric.scriptErrors.map(
+            (e) =>
+              `ParametricScript3D ${e.layerId} (beat ${e.beatId}) failed to compile` +
+              (e.line !== undefined ? ` at line ${e.line}` : '') +
+              `: ${e.message}`
+          );
+          const preFlightWarnings = parametric.parametricPreFlight.map(
+            (e) =>
+              `ParametricScript3D ${e.layerId} (beat ${e.beatId}) pre-flight ${e.kind}` +
+              (e.line !== undefined ? ` at line ${e.line}` : '') +
+              `: ${e.message}`
+          );
+          const zeroTriangleWarnings = parametric.zeroTriangleLayers.map(
+            (e) =>
+              `ParametricScript3D ${e.layerId} (beat ${e.beatId}) compiled to 0 triangles`
+          );
+          return {
+            environment: detectEnvironment(),
+            uiInteractionLog: opts.uiInteractionLog.filter((entry) => entry.projectId === opts.project.id || !entry.projectId && entry.route === `/studio/${opts.project.id}` && (!entry.detail?.projectId || entry.detail.projectId === opts.project.id)).slice(-150),
+            aiFlightLog: opts.project.aiFlightLog.slice(-50),
+            renderDiagnostics: opts.renderDiagnostics.filter((entry) => entry.projectId === opts.project.id).slice(-30),
+            // Workstream 2 — new (optional on the schema so older docs parse).
+            scriptErrors: parametric.scriptErrors,
+            parametricPreFlight: parametric.parametricPreFlight,
+            warnings: [...scriptErrorWarnings, ...preFlightWarnings, ...zeroTriangleWarnings],
+          };
+        })()
       : undefined,
   };
 
@@ -310,7 +359,9 @@ export function importProjectJson(jsonText: string): ProjectRecord {
             source: 'user',
             action: 'import_project_json',
             summary: `Imported project.json (${restData.projectId})`,
-            qaScoreAfter: 100,
+            // v0.14.12 (Workstream 2): was a hardcoded `100`, which reported a
+            // broken scene as perfectly clean. Lint the doc we just imported.
+            qaScoreAfter: lintMotionDoc(normalizedDoc).score,
           },
         ],
         aiFlightLog: restData.diagnostics?.aiFlightLog ?? [],
@@ -364,7 +415,8 @@ export function importProjectJson(jsonText: string): ProjectRecord {
           source: 'user',
           action: 'import_raw_doc',
           summary: `Recovered raw MotionDoc "${doc.title}"`,
-          qaScoreAfter: 100,
+          // v0.14.12 (Workstream 2): see the `import_project_json` entry above.
+          qaScoreAfter: lintMotionDoc(doc).score,
         },
       ],
       aiFlightLog: [],

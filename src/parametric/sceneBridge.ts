@@ -17,8 +17,14 @@
 import * as THREE from 'three';
 import { evalScript, type EvalResult } from './eval';
 import { parseParametricScript } from './parse';
+import { recordParametricResult } from './scriptDiagnostics';
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
-import { applyPbrOverridesAndDarkCalibration } from '../stage/three/materials3d';
+import {
+  LOW_TRANSMISSION_MAX,
+  applyLowTransmissionGem,
+  applyPbrOverridesAndDarkCalibration,
+  applyTransmissionRouting,
+} from '../stage/three/materials3d';
 import { applyProceduralPreset, updateProceduralPbrBounds } from '../stage/three/proceduralPbr3d';
 import { shade } from './mesh';
 import {
@@ -133,6 +139,15 @@ export async function compileParametric(script: string): Promise<CompiledParamet
       compiled = await compileOnMainThread(script);
     }
     cache.set(script, compiled);
+    // v0.14.12 (Workstream 2): mirror the result into the three-free registry
+    // so `export/projectJson` and `ops/lintMotionDoc` can report script errors
+    // and pre-flight issues without importing this module (it pulls in three).
+    recordParametricResult(script, {
+      ok: compiled.ok,
+      errors: compiled.errors,
+      issues: compiled.issues,
+      triangles: compiled.parts.reduce((n, p) => n + p.faces, 0),
+    });
     compileEpoch += 1;
     for (const listener of listeners) listener();
     // v0.14.6: a failed script must never leave a silently blank stage — log it
@@ -287,6 +302,17 @@ function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE
   if (applyLayerPbrFallback && layer?.pbr) {
     applyPbrOverridesAndDarkCalibration(mat, mat.color, layer.pbr);
   }
+  // v0.14.12 (Addendum 2): `mat("glass")` set `transmission = 1` but nothing
+  // ever routed it, and `glbNodeOverrides[].pbr.transmission` did not survive
+  // the schema at all — both read as completely opaque. Route through the
+  // shared <= 0.25 gem fast-path / > 0.25 refractive hero-glass split.
+  if (mat.transmission > 0) {
+    applyTransmissionRouting(mat, mat.transmission, opacity);
+  } else if (mat.transparent && mat.opacity >= 0.999) {
+    // A translucent script material that never opted into transmission still
+    // needs `transparent` to be honoured (opacity < 1 from the layer block).
+    mat.transparent = opacity < 0.999;
+  }
   return mat;
 }
 
@@ -358,7 +384,13 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
   const maxRaw = built.reduce((acc, b) => Math.max(acc, b.rawExtent), 1e-9);
   for (const b of built) {
     b.micro = b.rawExtent / maxRaw < MICRO_PART_RATIO;
-    if (b.micro && b.material.transmission > 0) b.material.transmission = 0;
+    if (b.micro && b.material.transmission > 0) {
+      // v0.14.12 (Addendum 2): the old rule assigned `transmission = 0`, which
+      // kept the Wave 3B perf win (no second scene pass) but rendered every
+      // micro glass/ruby part as opaque plastic. The gem fast-path keeps the
+      // no-pass cost AND stays translucent.
+      applyLowTransmissionGem(b.material, Math.min(b.material.transmission, LOW_TRANSMISSION_MAX), b.material.opacity);
+    }
   }
 
   // ---- Wave 3B §2: share identical materials (one state change per group) ----
@@ -375,8 +407,23 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
 
   // ---- Wave 3B §2: same-material rigid parts collapse into ONE BatchedMesh ----
   const overrideNames = new Set((layer?.glbNodeOverrides ?? []).map((o) => o.nodeName));
+  // v0.14.12 (Addendum 3): parts that belong to a glbNodeOverrides-targeted
+  // `group(...)` must stay individual meshes — a BatchedMesh would swallow
+  // them into a node the override can never address.
+  const authoredGroupPaths = new Set(
+    (compiled.scene?.groups ?? []).map((g) => g.path).filter((path) => typeof path === 'string' && path.length > 0)
+  );
+  const overriddenGroupMembers = new Set<string>();
+  for (const spec of compiled.scene?.groups ?? []) {
+    if (!authoredGroupPaths.has(spec.path) || !overrideNames.has(spec.path)) continue;
+    for (const member of spec.parts) overriddenGroupMembers.add(member);
+  }
   const batchable = built.filter(
-    (b) => !b.instances && !overrideNames.has(b.part.name) && isShareableMaterial(b.material)
+    (b) =>
+      !b.instances &&
+      !overrideNames.has(b.part.name) &&
+      !overriddenGroupMembers.has(b.part.name) &&
+      isShareableMaterial(b.material)
   );
   const batches = planPartBatches(batchable.map((b) => materialSignature(b.material)));
   const batchedSet = new Set<BuiltPart>();
@@ -419,6 +466,38 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
     group.add(mesh);
   }
 
+  // ---- v0.14.12 (Addendum 3): `group(path, members, pivot)` containers ----
+  // The script records these on `scene.groups`, but the builder flattened every
+  // part straight onto the root, so `getObjectByName(path)` never found the
+  // assembly and `glbNodeOverrides` naming a group was a silent no-op —
+  // `explodeProgress` froze the whole group at rest pose. Build the real
+  // THREE.Group containers now that every part mesh exists and is named.
+  const authoredGroups = (compiled.scene?.groups ?? []).filter(
+    (spec) => typeof spec.path === 'string' && spec.path.length > 0
+  );
+  if (authoredGroups.length > 0) {
+    const topLevelByName = new Map<string, THREE.Object3D>();
+    for (const child of [...group.children]) {
+      if (child.name) topLevelByName.set(child.name, child);
+    }
+    for (const spec of authoredGroups) {
+      const container = new THREE.Group();
+      container.name = spec.path;
+      if (Array.isArray(spec.pivot) && spec.pivot.length >= 3) {
+        // Script space is Z-up; the bake above is (x, y, z) -> (x, z, -y).
+        // Store the BAKED pivot so rest-pose spin/explode turn about the
+        // authored point instead of the assembly origin.
+        container.userData.parametricGroupPivot = [spec.pivot[0], spec.pivot[2], -spec.pivot[1]];
+      }
+      for (const member of spec.parts) {
+        const node = topLevelByName.get(member);
+        // Identity local transforms, so reparenting cannot move the part.
+        if (node) container.add(node);
+      }
+      if (container.children.length > 0) group.add(container);
+    }
+  }
+
   // uniform fit: max extent -> 1, centred on the origin (unit-box convention)
   const box = new THREE.Box3().setFromObject(group);
   const size = box.getSize(new THREE.Vector3());
@@ -427,7 +506,10 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
   const center = box.getCenter(new THREE.Vector3());
   group.scale.setScalar(s);
   group.position.set(-center.x * s, -center.y * s, -center.z * s);
-  group.userData.parametricParts = compiled.parts.map((p) => p.name);
+  group.userData.parametricParts = [
+    ...compiled.parts.map((p) => p.name),
+    ...authoredGroups.map((spec) => spec.path),
+  ];
   group.userData.parametricWarnings = compiled.warnings;
   group.userData.parametricIssues = compiled.issues;
   return group;
