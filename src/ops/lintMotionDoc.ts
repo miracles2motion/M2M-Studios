@@ -7,6 +7,7 @@ import { sanitizeNarrationLine } from './narrationIntegrity';
 import { findThinHighlights } from './highlightFit';
 import { assertDocumentLocks } from '../ai/changeReceipt';
 import { typographyDiagnostics } from './typographyQa';
+import { collectParametricDiagnostics } from '../parametric/scriptDiagnostics';
 
 export function estimateLayerBoxPct(layer: StageLayer, aspectRatio: AspectRatio, typography?: TextBoxTypography): { left: number; right: number; top: number; bottom: number; widthPct: number; heightPct: number } {
   const { left, right, top, bottom, widthPct, heightPct } = measureLayerBox(layer, aspectRatio, typography);
@@ -546,6 +547,35 @@ export function lintMotionDoc(raw: MotionDoc): QAReport {
           }
         }
     }
+  }
+  // v0.14.12 (Workstream 2): a ParametricScript3D layer that fails to compile
+  // renders nothing on the Stage, so a doc carrying one must never lint as a
+  // clean 100 — this is what keeps `opLog[].qaScoreAfter` honest on export.
+  const parametric = collectParametricDiagnostics(doc);
+  if (parametric.scriptErrors.length > 0) {
+    const sample = parametric.scriptErrors
+      .slice(0, 3)
+      .map((e) => `${e.layerId}${e.line !== undefined ? ` line ${e.line}` : ''}: ${e.message}`)
+      .join('; ');
+    checks.push({
+      id: 'parametric-script-error',
+      severity: 'error',
+      category: 'spatial',
+      beatId: parametric.scriptErrors[0].beatId,
+      message: `${parametric.scriptErrors.length} ParametricScript3D compile error(s) — ${sample}`,
+    });
+    penalty += 30;
+  }
+  if (parametric.parametricPreFlight.length > 0) {
+    const kinds = [...new Set(parametric.parametricPreFlight.map((issue) => issue.kind))];
+    checks.push({
+      id: 'parametric-pre-flight',
+      severity: 'warn',
+      category: 'spatial',
+      beatId: parametric.parametricPreFlight[0].beatId,
+      message: `${parametric.parametricPreFlight.length} ParametricScript3D pre-flight warning(s) (${kinds.join(', ')}).`,
+    });
+    penalty += 5;
   }
   return { score: Math.max(0, 100 - penalty), totalDurationSec: Number(doc.beats.reduce((sum, beat) => sum + beat.durationSec, 0).toFixed(2)), checks, scope: 'technical-advisory', visualQuality: 'not-evaluated', fulfillment: 'not-evaluated' };
 }

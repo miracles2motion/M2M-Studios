@@ -21,6 +21,7 @@ import { focalVerticalFovDeg } from '../cameraEvaluator';
 import { cameraWantsMacroFrustum, resolveCameraPlanes } from '../macroCamera3d';
 import { evaluateCameraAt, snapshotFromObjects, type CameraClearanceIssue } from '../cameraRigV2';
 import { releaseSurfaceTextureCache, setSurfaceTextureAnisotropy } from './surfaceDetail3d';
+import { collectParametricDiagnostics } from '../../parametric/scriptDiagnostics';
 import { planBeatCutRetention } from './layerRetention';
 import { resolveCameraRefWorld, resolveCameraSpaceMatrix, resolveCameraStopList, resolveRefWorldData } from './cameraStops3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
@@ -63,6 +64,17 @@ interface SyncFrame {
  */
 type PooledGl = { canvas: HTMLCanvasElement; renderer: THREE.WebGLRenderer };
 let pooledGl: PooledGl | null = null;
+/**
+ * v0.14.12 (Workstream 3): project identity whose shared GPU caches are live.
+ *
+ * Deliberately module-scope rather than a ref: a Stage that UNMOUNTS on
+ * project close and mounts again for the next project never re-runs the old
+ * instance's effect body, so a per-instance ref would forget the previous key
+ * and the caches would leak. A same-project remount sees the SAME key and
+ * therefore keeps the v0.14.9 reopen cache warm (no release) — only a real
+ * project change ever drops the caches, and never between beats.
+ */
+let liveProjectKey: string | undefined;
 
 /** Wave 3A §1.2: the shared (renderer, preset + bounce) PMREM cache. */
 function acquireEnvRT(
@@ -328,6 +340,18 @@ interface ThreeVolumetricStageProps {
   onWasmFallback?: (message: string) => void;
   /** Wave 3C (W3-G5): `clearance()` linter hits, forwarded to diagnostics. */
   onCameraCollision?: (issues: CameraClearanceIssue[]) => void;
+  /**
+   * v0.14.12 (Workstream 2): ParametricScript3D compile failures / 0-triangle
+   * aborts, forwarded to `diagnostics.renderDiagnostics` as `parametric_compile`.
+   */
+  onParametricCompileIssue?: (warnings: string[]) => void;
+  /**
+   * v0.14.12 (Workstream 3): identity of the open project. A change drops the
+   * PREVIOUS project's GPU resources (module texture caches + this engine's
+   * built groups) so a switch away from a surfaceMap-heavy doc cannot leave
+   * ~110 live textures behind an empty scene.
+   */
+  projectKey?: string;
 }
 
 /**
@@ -355,6 +379,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   onFrameSample,
   onWasmFallback,
   onCameraCollision,
+  onParametricCompileIssue,
+  projectKey,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   /** React-owned mount point for the pooled (imperatively managed) canvas. */
@@ -379,6 +405,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   const warmKeyRef = useRef<string | null>(null);
   /** v0.14.9 (Fix 1c): last >250 ms stall, consumed by the loop for a resync. */
   const stallNoticeRef = useRef<{ frameMs: number; timeSec: number; stalls: number } | null>(null);
+  /** v0.14.12 (Workstream 2): latest `onParametricCompileIssue` without re-running the compile effect. */
+  const parametricIssueRef = useRef<((warnings: string[]) => void) | undefined>(undefined);
+  parametricIssueRef.current = onParametricCompileIssue;
 
   const [engineRevision, setEngineRevision] = useState(0);
   const [contextLost, setContextLost] = useState(false);
@@ -499,7 +528,28 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
    */
   useEffect(() => {
     if (contextLost) return;
-    void preloadParametricScripts(doc).catch(() => undefined);
+    void preloadParametricScripts(doc)
+      .then(() => {
+        // v0.14.12 (Workstream 2): the compile is settled, so the registry now
+        // knows whether these layers produced anything. Surface failures as a
+        // `parametric_compile` render diagnostic — a 0-triangle abort used to
+        // leave `renderDiagnostics` empty and the export as `warnings: []`.
+        const report = collectParametricDiagnostics(doc);
+        const warnings = [
+          ...report.scriptErrors.map(
+            (e) =>
+              `ParametricScript3D ${e.layerId} (beat ${e.beatId}) failed to compile` +
+              (e.line !== undefined ? ` at line ${e.line}` : '') +
+              `: ${e.message}`
+          ),
+          ...report.zeroTriangleLayers.map(
+            (e) =>
+              `ParametricScript3D ${e.layerId} (beat ${e.beatId}) compiled to 0 triangles — layer aborts`
+          ),
+        ];
+        if (warnings.length > 0) parametricIssueRef.current?.(warnings);
+      })
+      .catch(() => undefined);
     // W3-G3: non-blocking shader pre-compile on project mount (the lookahead
     // path pre-compiles Beat N+1 separately).
     const eng = engineRef.current;
@@ -768,6 +818,51 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       }
     };
   }, [engineRevision]);
+
+  /**
+   * v0.14.12 (Workstream 3): tear down the PREVIOUS project's GPU resources.
+   *
+   * The engine effect above is keyed on `[engineRevision]`, so a project
+   * switch that reuses the Stage instance never runs its cleanup — the old
+   * beat groups, dormant groups, prewarm/warm groups and the module-level
+   * surface-detail / procedural-PBR texture caches all stayed alive behind the
+   * new (possibly empty) scene. The live report was `textures: 110` with
+   * `geometries: 2`.
+   *
+   * Runs only when the project identity actually changes: a same-project
+   * remount keeps the v0.14.9 reopen cache, and nothing here fires between
+   * beats, so in-session dormant beat retention is untouched.
+   */
+  useEffect(() => {
+    const previous = liveProjectKey;
+    liveProjectKey = projectKey;
+    if (previous === undefined || previous === projectKey) return;
+    const eng = engineRef.current;
+    if (eng) {
+      for (const { group } of eng.layerCache.values()) disposeObject3dResources(group);
+      eng.layerCache.clear();
+      for (const child of [...eng.dormantGroup.children]) {
+        eng.dormantGroup.remove(child);
+        disposeObject3dResources(child);
+      }
+      for (const { group } of eng.prewarmCache.values()) disposeObject3dResources(group);
+      eng.prewarmCache.clear();
+      for (const child of eng.warmGroups) disposeObject3dResources(child);
+      eng.warmGroups.length = 0;
+      eng.uncompiled.clear();
+      eng.compileQueue.length = 0;
+      eng.compileScheduled = false;
+      eng.pendingDetach.clear();
+      eng.pendingDispose.clear();
+      eng.bakedEnvKeys.clear();
+    }
+    // Shared module caches: PMREM/pooled env targets stay (they are global and
+    // renderer-keyed); these two are per-project content caches.
+    releaseSurfaceTextureCache();
+    releaseProceduralPbrTextures();
+    setAssetRevision((value) => value + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectKey]);
 
   /**
    * v0.14.11 (Fix A): open-time PMREM pre-bake.

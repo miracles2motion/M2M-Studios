@@ -566,6 +566,75 @@ function withOpacity<T extends THREE.Material>(material: T, opacity: number): T 
   return material;
 }
 
+/**
+ * Below this, `transmission` is a tint, not refraction — no transmission pass.
+ *
+ * v0.14.12 (Addendum 2): moved here from `proceduralForeground3d.ts` so the
+ * ParametricScript3D material path (`parametric/sceneBridge.ts`) can share the
+ * exact same router without importing a module that already imports it back.
+ * `proceduralForeground3d` re-exports these three names, so every existing
+ * importer keeps working.
+ */
+export const LOW_TRANSMISSION_MAX = 0.25;
+
+/**
+ * True when a material must opt into Three.js's transmission pass (a second
+ * full-scene opaque render). Everything at or under `LOW_TRANSMISSION_MAX`
+ * uses the cheap Fresnel/clearcoat stand-in instead.
+ */
+export function usesTransmissionPass(transmission: number): boolean {
+  return Number.isFinite(transmission) && transmission > LOW_TRANSMISSION_MAX;
+}
+
+/** Glassy jewel look without the transmission pass (v0.14.9 Fix 3). */
+export function applyLowTransmissionGem(
+  material: THREE.MeshPhysicalMaterial,
+  transmission: number,
+  opacity: number
+): void {
+  const t = Math.min(1, Math.max(0, transmission));
+  material.transmission = 0;
+  material.transparent = true;
+  // Slightly see-through, but never fully clear — the authored colour reads
+  // as a body tint instead of vanishing.
+  material.opacity = Math.min(1, opacity * (0.55 + 0.45 * t));
+  material.depthWrite = t < 0.5;
+  material.roughness = Math.min(material.roughness, 0.08);
+  material.clearcoat = 1;
+  material.clearcoatRoughness = 0.04;
+  material.ior = 1.77; // gem-grade Fresnel (ruby/sapphire)
+  material.specularIntensity = 1;
+  material.envMapIntensity = Math.max(material.envMapIntensity, 1.35);
+}
+
+/**
+ * Route a material's `transmission` through the shared gem/hero split:
+ * `<= LOW_TRANSMISSION_MAX` gets the cheap Fresnel/clearcoat stand-in, above it
+ * opts into Three.js's refractive pass (docs: `pbr.transmission <= 0.25` gem
+ * fast-path vs `> 0.25` refractive hero-glass).
+ */
+export function applyTransmissionRouting(
+  mat: THREE.MeshPhysicalMaterial,
+  transmission: number,
+  opacity: number
+): void {
+  const t = Math.min(1, Math.max(0, transmission));
+  if (!Number.isFinite(t) || t <= 0) {
+    mat.transmission = 0;
+    return;
+  }
+  if (usesTransmissionPass(t)) {
+    mat.transmission = t;
+    mat.transparent = true;
+    mat.opacity = opacity;
+    if (!(mat.thickness > 0)) mat.thickness = 0.7;
+    if (!(mat.ior > 1)) mat.ior = 1.45;
+  } else {
+    applyLowTransmissionGem(mat, t, opacity);
+  }
+  mat.needsUpdate = true;
+}
+
 export function applyPbrOverridesAndDarkCalibration(
   mat: THREE.MeshPhysicalMaterial,
   baseColor: THREE.Color,
@@ -600,6 +669,18 @@ export function applyPbrOverridesAndDarkCalibration(
   if (pbr.attenuationColor !== undefined) mat.attenuationColor.set(pbr.attenuationColor);
   if (pbr.attenuationDistance !== undefined) mat.attenuationDistance = pbr.attenuationDistance;
   if (pbr.dispersion !== undefined) mat.dispersion = pbr.dispersion;
+  // v0.14.12 (Addendum 2): `transmission` was absent from pbrOverridesSchema,
+  // so import/export silently dropped it AND this function never applied it —
+  // a node override could not make a part transmissive at all. Now it routes
+  // through the same <= 0.25 gem fast-path / > 0.25 hero-glass split the rest
+  // of the engine uses.
+  if (pbr.transmission !== undefined) applyTransmissionRouting(mat, pbr.transmission, mat.opacity);
+  // v0.14.12 (Addendum 1): anisotropy feeds tangent-space denominators in the
+  // GGX term; keep it inside [0, 1] so a bad import cannot divide by zero.
+  if (pbr.anisotropy !== undefined) mat.anisotropy = Math.min(1, Math.max(0, pbr.anisotropy));
+  // v0.14.12 (Addendum 1): ior 0 (or a non-finite value) makes the Fresnel
+  // term NaN and the part renders pure black.
+  if (pbr.ior !== undefined) mat.ior = Number.isFinite(pbr.ior) ? Math.min(2.5, Math.max(1, pbr.ior)) : 1.5;
   return mat;
 }
 

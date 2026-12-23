@@ -1041,6 +1041,13 @@ export const pbrOverridesSchema = z.object({
   attenuationColor: hexColorSchema.optional(),
   attenuationDistance: z.number().min(0.01).max(10).optional(),
   dispersion: z.number().min(0).max(1).optional(),
+  /**
+   * v0.14.12 (Addendum 2): this was missing, so Zod's strip-unknown-keys
+   * normalizer silently DROPPED `transmission` on every import/export and a
+   * node override could never make a part glassy. `<= 0.25` routes to the gem
+   * fast-path, `> 0.25` opts into the refractive hero-glass pass.
+   */
+  transmission: z.number().min(0).max(1).optional(),
 });
 export type PbrOverrides = z.infer<typeof pbrOverridesSchema>;
 
@@ -1906,6 +1913,20 @@ export const cameraTargetRefSchema = z.object({
 export type CameraTargetRef = z.infer<typeof cameraTargetRefSchema>;
 
 /**
+ * v0.14.12 (Addendum 4): the FULL camera-target schema — `cameraTargetRefSchema`
+ * plus the causal `lagSec` lookback documented in §2.2 / project-json-spec.
+ *
+ * The beat-level `camera.lookAtTarget`/`focusTarget` already extended the base
+ * schema with `lagSec`, but `cameraStopSchema` used the bare base schema, so
+ * `camera.splineStops[].focusTarget.lagSec` was stripped by the Zod parse on
+ * every import even though the docs promise it. Both sites now share THIS.
+ */
+export const cameraTargetRefWithLagSchema = cameraTargetRefSchema.extend({
+  lagSec: z.number().min(0).max(0.5).optional(),
+});
+export type CameraTargetRefWithLag = z.infer<typeof cameraTargetRefWithLagSchema>;
+
+/**
  * Wave 3C (CameraRig v2 §3.3): semantic auto-framing — aim the camera at a
  * named layer/part from an azimuth/elevation so the subject fills `fillPct`
  * of the frame (bounding-sphere fit, no authoring of camera positions).
@@ -1941,8 +1962,8 @@ export const cameraStopSchema = z.object({
     y: z.number().min(-12).max(12),
     z: z.number().min(-12).max(12),
   }).optional(),
-  lookAtTarget: cameraTargetRefSchema.optional(),
-  focusTarget: cameraTargetRefSchema.optional(),
+  lookAtTarget: cameraTargetRefWithLagSchema.optional(),
+  focusTarget: cameraTargetRefWithLagSchema.optional(),
   /** Wave 3C §3.3: per-stop semantic auto-framing (wins over authored lookAt). */
   frameTarget: frameTargetSchema.optional(),
   focalLengthMm: z.number().min(16).max(200).optional(),
@@ -2046,8 +2067,8 @@ export const cameraRigSchema = z.object({
   spaceInheritRotation: z.boolean().optional(),
   // Live look-at / focus targets (world distance feeds DOF). lagSec blends from the
   // rest pose to the live target across 0..0.5s from the beat start (deterministic).
-  lookAtTarget: cameraTargetRefSchema.extend({ lagSec: z.number().min(0).max(0.5).optional() }).optional(),
-  focusTarget: cameraTargetRefSchema.extend({ lagSec: z.number().min(0).max(0.5).optional() }).optional(),
+  lookAtTarget: cameraTargetRefWithLagSchema.optional(),
+  focusTarget: cameraTargetRefWithLagSchema.optional(),
   // Macro 3D: timed stops take precedence over splinePoints / splineLookAt / splineFocalMm.
   splineStops: z.array(cameraStopSchema).min(2).max(16).optional(),
   // ---- Wave 3C · CameraRig v2 (one unified pure evaluator) ----
@@ -3455,7 +3476,20 @@ export type AIFlightEntry = z.infer<typeof aiFlightEntrySchema>;
 export const renderDiagnosticEntrySchema = z.object({
   projectId: z.string().optional(),
   at: z.number(),
-  kind: z.enum(['audio_sync_audit', 'mp4_export', 'transition_contact_sheet', 'webgl3d_telemetry', 'wasm_fallback', 'camera_collision']),
+  kind: z.enum([
+    'audio_sync_audit',
+    'mp4_export',
+    'transition_contact_sheet',
+    'webgl3d_telemetry',
+    'wasm_fallback',
+    'camera_collision',
+    /**
+     * v0.14.12 (Workstream 2): a ParametricScript3D layer whose compile
+     * produced zero triangles (the Stage's 0-triangle abort). Its own kind so
+     * QA points at the beat/layer instead of a bare "render failed".
+     */
+    'parametric_compile',
+  ]),
   fps: z.number(),
   resolution: z.string(),
   durationMs: z.number(),
@@ -3797,6 +3831,40 @@ export const m2mProjectExportSchema = z.object({
       uiInteractionLog: z.array(uiInteractionEventSchema),
       aiFlightLog: z.array(aiFlightEntrySchema),
       renderDiagnostics: z.array(renderDiagnosticEntrySchema),
+      /**
+       * v0.14.12 (Workstream 2) — ParametricScript3D compile diagnostics.
+       *
+       * An export of a doc whose parametric layers failed used to read
+       * `diagnostics.warnings: []`, i.e. a broken scene recorded as a clean
+       * one. Both arrays are beat/layer scoped so the report points at the
+       * offending script rather than at the document as a whole.
+       */
+      scriptErrors: z
+        .array(
+          z.object({
+            beatId: z.string(),
+            layerId: z.string(),
+            line: z.number().optional(),
+            message: z.string(),
+          })
+        )
+        .optional(),
+      parametricPreFlight: z
+        .array(
+          z.object({
+            beatId: z.string(),
+            layerId: z.string(),
+            kind: z.string(),
+            line: z.number().optional(),
+            message: z.string(),
+          })
+        )
+        .optional(),
+      /**
+       * v0.14.12 (Workstream 2): human-readable render warnings. An export of
+       * a doc whose parametric layers failed used to ship `warnings: []`.
+       */
+      warnings: z.array(z.string()).optional(),
     })
     .optional(),
 });

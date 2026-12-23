@@ -66,6 +66,13 @@ const pivotInv = new THREE.Matrix4();
  * with the rest pose, so scrubbing never re-measures the subtree.
  */
 function localBoundsCenter(node: THREE.Object3D): THREE.Vector3 | null {
+  // v0.14.12 (Addendum 3): `group(path, members, pivot=(x, y, z))` authors the
+  // spin/explode centre explicitly (already Z-up -> Y-up baked by the
+  // parametric builder). It wins over the measured bounds centre.
+  const authored = node.userData?.parametricGroupPivot as number[] | undefined;
+  if (Array.isArray(authored) && authored.length >= 3 && authored.every((v) => Number.isFinite(v))) {
+    return new THREE.Vector3(authored[0], authored[1], authored[2]);
+  }
   node.updateWorldMatrix(true, false);
   pivotInv.copy(node.matrixWorld).invert();
   pivotBox.makeEmpty();
@@ -241,6 +248,10 @@ export function applyGlbNodeOverrides(
       if (opacity !== undefined) {
         entry.mat.opacity = entry.baseOpacity * opacity;
         entry.mat.transparent = entry.baseTransparent || opacity < 0.999;
+        // v0.14.12 (Addendum 2): `depthWrite` was only restored in the ELSE
+        // branch, so a part that started opaque kept depth-writing after the
+        // override made it translucent — it read as completely opaque.
+        entry.mat.depthWrite = entry.mat.transparent ? false : entry.baseDepthWrite;
       } else {
         entry.mat.opacity = entry.baseOpacity;
         entry.mat.transparent = entry.baseTransparent;

@@ -4,7 +4,16 @@ import { applyGlbNodeOverrides } from './glbNodes';
 import { buildParametricGroupFromLayer, parametricCompileState } from '../../parametric/sceneBridge';
 import { updateProceduralPbrBounds } from './proceduralPbr3d';
 import type { Group3DPart, Primitive3DFaceDecal, Primitive3DShape, StageLayer } from '../../types/motionDoc';
-import { createStudio3DMaterial } from './materials3d';
+import {
+  LOW_TRANSMISSION_MAX,
+  applyLowTransmissionGem,
+  createStudio3DMaterial,
+  usesTransmissionPass,
+} from './materials3d';
+// v0.14.12 (Addendum 2): these three moved to `materials3d` so the parametric
+// material path can share them; re-exported here so existing importers
+// (`v0149Hotfix` etc.) keep resolving the same names.
+export { LOW_TRANSMISSION_MAX, applyLowTransmissionGem, usesTransmissionPass };
 import {
   PROCEDURAL_GEOMETRY_BUDGET,
   applySharedFrame,
@@ -223,39 +232,6 @@ function createSurfaceMaterial(input: SurfaceMaterialInput, silhouetteState: 'no
     }
   }
   return material;
-}
-
-/** Below this, `transmission` is a tint, not refraction — no transmission pass. */
-export const LOW_TRANSMISSION_MAX = 0.25;
-
-/**
- * True when a material must opt into Three.js's transmission pass (a second
- * full-scene opaque render). Everything at or under `LOW_TRANSMISSION_MAX`
- * uses the cheap Fresnel/clearcoat stand-in instead.
- */
-export function usesTransmissionPass(transmission: number): boolean {
-  return Number.isFinite(transmission) && transmission > LOW_TRANSMISSION_MAX;
-}
-
-/** Glassy jewel look without the transmission pass (Fix 3). */
-export function applyLowTransmissionGem(
-  material: THREE.MeshPhysicalMaterial,
-  transmission: number,
-  opacity: number
-): void {
-  const t = Math.min(1, Math.max(0, transmission));
-  material.transmission = 0;
-  material.transparent = true;
-  // Slightly see-through, but never fully clear — the authored colour reads
-  // as a body tint instead of vanishing.
-  material.opacity = Math.min(1, opacity * (0.55 + 0.45 * t));
-  material.depthWrite = t < 0.5;
-  material.roughness = Math.min(material.roughness, 0.08);
-  material.clearcoat = 1;
-  material.clearcoatRoughness = 0.04;
-  material.ior = 1.77; // gem-grade Fresnel (ruby/sapphire)
-  material.specularIntensity = 1;
-  material.envMapIntensity = Math.max(material.envMapIntensity, 1.35);
 }
 
 /**

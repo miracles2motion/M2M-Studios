@@ -345,6 +345,11 @@ describe('Wave 3C diagnostic kind', () => {
     // linter output can be recorded without a schema error.
     const src = readFileSync('src/types/motionDoc.ts', 'utf8');
     expect(src).toContain("'camera_collision'");
-    expect(src).toContain("kind: z.enum(['audio_sync_audit', 'mp4_export', 'transition_contact_sheet', 'webgl3d_telemetry', 'wasm_fallback', 'camera_collision'])");
+    // v0.14.12 (Workstream 2) reformatted the enum and added `parametric_compile`;
+    // assert the members rather than the single-line layout.
+    expect(src).toContain("kind: z.enum([");
+    for (const member of ['audio_sync_audit', 'mp4_export', 'transition_contact_sheet', 'webgl3d_telemetry', 'wasm_fallback', 'camera_collision', 'parametric_compile']) {
+      expect(src).toContain(`'${member}'`);
+    }
   });
 });

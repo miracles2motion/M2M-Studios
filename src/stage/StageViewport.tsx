@@ -3381,6 +3381,19 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                     warnings: [message],
                   });
                 }}
+                projectKey={activeProject?.id}
+                onParametricCompileIssue={(warnings) => {
+                  // v0.14.12 (Workstream 2): compile failure / 0-triangle abort
+                  // -> a `parametric_compile` entry in diagnostics.renderDiagnostics.
+                  recordRenderDiagnostic({
+                    at: Date.now(),
+                    kind: 'parametric_compile',
+                    fps: doc.format.fps,
+                    resolution: `${dims.width}x${dims.height}`,
+                    durationMs: 0,
+                    warnings,
+                  });
+                }}
                 onCameraCollision={(issues) => {
                   // Wave 3C (W3-G5): `clearance()` hits -> structured diagnostic.
                   // Dedupe per part so a static breach logs once, not per frame.
