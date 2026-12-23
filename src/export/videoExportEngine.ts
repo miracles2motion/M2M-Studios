@@ -88,7 +88,7 @@ import {
 } from '../stage/matteAdjustment';
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { loadExportSafeImage, loadExportSafeVideo } from '../media/mediaUrlLoader';
-import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from '../stage/cameraEvaluator';
+import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame, plane2dForegroundBlurPx } from '../stage/cameraEvaluator';
 import { cameraWantsMacroFrustum, resolveCameraPlanes } from '../stage/macroCamera3d';
 import { evaluateDynamicFocus, resolveCameraRefWorld, resolveCameraSpaceMatrix, resolveCameraStopList, resolveRefWorldData } from '../stage/three/cameraStops3d';
 import { evaluateParticles } from '../stage/particleEvaluator';
@@ -4414,8 +4414,11 @@ export function renderMotionDocSubframeToCtx(params: {
 
   // 2.5D Camera & Depth-of-Field Foreground Wrapper
   ctx.save();
-  if (camFocus.foregroundBlurPx > 0.4 && typeof ctx.filter === 'string') {
-    ctx.filter = `blur(${(camFocus.foregroundBlurPx * (mu / 3.8)).toFixed(1)}px)`;
+  // v0.14.11 (Fix D): same typography-plane gate as the Stage, so the
+  // Storyboard PNG matches the live preview for macro-frustum beats.
+  const typographyBlurPx = plane2dForegroundBlurPx(currentBeat, camFocus);
+  if (typographyBlurPx > 0.4 && typeof ctx.filter === 'string') {
+    ctx.filter = `blur(${(typographyBlurPx * (mu / 3.8)).toFixed(1)}px)`;
   }
   const hasCameraPlane =
     !hasVolumetric3D &&

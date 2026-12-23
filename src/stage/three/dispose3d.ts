@@ -31,7 +31,7 @@ export function disposeObject3dResources(root: THREE.Object3D): void {
     // never CanvasTextures, so they are never touched here.
     const physical = mat as THREE.MeshStandardMaterial;
     for (const tex of [physical.map, physical.roughnessMap, physical.bumpMap]) {
-      if (tex instanceof THREE.CanvasTexture) {
+      if (tex instanceof THREE.CanvasTexture && !tex.userData?.m2mSharedProceduralPbr) {
         tex.dispose();
       }
     }

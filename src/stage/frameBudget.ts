@@ -28,6 +28,55 @@ export function frameBudgetMs(fps: number | undefined): number {
  *    2× budget (the cold rebuild / beat-cut stall the mobile telemetry saw).
  * Returns `[]` for healthy frames so `warnings` stays honest.
  */
+/**
+ * v0.14.11 (Fix A): the frame-time window is SCOPED to the reporting beat.
+ *
+ * v0.14.9 kept a session-wide `maxMs`, so one 14.5 s beat-cut hitch latched
+ * `frameMaxMs` (and therefore the `3D beat-cut hitch exceeded budget` warning)
+ * for the rest of the session — every subsequent clean 2.2 ms frame still
+ * reported the old stall. The window now rolls with the beat AND stays capped
+ * at `windowSize` samples, so a hitch is reported for the beat it happened in
+ * and then scrolls away on its own.
+ */
+export interface FrameSampleWindow {
+  /** Beat the samples belong to; a change resets the window. */
+  beatId: string | null;
+  samples: number[];
+}
+
+/** Ring-buffer length of one reporting window (matches the Stage's history). */
+export const FRAME_SAMPLE_WINDOW_SIZE = 120;
+
+export function createFrameSampleWindow(): FrameSampleWindow {
+  return { beatId: null, samples: [] };
+}
+
+/**
+ * Append one frame sample. Switching beats resets the window so a hitch from
+ * Beat N can never leak into Beat N+1's telemetry.
+ */
+export function pushFrameSample(
+  win: FrameSampleWindow,
+  beatId: string | null | undefined,
+  frameMs: number,
+  windowSize: number = FRAME_SAMPLE_WINDOW_SIZE
+): void {
+  const key = beatId ?? null;
+  if (win.beatId !== key) {
+    win.beatId = key;
+    win.samples = [];
+  }
+  if (Number.isFinite(frameMs)) win.samples.push(frameMs);
+  while (win.samples.length > windowSize) win.samples.shift();
+}
+
+/** Worst frame inside the CURRENT window (0 when the window is empty). */
+export function windowFrameMaxMs(win: FrameSampleWindow): number {
+  let max = 0;
+  for (const sample of win.samples) if (Number.isFinite(sample) && sample > max) max = sample;
+  return max;
+}
+
 export function frameBudgetWarnings(
   fps: number | undefined,
   frameTimeMs: number,

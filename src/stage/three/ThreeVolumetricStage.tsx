@@ -15,7 +15,7 @@ import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
 import { takeWasmFallbackWarnings } from './wasmFallback';
 import { showAppToast } from '../../shell/appToast';
-import { acquireStudioEnvRT, applyEnvironmentToGroup, disposeProceduralEnvMaps, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, releaseStudioEnvRTs, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes, type ReflectionEnvPreset } from './materials3d';
+import { acquireStudioEnvRT, applyEnvironmentToGroup, disposeProceduralEnvMaps, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, releaseProceduralPbrTextures, releaseStudioEnvRTs, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes, type ReflectionEnvPreset } from './materials3d';
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, heroBoundingRadius, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, isFlatCeramicLayer, resolveLightingRig } from './sceneRig3d';
 import { focalVerticalFovDeg } from '../cameraEvaluator';
 import { cameraWantsMacroFrustum, resolveCameraPlanes } from '../macroCamera3d';
@@ -83,6 +83,87 @@ function invalidatePmremCache(renderer?: THREE.WebGLRenderer, disposeSources = f
 }
 
 /**
+ * v0.14.11 (Fix A): per-beat cut timing handed to `webgl3d_telemetry`.
+ *
+ * Emitted the first time a beat activates and again if a later frame in that
+ * beat blows 100 ms, so a 14.5 s Beat 1->2 stall can be attributed to a phase
+ * instead of guessed at from a single wall-clock number.
+ */
+export interface CutBreakdownMs {
+  /** Cut -> first group build (parametric worker / GLB preload scheduling gap). */
+  workerWaitMs: number;
+  /** Synchronous procedural / GLB / rig group construction. */
+  groupBuildMs: number;
+  /** PMREM bake performed at the cut (0 on an open-time pre-bake cache hit). */
+  pmremBakeMs: number;
+  /** Cut -> all incoming programs linked (`compileAsync` latency). */
+  compileAsyncMs: number;
+  /** Duration of the first rendered frame after the cut. */
+  firstRenderMs: number;
+  /** `renderer.info.memory.textures` delta since the previous beat. */
+  textureDelta: number;
+  /** Reflection env cache key active at the cut. */
+  envKey: string;
+}
+
+interface CutState {
+  beatId: string;
+  startedAt: number;
+  firstBuildAt: number | null;
+  workerWaitMs: number;
+  groupBuildMs: number;
+  pmremBakeMs: number;
+  compileAsyncMs: number;
+  firstRenderMs: number | null;
+  texturesAtCut: number;
+  envKey: string;
+  emitted: boolean;
+  emittedSlow: boolean;
+}
+
+const round1 = (value: number): number => Math.round(value * 10) / 10;
+
+function noteGroupBuild(cut: CutState | null, startedAt: number): void {
+  if (!cut) return;
+  cut.groupBuildMs += performance.now() - startedAt;
+  if (cut.firstBuildAt === null) cut.firstBuildAt = performance.now();
+}
+
+/**
+ * v0.14.11 (Fix B): park the outgoing beat's groups once the incoming ones
+ * have linked. Called immediately before the draw, so a cut with nothing to
+ * compile still swaps within the same frame while a cold program keeps the
+ * prior frame on screen until the link lands.
+ */
+function flushPendingRetention(
+  eng: StageEngine,
+  layerCache: Map<string, { sig: string; group: THREE.Group }>,
+  layersGroup: THREE.Group,
+  dormantGroup: THREE.Group
+): void {
+  if (eng.uncompiled.size > 0 || eng.compileQueue.length > 0) return;
+  for (const id of eng.pendingDetach) {
+    const entry = layerCache.get(id);
+    if (!entry) continue;
+    if (entry.group.parent !== dormantGroup) {
+      layersGroup.remove(entry.group);
+      entry.group.visible = false;
+      dormantGroup.add(entry.group);
+    }
+  }
+  eng.pendingDetach.clear();
+  for (const id of eng.pendingDispose) {
+    const entry = layerCache.get(id);
+    if (!entry) continue;
+    layersGroup.remove(entry.group);
+    dormantGroup.remove(entry.group);
+    disposeObject3dResources(entry.group);
+    layerCache.delete(id);
+  }
+  eng.pendingDispose.clear();
+}
+
+/**
  * v0.14.9 (Fix 1): compile newly built groups ONE per idle slice instead of
  * blocking the cut on a full-scene `compile()`. `compileAsync` runs the GLSL
  * link off the main thread where the driver supports it.
@@ -119,6 +200,26 @@ interface StageEngine {
     /** v0.14.9 (Fix 1): groups awaiting an off-thread compileAsync slice. */
     compileQueue: THREE.Object3D[];
     compileScheduled: boolean;
+    /** v0.14.11 (Fix A): PMREM keys already baked for this engine (dedupe). */
+    bakedEnvKeys: Set<string>;
+    /**
+     * v0.14.11 (Fix B): groups whose program has NOT finished linking yet.
+     * Nothing in this set is drawn and the outgoing beat is not parked until
+     * it drains, so a cut renders the prior frame instead of blocking for
+     * 14.5 s inside `renderPass` on a synchronous link.
+     */
+    uncompiled: Set<THREE.Group>;
+    /** v0.14.11 (Fix B): retention parked until `uncompiled` drains. */
+    pendingDetach: Set<string>;
+    pendingDispose: Set<string>;
+    /** Fired when `uncompiled` drains so React re-renders and the swap lands. */
+    onWarmed?: () => void;
+    /**
+     * v0.14.11 (Fix C): groups built by the open-time warm pass. They are kept
+     * ALIVE (removed from the scene, never disposed) so their programs stay in
+     * the renderer's program cache for the real cut.
+     */
+    warmGroups: THREE.Group[];
     lastW: number;
     lastH: number;
     lastDpr: number;
@@ -134,10 +235,18 @@ function scheduleCompileSlice(eng: StageEngine): void {
     const renderer = eng.renderer as THREE.WebGLRenderer & {
       compileAsync?: (scene: THREE.Object3D, camera: THREE.Camera) => Promise<void>;
     };
-    const done = () => scheduleCompileSlice(eng);
+    const settle = () => {
+      eng.uncompiled.delete(next as THREE.Group);
+      if (eng.uncompiled.size === 0) eng.onWarmed?.();
+      scheduleCompileSlice(eng);
+    };
+    const done = settle;
     try {
       if (typeof renderer.compileAsync === 'function') {
-        void renderer.compileAsync(next, eng.fgCamera).catch(() => undefined).finally(done);
+        // Compile against the SCENE, not the bare group: the program cache key
+        // includes `scene.environment` / light state, so compiling a detached
+        // Group produces a key Android ANGLE will not hit at draw time.
+        void renderer.compileAsync(eng.fgScene, eng.fgCamera).catch(() => undefined).finally(done);
         return;
       }
       renderer.compile(next, eng.fgCamera);
@@ -146,9 +255,10 @@ function scheduleCompileSlice(eng: StageEngine): void {
     }
     done();
   };
-  const ric = typeof requestIdleCallback === 'function' ? requestIdleCallback : null;
-  if (ric) ric(run, { timeout: 500 });
-  else setTimeout(run, 32);
+  // v0.14.11 (Fix B): `requestIdleCallback` starves during a short 5.5 s beat,
+  // so the queue never drained and the CUT frame linked synchronously. A0 ms
+  // macrotask is safe — `compileAsync` is off-thread (KHR_parallel_shader_compile).
+  setTimeout(run, 0);
 }
 
 /** Every `envPreset` the document can ask for — pre-baked once on open (Fix 1b). */
@@ -165,7 +275,10 @@ export function collectDocumentEnvPresets(
   };
   add(doc.background);
   for (const beat of doc.beats) {
-    if (beat.backgroundOverride) add({ ...doc.background, ...beat.backgroundOverride });
+    const override = beat.backgroundOverride;
+    // Only an ENABLED override reaches `resolveBeatEffectiveDoc`, so baking a
+    // disabled one is a pure unused render target on open.
+    if (override && override.enabled) add({ ...doc.background, ...override });
   }
   return [...out.values()];
 }
@@ -207,6 +320,8 @@ interface ThreeVolumetricStageProps {
       frameP50Ms: number;
       frameP95Ms: number;
       frameMaxMs: number;
+      /** v0.14.11 (Fix A): per-beat cut instrumentation (first activation / >100 ms). */
+      cutBreakdownMs?: CutBreakdownMs;
     }
   ) => void;
   /** v0.12.12 Part 1.1: non-fatal WASM fallback notices (splat/physics) forwarded to diagnostics. */
@@ -250,11 +365,18 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   const [orbitTick, setOrbitTick] = useState(0);
   const [assetRevision, setAssetRevision] = useState(0);
   /** Wave 3B: frame-time ring buffer for p50/p95/max telemetry. */
-  const frameStatsRef = useRef<{ frame0Ms: number | null; samples: number[]; maxMs: number }>({
+  const frameStatsRef = useRef<{ frame0Ms: number | null; samples: number[]; maxMs: number; beatId: string | null }>({
     frame0Ms: null,
     samples: [],
     maxMs: 0,
+    beatId: null,
   });
+  /** v0.14.11 (Fix A): PMREM bake ms accumulated since the last cut. */
+  const pmremMsRef = useRef(0);
+  /** v0.14.11 (Fix A): timing of the beat currently being cut into. */
+  const cutStateRef = useRef<CutState | null>(null);
+  /** v0.14.11 (Fix C): the open-time warm pass runs once per document. */
+  const warmKeyRef = useRef<string | null>(null);
   /** v0.14.9 (Fix 1c): last >250 ms stall, consumed by the loop for a resync. */
   const stallNoticeRef = useRef<{ frameMs: number; timeSec: number; stalls: number } | null>(null);
 
@@ -388,43 +510,6 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       void maybeAsync.compileAsync(eng!.fgScene, eng!.fgCamera).catch(() => undefined);
     }
   }, [doc, contextLost]);
-  /**
-   * v0.14.9 (Fix 1b): pre-bake EVERY envPreset the document can ask for the
-   * moment the project opens. Baking lazily at each cut is what produced the
-   * `textures` 10 -> 14 -> 17 -> 20 jumps (and the stall that came with them).
-   */
-  useEffect(() => {
-    if (contextLost) return;
-    const eng = engineRef.current;
-    if (!eng) return;
-    const presets = collectDocumentEnvPresets(doc);
-    if (presets.length < 2) return;
-    let cancelled = false;
-    const bake = () => {
-      if (cancelled) return;
-      for (const { preset, background } of presets) {
-        try {
-          acquireEnvRT(eng.renderer, reflectionEnvKey(preset, background), preset, background);
-        } catch {
-          // non-fatal: an unbaked preset still warms on first use
-        }
-      }
-    };
-    const ric = typeof requestIdleCallback === 'function' ? requestIdleCallback : null;
-    if (ric) {
-      const id = ric(bake, { timeout: 2000 });
-      return () => {
-        cancelled = true;
-        cancelIdleCallback(id);
-      };
-    }
-    const id = window.setTimeout(bake, 64);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(id);
-    };
-  }, [doc, contextLost, engineRevision]);
-
   // Warm the Rapier pre-bake for physicsSettle swarms in this beat; a re-render picks up the settled positions.
   const settleKey = beat.layers.filter(isSettleSwarmLayer).map((l) => `${l.particleCount}:${l.vectorSeed || 1}`).join('|');
   useEffect(() => {
@@ -618,6 +703,16 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       lastStallMs: 0,
       compileQueue: [],
       compileScheduled: false,
+      bakedEnvKeys: new Set<string>(),
+      uncompiled: new Set<THREE.Group>(),
+      pendingDetach: new Set<string>(),
+      pendingDispose: new Set<string>(),
+      onWarmed: () => {
+        const cut = cutStateRef.current;
+        if (cut) cut.compileAsyncMs = performance.now() - cut.startedAt;
+        setAssetRevision((value) => value + 1);
+      },
+      warmGroups: [],
       lastW: 0,
       lastH: 0,
       lastDpr: initDpr,
@@ -637,6 +732,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         dormantGroup.remove(child);
         disposeObject3dResources(child);
       }
+      // v0.14.11 (Fix C): warm-pass groups are released with the stage.
+      for (const child of engineRef.current?.warmGroups ?? []) disposeObject3dResources(child);
+      if (engineRef.current) engineRef.current.warmGroups.length = 0;
       for (const pre of (engineRef.current?.prewarmCache ?? new Map()).values()) {
         disposeObject3dResources(pre.group);
       }
@@ -659,15 +757,157 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           invalidatePmremCache(renderer, true);
           renderer.dispose();
           releaseSurfaceTextureCache();
+          releaseProceduralPbrTextures();
           pooledGl = null;
         }
         // else: keep the live context + compiled programs for the next mount.
       } else {
         renderer.dispose(); // unpooled (concurrent) context
         releaseSurfaceTextureCache();
+        releaseProceduralPbrTextures();
       }
     };
   }, [engineRevision]);
+
+  /**
+   * v0.14.11 (Fix A): open-time PMREM pre-bake.
+   *
+   * v0.14.9 declared its copy of this effect BEFORE the effect that creates
+   * the engine, so on a fresh open `engineRef.current` was still `null` and
+   * the whole pre-bake silently no-op'd. It only ever ran again once
+   * `resolveBeatEffectiveDoc` handed back a NEW object — i.e. at the first
+   * cut of a beat with `backgroundOverride.enabled`, which is exactly the
+   * `textures 53 -> 61` + 23 s Beat 1->2 stall the live Android test saw.
+   *
+   * It now runs after the engine exists, dedupes on the canonical
+   * `reflectionEnvKey` (which already carries beat-level `envBounceColor` /
+   * `envBounceIntensity`, e.g. Beat 2's `#E5B95C`), and bakes once so every
+   * later cut is a cache hit with `textureDelta === 0`.
+   */
+  useEffect(() => {
+    if (contextLost) return;
+    const eng = engineRef.current;
+    if (!eng) return;
+    const presets = collectDocumentEnvPresets(doc);
+    if (presets.length < 2) return;
+    for (const { preset, background } of presets) {
+      const key = reflectionEnvKey(preset, background);
+      if (eng.bakedEnvKeys.has(key)) continue;
+      try {
+        const t0 = performance.now();
+        acquireEnvRT(eng.renderer, key, preset, background);
+        eng.bakedEnvKeys.add(key);
+        pmremMsRef.current += performance.now() - t0;
+      } catch {
+        // non-fatal: an unbaked preset still warms on first use (retry later)
+      }
+    }
+  }, [doc, contextLost, engineRevision]);
+
+  /**
+   * v0.14.11 (Fix C): open-time shader warm pass — ONE beat per macrotask.
+   *
+   * v0.14.9 only compiled the FIRST beat's scene on mount (and did it from a
+   * `requestIdleCallback` that a short 5.5 s Beat 1 starves), so Beats 2–4
+   * linked their opaque + transmission-glass programs synchronously inside the
+   * cut frame — the 14.5 s / 12.1 s stalls the live Android test measured.
+   *
+   * This walks every beat of the document with its REAL `envPreset` /
+   * `envBounce*` / transmission tier, parks each built group off-frustum
+   * (visible, so `compileAsync` includes it, but never rasterised so
+   * `renderer.info.memory.{geometries,textures}` stay honest), and keeps the
+   * groups alive so `program.usedTimes` holds the warm program in the cache.
+   *
+   * Gate: the first frame must already have painted — frame0 never queues
+   * behind the warm pass.
+   */
+  useEffect(() => {
+    if (contextLost || isJsdomStage) return;
+    const source = doc;
+    const key = source.beats.map((b) => b.id).join('|');
+    if (!key || warmKeyRef.current === key) return;
+    const eng = engineRef.current;
+    if (!eng) return;
+    const renderer = eng.renderer as THREE.WebGLRenderer & {
+      compileAsync?: (scene: THREE.Object3D, camera: THREE.Camera) => Promise<void>;
+    };
+    if (typeof renderer.compileAsync !== 'function') return;
+    warmKeyRef.current = key;
+    let cancelled = false;
+    let index = 0;
+    let waits = 0;
+    const warmNext = () => {
+      if (cancelled) return;
+      if (frameStatsRef.current.frame0Ms === null) {
+        // Wait for frame0 (bounded so a headless run can never spin forever).
+        if (++waits > 300) return;
+        window.setTimeout(warmNext, 32);
+        return;
+      }
+      const target = source.beats[index++];
+      if (!target) return;
+      const override = target.backgroundOverride;
+      const bg = override && override.enabled ? { ...source.background, ...override } : source.background;
+      const preset = resolveReflectionEnv(bg.envPreset, bg.reflectionEnv);
+      const built: THREE.Group[] = [];
+      for (const raw of target.layers) {
+        if (raw.kind !== 'model3d' || raw.assembly3d === 'CustomGlb') continue;
+        if (!isProceduralForegroundAssembly(raw.assembly3d)) continue;
+        // The active beat is already live in `layerCache` — don't duplicate it.
+        if (eng.layerCache.has(raw.id)) continue;
+        const layer = evaluateMotionLayer(
+          raw,
+          0.001,
+          target.layers,
+          new Set(),
+          aspectRatioValue(source.format.aspectRatio),
+          resolveAudioLevelForLayer(source, 0.001, raw)
+        );
+        const frame = sharedFrameForLayer(target.layers, layer);
+        const group = withPreview3dTier(
+          { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
+          () => buildProceduralForegroundGroup(layer, 'normal', frame)
+        );
+        // Visible (so `compileAsync` traverses it) but far outside the frustum
+        // so it is never rasterised and never uploaded into `renderer.info`.
+        group.position.set(0, -500, 0);
+        applyEnvironmentToGroup(group, preset, bg.envIntensity, resolveEnvBounce(bg));
+        built.push(group);
+      }
+      if (built.length === 0) {
+        window.setTimeout(warmNext, 0);
+        return;
+      }
+      for (const group of built) eng.fgScene.add(group);
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        for (const group of built) {
+          eng.fgScene.remove(group);
+          // Kept ALIVE on purpose: disposing the material would
+          // `releaseProgram()` and throw the warm cache entry away.
+          eng.warmGroups.push(group);
+        }
+        if (!cancelled) window.setTimeout(warmNext, 0);
+      };
+      try {
+        void renderer.compileAsync!(eng.fgScene, eng.fgCamera).catch(() => undefined).finally(finish);
+      } catch {
+        finish();
+        return;
+      }
+      // Never let a driver that fails to report `isReady` stall the pass.
+      window.setTimeout(finish, 4000);
+    };
+    const boot = window.setTimeout(warmNext, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(boot);
+    };
+    // Warm once per document identity; `warmKeyRef` is the guard.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contextLost, engineRevision]);
 
   // Decoupled 3D Reflection Environment (IBL): swap PMREM texture independently of 2D stage background.
   const reflectionEnv: ReflectionEnvPreset = resolveReflectionEnv(doc.background.envPreset, doc.background.reflectionEnv);
@@ -681,7 +921,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       eng.bgScene.environment = null;
     } else {
       // G3: bake (or fetch) the PMREM from the shared reflectionKey cache.
+      // v0.14.11 (Fix A): attribute the bake to the cut it happens on.
+      const bakeStartedAt = performance.now();
       const nextEnvRT = acquireEnvRT(eng.renderer, reflectionKey, reflectionEnv, doc.background);
+      pmremMsRef.current += performance.now() - bakeStartedAt;
+      if (cutStateRef.current) cutStateRef.current.pmremBakeMs += performance.now() - bakeStartedAt;
       eng.envRT = nextEnvRT;
       eng.fgScene.environment = nextEnvRT.texture;
       eng.bgScene.environment = nextEnvRT.texture;
@@ -732,6 +976,26 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const palette = resolveAccessibleStagePalette(doc, beat);
     const eng = engineRef.current;
     if (!eng || width < 16 || height < 16 || contextLost) return;
+
+    // v0.14.11 (Fix A): detect a cut before anything else so every phase below
+    // attributes its milliseconds to the beat that caused them.
+    if (!cutStateRef.current || cutStateRef.current.beatId !== beat.id) {
+      cutStateRef.current = {
+        beatId: beat.id,
+        startedAt: performance.now(),
+        firstBuildAt: null,
+        workerWaitMs: 0,
+        groupBuildMs: 0,
+        pmremBakeMs: pmremMsRef.current,
+        compileAsyncMs: 0,
+        firstRenderMs: null,
+        texturesAtCut: eng.renderer.info.memory.textures,
+        envKey: reflectionKey,
+        emitted: false,
+        emittedSlow: false,
+      };
+      pmremMsRef.current = 0;
+    }
 
     const t0 = performance.now();
     const {
@@ -917,24 +1181,15 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     // shaders recompiled) mid-cut. Retain instead: park the group outside the
     // scene and flip it back on when its beat returns.
     const retention = planBeatCutRetention(layerCache.keys(), activeIds);
-    for (const id of retention.detach) {
-      const entry = layerCache.get(id);
-      if (!entry) continue;
-      if (entry.group.parent !== eng.dormantGroup) {
-        layersGroup.remove(entry.group);
-        entry.group.visible = false;
-        eng.dormantGroup.add(entry.group);
-      }
-    }
+    // v0.14.11 (Fix B): park the OUTGOING beat only once the INCOMING beat has
+    // finished linking (`flushPendingRetention` runs just before the draw).
+    // Detaching first and then drawing an uncompiled group is what turned the
+    // Beat 1->2 cut into a 14.5 s synchronous link.
+    eng.pendingDetach.clear();
+    eng.pendingDispose.clear();
+    for (const id of retention.detach) eng.pendingDetach.add(id);
     // `dispose` is empty for a plain cut — it only ever fills on unmount.
-    for (const id of retention.dispose) {
-      const entry = layerCache.get(id);
-      if (!entry) continue;
-      layersGroup.remove(entry.group);
-      eng.dormantGroup.remove(entry.group);
-      disposeObject3dResources(entry.group);
-      layerCache.delete(id);
-    }
+    for (const id of retention.dispose) eng.pendingDispose.add(id);
 
     const floorMode = resolveEffectiveFloorMode(doc.background);
     shadowFloor.visible =
@@ -973,18 +1228,21 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           built = prewarm.group;
           eng.prewarmCache.delete(layer.id);
         } else {
+          const buildStartedAt = performance.now();
           built = isProcedural
             ? withPreview3dTier(
                 { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
                 () => buildProceduralForegroundGroup(layer, silState, frame)
               )
             : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
+          noteGroupBuild(cutStateRef.current, buildStartedAt);
         }
         layersGroup.add(built);
         entry = { sig, group: built };
         layerCache.set(layer.id, entry);
-        // v0.14.9 (Fix 1): warm the new group in an idle slice so the cut
-        // never blocks on a synchronous full-scene compile.
+        // v0.14.11 (Fix B): hold the group out of the draw until its program
+        // has linked — the outgoing beat keeps the frame until it does.
+        eng.uncompiled.add(built);
         eng.compileQueue.push(built);
         scheduleCompileSlice(eng);
       }
@@ -992,7 +1250,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const timeWindow = resolveLayerTimeWindow(layer, beat.durationSec);
       const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
       const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
-      entry.group.visible = activeInWindow && (!isProcedural || layer.opacity > 0.001);
+      entry.group.visible = activeInWindow && (!isProcedural || layer.opacity > 0.001) && !eng.uncompiled.has(entry.group);
       if (!activeInWindow) continue;
 
       let worldX = ((layer.x - 50) / 50) * frustumHalfW;
@@ -1110,18 +1368,21 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           layersGroup.remove(entry.group);
           disposeObject3dResources(entry.group);
         }
+        const rigBuildStartedAt = performance.now();
         const built = buildRigGroup3d(colored, layer.material3d);
+        noteGroupBuild(cutStateRef.current, rigBuildStartedAt);
         layersGroup.add(built);
         entry = { sig, group: built };
         layerCache.set(layer.id, entry);
-        // v0.14.9 (Fix 1): warm the new group in an idle slice so the cut
-        // never blocks on a synchronous full-scene compile.
+        // v0.14.11 (Fix B): hold the group out of the draw until its program
+        // has linked — the outgoing beat keeps the frame until it does.
+        eng.uncompiled.add(built);
         eng.compileQueue.push(built);
         scheduleCompileSlice(eng);
       }
       const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
       const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
-      entry.group.visible = activeInWindow;
+      entry.group.visible = activeInWindow && !eng.uncompiled.has(entry.group);
       if (!activeInWindow) continue;
       const worldX = ((layer.x - 50) / 50) * frustumHalfW;
       const worldY = ((50 - layer.y) / 50) * frustumHalfH;
@@ -1180,6 +1441,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       }
     };
 
+    // v0.14.11 (Fix B): swap only when nothing is still linking. Until then
+    // the outgoing beat stays on screen (the prior frame) and the incoming
+    // groups stay invisible, so no frame ever blocks on a synchronous compile.
+    flushPendingRetention(eng, layerCache, layersGroup, eng.dormantGroup);
+
     // Pass 1: Render 3D Background World (if active), then clear depth buffer so it NEVER slices foreground 3D!
     // The background pass runs for a 3D world family or a splat background. Both gate on the normal silhouette state.
     const worldOn = doc.background.family === 'threeWorld' && silState === 'normal';
@@ -1223,26 +1489,65 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     }
     sampleCounterRef.current += 1;
     // Wave 3B (W3-G3): frame-time distribution + GPU resource counters.
-    if (frameStatsRef.current.frame0Ms === null) frameStatsRef.current.frame0Ms = frameMs;
-    if (frameMs > frameStatsRef.current.maxMs) frameStatsRef.current.maxMs = frameMs;
-    frameStatsRef.current.samples.push(frameMs);
-    if (frameStatsRef.current.samples.length > FRAME_SAMPLE_WINDOW) {
-      frameStatsRef.current.samples.shift();
+    // v0.14.11 (Fix A): the window is SCOPED to the active beat. v0.14.9 kept a
+    // session-wide max, so one 14.5 s beat-cut hitch latched `frameMaxMs` (and
+    // its `3D beat-cut hitch exceeded budget` warning) across every clean
+    // 2.2 ms frame that followed for the rest of the session.
+    const stats = frameStatsRef.current;
+    if (stats.beatId !== beat.id) {
+      stats.beatId = beat.id;
+      stats.samples = [];
+      stats.maxMs = 0;
     }
-    if (onFrameSample && sampleCounterRef.current % 45 === 1) {
-      const stats = frameStatsRef.current;
+    if (stats.frame0Ms === null) stats.frame0Ms = frameMs;
+    if (frameMs > stats.maxMs) stats.maxMs = frameMs;
+    stats.samples.push(frameMs);
+    if (stats.samples.length > FRAME_SAMPLE_WINDOW) {
+      stats.samples.shift();
+    }
+    const sampleTelemetry = (cutBreakdownMs?: CutBreakdownMs) => {
       const sorted = [...stats.samples].sort((a, b) => a - b);
-      const at = (q: number) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : frameMs;
-      onFrameSample(frameMs, renderer.info.render.calls, renderer.info.render.triangles, {
+      const at = (q: number) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : frameMs);
+      onFrameSample?.(frameMs, renderer.info.render.calls, renderer.info.render.triangles, {
         geometries: renderer.info.memory.geometries,
         textures: renderer.info.memory.textures,
         frame0Ms: stats.frame0Ms ?? frameMs,
         frameP50Ms: at(0.5),
         frameP95Ms: at(0.95),
-        // Session-wide max (not the 120-frame window) so a one-off beat-cut
-        // hitch is still reported after the window has scrolled past it.
-        frameMaxMs: Math.max(frameStatsRef.current.maxMs, sorted.length ? sorted[sorted.length - 1] : frameMs),
+        // Worst frame of the CURRENT beat's window — never a session latch.
+        frameMaxMs: sorted.length ? sorted[sorted.length - 1] : frameMs,
+        cutBreakdownMs,
       });
+    };
+    // v0.14.11 (Fix A): one breakdown per activation, plus one more if a later
+    // frame in the same beat blows 100 ms.
+    const cut = cutStateRef.current;
+    let cutEmittedThisFrame = false;
+    if (onFrameSample && cut && cut.beatId === beat.id) {
+      if (cut.firstRenderMs === null) cut.firstRenderMs = frameMs;
+      if (cut.firstBuildAt !== null) cut.workerWaitMs = Math.max(0, cut.firstBuildAt - cut.startedAt);
+      const breakdown = (): CutBreakdownMs => ({
+        workerWaitMs: round1(cut.workerWaitMs),
+        groupBuildMs: round1(cut.groupBuildMs),
+        pmremBakeMs: round1(cut.pmremBakeMs),
+        compileAsyncMs: round1(cut.compileAsyncMs),
+        firstRenderMs: round1(cut.firstRenderMs ?? frameMs),
+        textureDelta: renderer.info.memory.textures - cut.texturesAtCut,
+        envKey: cut.envKey,
+      });
+      if (!cut.emitted) {
+        sampleTelemetry(breakdown());
+        cut.emitted = true;
+        cutEmittedThisFrame = true;
+        if (frameMs > 100) cut.emittedSlow = true;
+      } else if (!cut.emittedSlow && frameMs > 100) {
+        sampleTelemetry(breakdown());
+        cutEmittedThisFrame = true;
+        cut.emittedSlow = true;
+      }
+    }
+    if (!cutEmittedThisFrame && onFrameSample && sampleCounterRef.current % 45 === 1) {
+      sampleTelemetry();
     }
   }, [
     assetRevision,

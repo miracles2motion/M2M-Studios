@@ -3469,6 +3469,29 @@ export const renderDiagnosticEntrySchema = z.object({
   frameP50Ms: z.number().optional(),
   frameP95Ms: z.number().optional(),
   frameMaxMs: z.number().optional(),
+  /**
+   * v0.14.11 (Fix A): per-beat cut instrumentation. Emitted the first time a
+   * beat activates (and again if a later frame in that beat blows 100 ms) so
+   * the 14.5 s Beat 1→2 stall can be attributed to a phase instead of guessed.
+   */
+  cutBreakdownMs: z
+    .object({
+      /** Time the cut spent waiting on the parametric/GLB worker caches. */
+      workerWaitMs: z.number().optional(),
+      /** Synchronous procedural/GLB group construction for the incoming beat. */
+      groupBuildMs: z.number().optional(),
+      /** PMREM bake at the cut (0 when the open-time pre-bake was a cache hit). */
+      pmremBakeMs: z.number().optional(),
+      /** Off-thread `compileAsync` latency for the incoming groups. */
+      compileAsyncMs: z.number().optional(),
+      /** Wall-clock of the first rendered frame after the cut. */
+      firstRenderMs: z.number().optional(),
+      /** `renderer.info.memory.textures` delta since the previous beat. */
+      textureDelta: z.number().optional(),
+      /** Reflection env cache key active at the cut. */
+      envKey: z.string().optional(),
+    })
+    .optional(),
   worstAudioOffsetMs: z.number().optional(),
   encoderUsed: z.enum(['webcodecs-hw', 'wasm-fallback']).optional(),
   warnings: z.array(z.string()),

@@ -76,7 +76,7 @@ import {
 import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
-import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame } from './cameraEvaluator';
+import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame, plane2dForegroundBlurPx } from './cameraEvaluator';
 import { frameBudgetWarnings } from './frameBudget';
 import { evaluateDynamicFocus } from './three/cameraStops3d';
 import { evaluateParticles } from './particleEvaluator';
@@ -2516,7 +2516,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   // Phase 6 (C2a): matte sources hidden from normal rendering (export parity).
   const hiddenMatteIds = hiddenMatteSourceIdsFor(sortedBeatLayers);
 
-  const effectiveBeatDoc = resolveBeatEffectiveDoc(doc, currentBeat);
+  // v0.14.11 (Fix A): memoised — a beat with `backgroundOverride.enabled`
+  // used to hand back a NEW object every render, which re-triggered every
+  // `doc`-dependent effect (including the PMREM pre-bake) on each frame.
+  const effectiveBeatDoc = useMemo(() => resolveBeatEffectiveDoc(doc, currentBeat), [doc, currentBeat]);
   const palette = resolveAccessibleStagePalette(doc, currentBeat);
   const mu = Math.min(stageSize.w, stageSize.h) / 100;
 
@@ -2554,6 +2557,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
         }
       : undefined
   );
+  // v0.14.11 (Fix D): the 2D typography plane stays sharp under a macro
+  // frustum unless the beat explicitly racks focus onto a named layer.
+  const typographyBlurPx = plane2dForegroundBlurPx(currentBeat, camFocus);
   const camFocalPx = focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, Math.max(320, stageSize.w));
   // Wave 3C (W3-G6): followTarget pans to keep the named layer centred; it
   // rides the same transform as the authored pan so both stay in one plane.
@@ -3361,6 +3367,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                     frameP50Ms: telemetry?.frameP50Ms,
                     frameP95Ms: telemetry?.frameP95Ms,
                     frameMaxMs: telemetry?.frameMaxMs,
+                    cutBreakdownMs: telemetry?.cutBreakdownMs,
                     warnings: frameBudgetWarnings(doc.format.fps, frameTimeMs, telemetry?.frameMaxMs),
                   });
                 }}
@@ -3497,7 +3504,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
               transform: cameraPlaneActive
                 ? `perspective(${camFocalPx}px) translate(${camTxPct.toFixed(2)}%, ${camTyPct.toFixed(2)}%) scale(${(camZoom * camMoveFrame.scaleMul).toFixed(3)}) rotateX(${camRotXDeg.toFixed(2)}deg) rotateY(${clamp(camYaw * 0.6 + camMoveFrame.rotYAddDeg, -26, 26).toFixed(2)}deg) rotateZ(${camRotZDeg.toFixed(2)}deg)`
                 : undefined,
-              filter: isMotionActive && camFocus.foregroundBlurPx > 0.4 ? `blur(${camFocus.foregroundBlurPx}px)` : undefined,
+              filter: isMotionActive && typographyBlurPx > 0.4 ? `blur(${typographyBlurPx}px)` : undefined,
               pointerEvents: 'none',
             }}
           >

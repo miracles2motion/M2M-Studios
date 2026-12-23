@@ -227,6 +227,32 @@ export function macroCircleOfConfusionPx(
   };
 }
 
+/**
+ * v0.14.11 (Fix D): blur for the screen-aligned 2D typography plane.
+ *
+ * The plane sits AT the lens, so under a macro frustum the thin-lens
+ * foreground term is meaningless for it: Beat 1 of the Wave 2 showcase
+ * authors `nearPlane: 0.01` / `farPlane: 80`, which resolves to
+ * `0.02 × viewportHeight` — ~38 px at 1920 — and washed "13-Line Gear
+ * Train" and its kicker across all three Storyboard frames (v0.14.08 was
+ * razor sharp because the legacy planar estimate returned 0.19 px).
+ *
+ * A macro beat therefore only defocuses this plane when the author
+ * explicitly racks focus onto a named layer (`focusAnchorA` + `focusAnchorB`).
+ * Per-layer `blurPx` is authored and always honoured — it is not gated here.
+ */
+export function plane2dForegroundBlurPx(
+  beat: Pick<BeatNode, 'camera'>,
+  focus: { foregroundBlurPx: number }
+): number {
+  const camera = beat.camera;
+  if (!camera) return 0;
+  const macroFrustum = camera.nearPlane !== undefined && camera.farPlane !== undefined;
+  const rackFocus = Boolean(camera.focusAnchorA && camera.focusAnchorB);
+  if (macroFrustum && !rackFocus) return 0;
+  return focus.foregroundBlurPx;
+}
+
 /** Depth-of-field blur (px) for background/foreground planes from aperture + dof. */
 export function cameraFocusBlur(
   beat: BeatNode,

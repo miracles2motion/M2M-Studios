@@ -632,13 +632,51 @@ const PROCEDURAL_BUMP_SCALE: Record<ProceduralPbrPreset, number> = {
  * repeat wrapping) to a physical material. No-ops outside a DOM runtime
  * (`proceduralMapsToCanvas` returns null) so SSR/tests keep the base PBR params.
  */
+interface ProceduralPbrTextureTrio {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+}
+
+/**
+ * v0.14.11 (Fix E): ONE CanvasTexture trio per `(preset, seed, size)` instead
+ * of one per MATERIAL.
+ *
+ * The pixel data was already LRU-cached by `getProceduralMaterialMaps`, but
+ * every call still minted three fresh `THREE.CanvasTexture`. The Caliber 01
+ * Watch's ~51 `brushedMetal` / `wovenFabric` / `anodizedNoise` parts therefore
+ * uploaded **153** WebGL textures where ~15 suffice — every one of them visible
+ * as `webgl3d_telemetry.textures`.
+ */
+const proceduralPbrTextureCache = new Map<string, ProceduralPbrTextureTrio>();
+
+/** Drop every cached procedural-PBR texture (mirrors `releaseSurfaceTextureCache`). */
+export function releaseProceduralPbrTextures(): void {
+  for (const trio of proceduralPbrTextureCache.values()) {
+    trio.map.dispose();
+    trio.roughnessMap.dispose();
+    trio.bumpMap.dispose();
+  }
+  proceduralPbrTextureCache.clear();
+}
+
 function attachProceduralPbrMaps(
   mat: THREE.MeshPhysicalMaterial,
   preset: ProceduralPbrPreset,
   colorHex: string,
   size: number,
 ): void {
-  const maps = getProceduralMaterialMaps(preset, proceduralSeedForColor(colorHex), size);
+  const seed = proceduralSeedForColor(colorHex);
+  const key = `${preset}:${seed}:${size}`;
+  const cached = proceduralPbrTextureCache.get(key);
+  if (cached) {
+    mat.map = cached.map;
+    mat.roughnessMap = cached.roughnessMap;
+    mat.bumpMap = cached.bumpMap;
+    mat.bumpScale = PROCEDURAL_BUMP_SCALE[preset];
+    return;
+  }
+  const maps = getProceduralMaterialMaps(preset, seed, size);
   const albedoCanvas = proceduralMapsToCanvas(maps.albedo, maps.size);
   const roughnessCanvas = proceduralMapsToCanvas(maps.roughness, maps.size);
   const bumpCanvas = proceduralMapsToCanvas(maps.bump, maps.size);
@@ -656,6 +694,10 @@ function attachProceduralPbrMaps(
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
   bumpMap.repeat.set(2, 2);
+  // Shared across every material with this key — `disposeObject3dResources`
+  // must not free them out from under their siblings (see dispose3d.ts).
+  for (const tex of [map, roughnessMap, bumpMap]) tex.userData.m2mSharedProceduralPbr = true;
+  proceduralPbrTextureCache.set(key, { map, roughnessMap, bumpMap });
   mat.map = map;
   mat.roughnessMap = roughnessMap;
   mat.bumpMap = bumpMap;
