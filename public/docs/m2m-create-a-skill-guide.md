@@ -1,6 +1,6 @@
 # M2M Studio — Create Your Own Taste Skill Guide
 
-Guide version: v0.14.09 · Skill v2.1 orientation-polymorphic authoring · State this version first.
+Guide version: v0.14.10 · Skill v2.1 orientation-polymorphic authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what aesthetic, brand, or motion style you want. Then save the generated `.md` file and click **`+ Import Skill / Design System JSON`** in M2M Studio's **Marketplace** tab.
 
@@ -283,6 +283,20 @@ Chart `values` slots accept 1–64 finite numbers as comma-separated input or a 
   wear, ... })`) instead of long `Primitive3D` part lists. Scripts must be deterministic
   (no wall-clock/random without `vectorSeed`); named parts export as GLB nodes so
   explode/spin overrides keep working.
+- **Live runtime rules (v0.14.6 → v0.14.9) — read these before writing a script:**
+  1. **Z-up → Y-up at fit time.** The kernel emits METRES / **Z-up**; the bridge bakes
+     `(x, y, z) → (x, z, −y)` before the uniform max-extent-1 fit. `z` is up in your
+     script, `y` is up on stage — write `at=`/`move`/`rot` in script space and never
+     pre-rotate to compensate.
+  2. **`glbNodeOverrides[].spinAxis` pivots about the part's rest-pose bbox centre.**
+     Because `at=(…)` is baked into the vertices (mesh origin stays `0,0,0`), the bridge
+     measures the rest bounding-box centre once and applies `−centre → rotate → +centre`,
+     so a `spinSpeed` part spins in place instead of orbiting the assembly origin. An
+     explicit `group(path, members, pivot=(x, y, z))` sets the pivot instead.
+  3. **Material precedence is strictly `glbNodeOverrides[].pbr` > script `mat(…)` > layer `pbr` > default.** Any `mat(...)` in the script beats the layer `pbr` block — by name,
+     colour or explicit knob — and a per-node `pbr` override beats both.
+  4. **`envPreset: "physicalSky"` stays visible under `backgroundOverride.family: "solid"`** —
+     the dome renders behind the 3D foreground; a solid colour never covers it.
 - Performance & preview notes: assemblies compile in <15 ms each in the Worker;
   geometry pre-flight (`near_miss`/`missed_cut`/`open_at`) should be clean before a
   Vision Critic pass; preview images handed to critics are box-filtered to <=800 px and

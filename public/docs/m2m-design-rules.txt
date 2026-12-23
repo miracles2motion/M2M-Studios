@@ -1,6 +1,6 @@
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.14.09** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.10** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -209,7 +209,7 @@ See the single canonical list in the Project JSON spec, section 5c (slash line-b
 - **Plan-UI copy ban:** `APPROVE TO BUILD`, `END OF PLAN`, `Reject to revise`, `Approve this plan` are workflow chrome — they must never appear in titles, on-screen text or `voiceoverLine`. The sanitizer blocks them deterministically.
 - **Review = one vision pass:** render the Settled contact sheet (≤1400px), run the Vision Storyboard Critic once (≤3 findings), repair via `replaceBeatAtomic` (single-Undo, auto-rollback on regression). Never loop a blind text-only Judge per beat.
 - **Lossless edits only:** sanitize clamps and converts with notices — it never silently deletes a layer; unknown `componentRef`s return explicit valid-ID errors.
-- **Quota-Saver batching (default ON):** build 3–5 SceneTree beats per request via `composeBeatsFromSceneTrees`; trust the Token/Request Budget HUD (honest per-call request/token/cached counts) and stop at a daily-429 halt — never fire Beat N+1 into a dead quota.
+- **Quota-Saver batching (default ON):** build **2–3** SceneTree beats per request via `composeBeatsFromSceneTrees` (`BUILD_BATCH_SIZE` 3; **5** only with the explicit turbo opt-in — v0.14.07 moved the default down from 5). Trust the Token/Request Budget HUD (honest per-call request/token/cached counts) and stop at a daily-429 halt — never fire Beat N+1 into a dead quota.
 - **Look-Dev before the batch (optional +1 call):** when the "Look-Dev Beat 1 First" toggle is on, review the 2–3 compiled Beat-1 studies and pick one direction before Beats 2–N build — the chosen study's grammar locks into the batch.
 
 ## 10. Self-check before returning the JSON
