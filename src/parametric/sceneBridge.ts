@@ -224,6 +224,26 @@ function compileInWorker(script: string): Promise<CompiledParametric> {
  * `mat(...)` nor a matching `glbNodeOverrides[].pbr` (it used to clobber
  * per-part brass/copper/gold/chrome with one flat `brushed_steel`).
  */
+/**
+ * v0.14.9 (Fix 4b) — the ONE authority on ParametricScript3D material
+ * precedence. Strict, documented order:
+ *
+ *   glbNodeOverrides[].pbr  >  script mat(...)  >  layer-level pbr  >  default
+ *
+ * Extracted so the regression test asserts the rule directly instead of
+ * re-reading the shader/material plumbing.
+ */
+export function resolvePartMaterialSource(input: {
+  hasNodePbr: boolean;
+  hasScriptMat: boolean;
+  hasLayerPbr: boolean;
+}): 'node' | 'script' | 'layer' | 'default' {
+  if (input.hasNodePbr) return 'node';
+  if (input.hasScriptMat) return 'script';
+  if (input.hasLayerPbr) return 'layer';
+  return 'default';
+}
+
 function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE.MeshPhysicalMaterial {
   const m = p.material;
   const color = m?.color;
@@ -234,9 +254,17 @@ function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE
   const hasNodePbr = Boolean(
     layer?.glbNodeOverrides?.some((o) => o.nodeName === p.name && o.pbr)
   );
+  const materialSource = resolvePartMaterialSource({
+    hasNodePbr,
+    hasScriptMat,
+    hasLayerPbr: Boolean(layer?.pbr),
+  });
+  // The layer `pbr` block is only a FALLBACK: it must never clobber a script
+  // `mat(...)` or a per-node override.
+  const applyLayerPbrFallback = materialSource === 'layer';
   // v0.14.6: MeshPhysicalMaterial so the SHARED proceduralPbr3d pipeline
-  // applies here exactly as it does for every other assembly:
-  //   script mat(...) preset  ->  layer-level pbr  ->  per-node glbNodeOverrides pbr
+  // applies here exactly as it does for every other assembly.
+  // v0.14.9 (Fix 4b): strict order is node pbr > script mat() > layer pbr
   // (node pbr lands later via applyGlbNodeOverrides' rest-cache collect).
   const mat = new THREE.MeshPhysicalMaterial({
     color:
@@ -256,7 +284,7 @@ function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE
   if (m?.color && m.color.length >= 3) mat.color.setRGB(m.color[0], m.color[1], m.color[2]);
   if (m?.metallic !== undefined) mat.metalness = m.metallic;
   if (m?.roughness !== undefined) mat.roughness = m.roughness;
-  if (layer?.pbr && !hasScriptMat && !hasNodePbr) {
+  if (applyLayerPbrFallback && layer?.pbr) {
     applyPbrOverridesAndDarkCalibration(mat, mat.color, layer.pbr);
   }
   return mat;

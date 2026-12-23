@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { effectiveBackgroundPreset, isSolidBackground, type BackgroundFamily, type BackgroundPreset, type MotionDoc } from '../types/motionDoc';
+import { physicalSkyOwnsBackdrop } from './three/renderPlanes3d';
 import { getChromeTierProfile, resolveChromePerfTier } from './chromePerfTier';
 import type { AccessibleStagePalette } from './stageContrast';
 
@@ -150,6 +151,13 @@ function paintMoodBaseGradient(
   width: number,
   height: number
 ): void {
+  // v0.14.9 (Fix 5): when the physical-sky dome is the effective backdrop it
+  // must own every pixel — a solid-colour fill here would paint an opaque wall
+  // straight over bgScene. Leave the frame transparent instead.
+  if (physicalSkyOwnsBackdrop(doc.background)) {
+    ctx.clearRect(0, 0, width, height);
+    return;
+  }
   if (isSolidBackground(doc.background)) {
     ctx.fillStyle = doc.background.customBgColor ?? palette.bgBaseHex;
     ctx.fillRect(0, 0, width, height);
@@ -1038,7 +1046,9 @@ export const StageBackgroundRenderer: React.FC<StageBackgroundRendererProps> = (
       style={{
         position: 'absolute',
         inset: 0,
-        background: isSolidBackground(doc.background) ? (doc.background.customBgColor ?? palette.bgBaseHex) : (stockBgOverride ?? palette.bgGradient),
+        background: physicalSkyOwnsBackdrop(doc.background)
+          ? 'transparent'
+          : isSolidBackground(doc.background) ? (doc.background.customBgColor ?? palette.bgBaseHex) : (stockBgOverride ?? palette.bgGradient),
         overflow: 'hidden',
         pointerEvents: 'none',
       }}

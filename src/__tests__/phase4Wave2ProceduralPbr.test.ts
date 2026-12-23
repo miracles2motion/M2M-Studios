@@ -7,7 +7,7 @@ import {
   PROCEDURAL_PBR_PRESETS,
   applyProceduralPreset,
   applyZeroUvProceduralPbr,
-  attachProceduralPbr,
+  PBR_PROGRAM_KEY_GLASS, PBR_PROGRAM_KEY_OPAQUE, attachProceduralPbr,
   createPhysicalSkyMaterial,
   createStudioRig,
   updateProceduralPbrBounds,
@@ -112,11 +112,19 @@ describe('G7 zero-UV procedural PBR (spec 2.4)', () => {
     expect(shader.uniforms.uPbrRoughVar.value).toBe(0.4);
     expect(shader.uniforms.uPbrBrush.value).toBe(1); // spun
     expect(shader.uniforms.uPbrPlank.value).toBe(0.5);
-    // program cache key distinguishes pattern configs
+    // v0.14.9 (Fix 2): every knob is a UNIFORM, so distinct pattern configs
+    // must share ONE compiled program instead of recompiling per preset.
     const key = mat.customProgramCacheKey!();
     const mat2 = new THREE.MeshPhysicalMaterial();
     attachProceduralPbr(mat2, { pattern: 'brick' });
-    expect(mat2.customProgramCacheKey!()).not.toBe(key);
+    expect(mat2.customProgramCacheKey!()).toBe(key);
+    // Transmissive glass is the second (and last) shader class.
+    const glass = new THREE.MeshPhysicalMaterial();
+    glass.transmission = 0.9;
+    attachProceduralPbr(glass, { pattern: 'checker' });
+    expect(glass.customProgramCacheKey!()).not.toBe(key);
+    expect(glass.customProgramCacheKey!()).toBe(PBR_PROGRAM_KEY_GLASS);
+    expect(key).toBe(PBR_PROGRAM_KEY_OPAQUE);
     // zero textures: nothing to download, no UVs read
     expect(mat.map).toBeNull();
     expect(mat.roughnessMap).toBeNull();

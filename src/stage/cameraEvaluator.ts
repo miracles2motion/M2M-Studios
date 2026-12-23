@@ -156,9 +156,86 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
   return frame;
 }
 
-/** Depth-of-field blur (px) for background/foreground planes from aperture + dof. */export function cameraFocusBlur(beat: BeatNode): { backgroundBlurPx: number; foregroundBlurPx: number } {
+/**
+ * v0.14.9 (Fix 6): optional macro context for a real Circle-of-Confusion.
+ * Without it `cameraFocusBlur` keeps its legacy planar estimate (so every
+ * existing caller and gate is unchanged).
+ */
+export interface FocusBlurContext {
+  /** Authored macro near clip (m). */
+  nearPlane?: number;
+  /** Authored macro far clip (m). */
+  farPlane?: number;
+  /** Resolved world-space camera -> focus-target distance (m). */
+  focusWorldDistance?: number;
+  /** Render-target height in px; the CoC is projected onto it. */
+  viewportHeightPx?: number;
+}
+
+/** Full-frame sensor height — CoC is expressed relative to it. */
+export const COC_SENSOR_HEIGHT_MM = 24;
+/** CoC cap as a fraction of the frame height (keeps macro bokeh usable). */
+export const COC_CAP_FRACTION = 0.1;
+
+/**
+ * Thin-lens circle of confusion for the macro frustum, in pixels at
+ * `viewportHeightPx`. Returns null when the context is incomplete so callers
+ * fall back to the legacy planar estimate.
+ */
+export function macroCircleOfConfusionPx(
+  camera: NonNullable<BeatNode['camera']>,
+  ctx: FocusBlurContext
+): { backgroundBlurPx: number; foregroundBlurPx: number } | null {
+  const { nearPlane, farPlane, viewportHeightPx } = ctx;
+  if (
+    nearPlane === undefined ||
+    farPlane === undefined ||
+    !Number.isFinite(nearPlane) ||
+    !Number.isFinite(farPlane) ||
+    !(farPlane > nearPlane) ||
+    !viewportHeightPx ||
+    !(viewportHeightPx > 0) ||
+    !camera.dof
+  ) {
+    return null;
+  }
+  const focalMm = Math.max(16, camera.focalLengthMm ?? 35);
+  const aperture = Math.max(1.2, camera.aperture ?? 8);
+  // The resolved focus distance: explicit world target wins, otherwise the
+  // authored normalised focusDistance is mapped across the macro depth range.
+  const focusMm =
+    (ctx.focusWorldDistance !== undefined && Number.isFinite(ctx.focusWorldDistance)
+      ? ctx.focusWorldDistance
+      : nearPlane + (farPlane - nearPlane) * Math.min(1, Math.max(0, camera.focusDistance))) * 1000;
+  // Focus must sit beyond the focal length or the thin-lens term diverges.
+  const focus = Math.max(focusMm, focalMm * 2);
+  const apertureMm = focalMm / aperture;
+  const capPx = viewportHeightPx * COC_CAP_FRACTION;
+  const toPx = (dMm: number) => {
+    const cocMm =
+      (apertureMm * focalMm * Math.abs(dMm - focus)) /
+      Math.max(1e-6, dMm * Math.max(1e-6, focus - focalMm));
+    return Math.min(capPx, (cocMm / COC_SENSOR_HEIGHT_MM) * viewportHeightPx);
+  };
+  const gain = Math.min(1, Math.max(0, camera.dof));
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  return {
+    // Behind the focal plane: the deep plate (carbon) goes first.
+    backgroundBlurPx: round1(toPx(farPlane * 1000) * gain),
+    // In front of it: near screws stay readable longer, then soften.
+    foregroundBlurPx: round1(toPx(nearPlane * 1000) * gain),
+  };
+}
+
+/** Depth-of-field blur (px) for background/foreground planes from aperture + dof. */
+export function cameraFocusBlur(
+  beat: BeatNode,
+  ctx?: FocusBlurContext
+): { backgroundBlurPx: number; foregroundBlurPx: number } {
   const camera = beat.camera;
   if (!camera) return { backgroundBlurPx: 0, foregroundBlurPx: 0 };
+  const coc = ctx ? macroCircleOfConfusionPx(camera, ctx) : null;
+  if (coc) return coc;
   const apertureGain = Math.min(2.3, Math.max(0.2, 2.8 / Math.max(1.2, camera.aperture)));
   const base = camera.dof * 9 * apertureGain;
   return { backgroundBlurPx: Math.round(base * (1 - camera.focusDistance * 0.5) * 10) / 10, foregroundBlurPx: Math.round(base * camera.focusDistance * 0.6 * 10) / 10 };

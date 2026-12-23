@@ -62,6 +62,19 @@ export function wantsThreePassCanvas(doc: MotionDoc, effectiveBeatDoc: MotionDoc
   );
 }
 
+/**
+ * v0.14.9 (Fix 5): the Rayleigh/Mie dome owns the backdrop whenever the
+ * EFFECTIVE envPreset is `physicalSky` — including a beat that reaches it
+ * through `backgroundOverride.envPreset` while `family` stays `"solid"`.
+ * Background passes must stay transparent in that case so no solid-colour
+ * fill can paint an opaque wall over `bgScene`.
+ */
+export function physicalSkyOwnsBackdrop(
+  background: Pick<MotionDoc['background'], 'envPreset'> | undefined
+): boolean {
+  return background?.envPreset === 'physicalSky';
+}
+
 /** Beat override wins; a document value is a default for all beats. */
 export function foregroundSplitZ(doc: Pick<MotionDoc, 'foregroundSplitZ'>, beat: Pick<BeatNode, 'foregroundSplitZ'>): number | undefined {
   return beat.foregroundSplitZ ?? doc.foregroundSplitZ;

@@ -383,6 +383,10 @@ export interface ProceduralPbrBounds {
 
 const BRUSH_IDS: Record<string, number> = { straight: 0, spun: 1, sunburst: 2 };
 
+/** v0.14.9 (Fix 2): shared program cache keys — ONE compiled shader per class. */
+export const PBR_PROGRAM_KEY_OPAQUE = 'm2m-procedural-pbr-opaque-v1';
+export const PBR_PROGRAM_KEY_GLASS = 'm2m-procedural-pbr-glass-v1';
+
 function makeUniforms(pbr: PbrOverrides, preset?: ProceduralPreset): Record<string, THREE.IUniform> {
   const patternId = pbr.pattern ? PATTERN_IDS[pbr.pattern] : (preset?.pattern ?? 0);
   const color = preset?.color ?? [1, 1, 1];
@@ -501,7 +505,13 @@ export function attachProceduralPbr(
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${PBR_APPLY_BUMP}`)
       .replace('#include <emissivemap_fragment>', `${PBR_APPLY_EMISSIVE}\n#include <emissivemap_fragment>`);
   };
-  mat.customProgramCacheKey = () => `m2m-pbr-${uniforms.uPbrPattern.value}-${pbr.wear ?? 0}-${pbr.dirt ?? 0}-${pbr.roughVar ?? 0}-${pbr.brush ?? 's'}`;
+  // v0.14.9 (Fix 2): every pattern/wear/dirt/roughVar/brush knob is already a
+  // UNIFORM, so keying the program on them recompiled one monolithic fragment
+  // shader per preset (7 on mobile for concrete/gold/brushed_steel/marble/
+  // walnut/copper). One key per shader CLASS is enough: opaque procedural PBR
+  // vs. transmissive glass PBR (three's own defines separate the rest).
+  mat.customProgramCacheKey = () =>
+    mat.transmission > 0 ? PBR_PROGRAM_KEY_GLASS : PBR_PROGRAM_KEY_OPAQUE;
   mat.needsUpdate = true;
 }
 
@@ -609,7 +619,12 @@ export function createPhysicalSkyMaterial(opts: PhysicalSkyOptions = {}): THREE.
         vec3 c = (scatter / extinction) * (1.0 - tv) * ts * 4.0 * uStrength
           * smoothstep(-0.12, 0.0, sunZ);
         vec3 bottom = uRayleigh * 0.4;
-        vec3 col = mix(c, bottom * dot(c, vec3(0.2126, 0.7152, 0.0722)), sqrt(max(-d.z, 0.0)));
+        // v0.14.9 (Fix 5): the ground fade must follow the VERTICAL axis.
+        // Blending on -d.z collapsed the entire forward hemisphere (exactly
+        // what the camera looks at) into near-black bottom*lum, so a
+        // physicalSky beat behind a solid backgroundOverride rendered pitch
+        // black. Only the true lower hemisphere (d.y < 0) darkens now.
+        vec3 col = mix(c, bottom * dot(c, vec3(0.2126, 0.7152, 0.0722)), sqrt(max(-d.y, 0.0)));
         gl_FragColor = vec4(col, 1.0);
       }
     `,

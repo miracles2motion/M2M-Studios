@@ -104,7 +104,7 @@ import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { applyEnvironmentToGroup, envIntensityValue, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes } from '../stage/three/materials3d';
 import { applyToneMapping } from '../stage/three/toneMapping3d';
 import { acquireStudioEnvRT, releaseStudioEnvRTs } from '../stage/three/materials3d';
-import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, heroBoundingRadius, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from '../stage/three/sceneRig3d';
+import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, heroBoundingRadius, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, isFlatCeramicLayer, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { takeWasmFallbackWarnings } from '../stage/three/wasmFallback';
 import { rigPartWithContrastStroke } from '../stage/rigPartContrast';
@@ -601,7 +601,9 @@ export class OffscreenThreeExportRig {
 
     // v0.14.4 (G7): effective physical-sky env at document or layer level.
     let physicalSkyNeeded = reflectionEnv === 'physicalSky';
-    const lighting = resolveLightingRig(doc.background.lightingRig);
+    const lighting = resolveLightingRig(doc.background.lightingRig, {
+      dimKey: beat.layers.some(isFlatCeramicLayer),
+    });
     this.fillLight.intensity = lighting.fillIntensity;
     this.keyLight.intensity = lighting.keyIntensity;
     // Phase 2c fidelity knobs (first model3d layer wins; defaults = legacy).
@@ -2997,7 +2999,18 @@ export function renderMotionDocSubframeToCtx(params: {
     aspect: aspectRatioValue(doc.format.aspectRatio),
     localProgress,
   });
-  const camFocus = cameraFocusBlur({ ...currentBeat, camera: { ...currentBeat.camera, focusDistance: focusLive.focusDistance, aperture: focusLive.aperture, dof: focusLive.dof } });
+  // v0.14.9 (Fix 6): same thin-lens CoC as the Stage so the Storyboard PNG
+  // export matches the live preview bokeh.
+  const camFocus = cameraFocusBlur(
+    { ...currentBeat, camera: { ...currentBeat.camera, focusDistance: focusLive.focusDistance, aperture: focusLive.aperture, dof: focusLive.dof } },
+    currentBeat.camera.nearPlane !== undefined && currentBeat.camera.farPlane !== undefined
+      ? {
+          nearPlane: currentBeat.camera.nearPlane,
+          farPlane: currentBeat.camera.farPlane,
+          viewportHeightPx: Math.max(1, height),
+        }
+      : undefined
+  );
 
   // 1. Background Pass (1:1 WYSIWYG shared with StageBackgroundRenderer).
   // Transparent-alpha exports skip the opaque stage fill entirely so the

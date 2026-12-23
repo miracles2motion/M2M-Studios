@@ -16,10 +16,12 @@ import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
 import { takeWasmFallbackWarnings } from './wasmFallback';
 import { showAppToast } from '../../shell/appToast';
 import { acquireStudioEnvRT, applyEnvironmentToGroup, disposeProceduralEnvMaps, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, releaseStudioEnvRTs, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes, type ReflectionEnvPreset } from './materials3d';
-import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, heroBoundingRadius, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from './sceneRig3d';
+import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, heroBoundingRadius, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, isFlatCeramicLayer, resolveLightingRig } from './sceneRig3d';
 import { focalVerticalFovDeg } from '../cameraEvaluator';
 import { cameraWantsMacroFrustum, resolveCameraPlanes } from '../macroCamera3d';
 import { evaluateCameraAt, snapshotFromObjects, type CameraClearanceIssue } from '../cameraRigV2';
+import { releaseSurfaceTextureCache, setSurfaceTextureAnisotropy } from './surfaceDetail3d';
+import { planBeatCutRetention } from './layerRetention';
 import { resolveCameraRefWorld, resolveCameraSpaceMatrix, resolveCameraStopList, resolveRefWorldData } from './cameraStops3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
@@ -79,6 +81,97 @@ function invalidatePmremCache(renderer?: THREE.WebGLRenderer, disposeSources = f
   // pool is going away (a bare context loss re-uploads them on restore).
   if (disposeSources) disposeProceduralEnvMaps();
 }
+
+/**
+ * v0.14.9 (Fix 1): compile newly built groups ONE per idle slice instead of
+ * blocking the cut on a full-scene `compile()`. `compileAsync` runs the GLSL
+ * link off the main thread where the driver supports it.
+ */
+/** Shared engine handle (also used by the idle compile-slice scheduler). */
+interface StageEngine {
+    renderer: THREE.WebGLRenderer;
+    envRT: THREE.WebGLRenderTarget | null;
+    lastReflectionEnv: string | null;
+    bgScene: THREE.Scene;
+    fgScene: THREE.Scene;
+    bgCamera: THREE.PerspectiveCamera;
+    fgCamera: THREE.PerspectiveCamera;
+    worldBgGroup: THREE.Group;
+    splatBgGroup: THREE.Group;
+    layersGroup: THREE.Group;
+    shadowFloor: THREE.Mesh;
+    keyLight: THREE.DirectionalLight;
+    rimLight: THREE.DirectionalLight;
+    fillLight: THREE.HemisphereLight;
+    layerCache: Map<string, { sig: string; group: THREE.Group }>;
+    /**
+     * v0.14.9 (Fix 1): outgoing beat groups live HERE instead of being
+     * `.dispose()`d on every cut. The group is detached from the scene (so it
+     * never pollutes bounds/shadow frustums) but keeps its geometry,
+     * materials and COMPILED programs — a cut is then a `visible` toggle.
+     */
+    dormantGroup: THREE.Group;
+    /** G3: Beat N+1 pre-built groups awaiting the cut (moved into layerCache on hit). */
+    prewarmCache: Map<string, { sig: string; group: THREE.Group }>;
+    /** Frames that blew the 250 ms stall budget since mount (Fix 1c). */
+    frameStalls: number;
+    lastStallMs: number;
+    /** v0.14.9 (Fix 1): groups awaiting an off-thread compileAsync slice. */
+    compileQueue: THREE.Object3D[];
+    compileScheduled: boolean;
+    lastW: number;
+    lastH: number;
+    lastDpr: number;
+}
+
+function scheduleCompileSlice(eng: StageEngine): void {
+  if (eng.compileScheduled) return;
+  eng.compileScheduled = true;
+  const run = () => {
+    eng.compileScheduled = false;
+    const next = eng.compileQueue.shift();
+    if (!next) return;
+    const renderer = eng.renderer as THREE.WebGLRenderer & {
+      compileAsync?: (scene: THREE.Object3D, camera: THREE.Camera) => Promise<void>;
+    };
+    const done = () => scheduleCompileSlice(eng);
+    try {
+      if (typeof renderer.compileAsync === 'function') {
+        void renderer.compileAsync(next, eng.fgCamera).catch(() => undefined).finally(done);
+        return;
+      }
+      renderer.compile(next, eng.fgCamera);
+    } catch {
+      // non-fatal: the group compiles on first draw
+    }
+    done();
+  };
+  const ric = typeof requestIdleCallback === 'function' ? requestIdleCallback : null;
+  if (ric) ric(run, { timeout: 500 });
+  else setTimeout(run, 32);
+}
+
+/** Every `envPreset` the document can ask for — pre-baked once on open (Fix 1b). */
+export function collectDocumentEnvPresets(
+  doc: MotionDoc
+): Array<{ preset: Exclude<ReflectionEnvPreset, 'none'>; background: MotionDoc['background'] }> {
+  const out = new Map<string, { preset: Exclude<ReflectionEnvPreset, 'none'>; background: MotionDoc['background'] }>();
+  const add = (bg: MotionDoc['background']) => {
+    const resolved = resolveReflectionEnv(bg.envPreset, bg.reflectionEnv);
+    if (resolved === 'none') return;
+    const preset: Exclude<ReflectionEnvPreset, 'none'> = resolved;
+    const key = `${preset}|${reflectionEnvKey(preset, bg)}`;
+    if (!out.has(key)) out.set(key, { preset, background: bg });
+  };
+  add(doc.background);
+  for (const beat of doc.beats) {
+    if (beat.backgroundOverride) add({ ...doc.background, ...beat.backgroundOverride });
+  }
+  return [...out.values()];
+}
+
+/** v0.14.9 (Fix 1c): a frame longer than this means playhead/audio drifted. */
+export const FRAME_STALL_MS = 250;
 
 interface ThreeVolumetricStageProps {
   doc: MotionDoc;
@@ -157,7 +250,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   const [orbitTick, setOrbitTick] = useState(0);
   const [assetRevision, setAssetRevision] = useState(0);
   /** Wave 3B: frame-time ring buffer for p50/p95/max telemetry. */
-  const frameStatsRef = useRef<{ frame0Ms: number | null; samples: number[] }>({ frame0Ms: null, samples: [] });
+  const frameStatsRef = useRef<{ frame0Ms: number | null; samples: number[]; maxMs: number }>({
+    frame0Ms: null,
+    samples: [],
+    maxMs: 0,
+  });
+  /** v0.14.9 (Fix 1c): last >250 ms stall, consumed by the loop for a resync. */
+  const stallNoticeRef = useRef<{ frameMs: number; timeSec: number; stalls: number } | null>(null);
 
   const [engineRevision, setEngineRevision] = useState(0);
   const [contextLost, setContextLost] = useState(false);
@@ -289,6 +388,43 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       void maybeAsync.compileAsync(eng!.fgScene, eng!.fgCamera).catch(() => undefined);
     }
   }, [doc, contextLost]);
+  /**
+   * v0.14.9 (Fix 1b): pre-bake EVERY envPreset the document can ask for the
+   * moment the project opens. Baking lazily at each cut is what produced the
+   * `textures` 10 -> 14 -> 17 -> 20 jumps (and the stall that came with them).
+   */
+  useEffect(() => {
+    if (contextLost) return;
+    const eng = engineRef.current;
+    if (!eng) return;
+    const presets = collectDocumentEnvPresets(doc);
+    if (presets.length < 2) return;
+    let cancelled = false;
+    const bake = () => {
+      if (cancelled) return;
+      for (const { preset, background } of presets) {
+        try {
+          acquireEnvRT(eng.renderer, reflectionEnvKey(preset, background), preset, background);
+        } catch {
+          // non-fatal: an unbaked preset still warms on first use
+        }
+      }
+    };
+    const ric = typeof requestIdleCallback === 'function' ? requestIdleCallback : null;
+    if (ric) {
+      const id = ric(bake, { timeout: 2000 });
+      return () => {
+        cancelled = true;
+        cancelIdleCallback(id);
+      };
+    }
+    const id = window.setTimeout(bake, 64);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
+  }, [doc, contextLost, engineRevision]);
+
   // Warm the Rapier pre-bake for physicsSettle swarms in this beat; a re-render picks up the settled positions.
   const settleKey = beat.layers.filter(isSettleSwarmLayer).map((l) => `${l.particleCount}:${l.vectorSeed || 1}`).join('|');
   useEffect(() => {
@@ -306,28 +442,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [settleKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const engineRef = useRef<{
-    renderer: THREE.WebGLRenderer;
-    envRT: THREE.WebGLRenderTarget | null;
-    lastReflectionEnv: string | null;
-    bgScene: THREE.Scene;
-    fgScene: THREE.Scene;
-    bgCamera: THREE.PerspectiveCamera;
-    fgCamera: THREE.PerspectiveCamera;
-    worldBgGroup: THREE.Group;
-    splatBgGroup: THREE.Group;
-    layersGroup: THREE.Group;
-    shadowFloor: THREE.Mesh;
-    keyLight: THREE.DirectionalLight;
-    rimLight: THREE.DirectionalLight;
-    fillLight: THREE.HemisphereLight;
-    layerCache: Map<string, { sig: string; group: THREE.Group }>;
-    /** G3: Beat N+1 pre-built groups awaiting the cut (moved into layerCache on hit). */
-    prewarmCache: Map<string, { sig: string; group: THREE.Group }>;
-    lastW: number;
-    lastH: number;
-    lastDpr: number;
-  } | null>(null);
+  const engineRef = useRef<StageEngine | null>(null);
 
   const sampleCounterRef = useRef(0);
   const splatModRef = useRef<SplatModule | null>(null);
@@ -412,6 +527,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     // per-render() clear always reported only the last composite (1 call / 2 tris).
     renderer.info.autoReset = false;
     renderer.info.reset();
+    // v0.14.9 (Fix 6a): every generated surface/decal texture mipmaps with the
+    // device's max anisotropy so macro bevels stop stair-stepping.
+    setSurfaceTextureAnisotropy(renderer.capabilities.getMaxAnisotropy());
 
     // Pass 1: Background 3D Worlds (rendered first, then depth buffer cleared so ZERO foreground clipping!)
     const bgScene = new THREE.Scene();
@@ -475,6 +593,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     fgScene.add(layersGroup);
 
     const layerCache = new Map<string, { sig: string; group: THREE.Group }>();
+    // Not added to any scene: dormant groups are detached but retained.
+    const dormantGroup = new THREE.Group();
+    dormantGroup.name = 'm2m-layer-cache-dormant';
     engineRef.current = {
       renderer,
       envRT,
@@ -491,7 +612,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       rimLight,
       fillLight,
       layerCache,
+      dormantGroup,
       prewarmCache: new Map<string, { sig: string; group: THREE.Group }>(),
+      frameStalls: 0,
+      lastStallMs: 0,
+      compileQueue: [],
+      compileScheduled: false,
       lastW: 0,
       lastH: 0,
       lastDpr: initDpr,
@@ -506,6 +632,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         disposeObject3dResources(entry.group);
       }
       layerCache.clear();
+      // v0.14.9 (Fix 1): retained (dormant) groups are released with the stage.
+      for (const child of [...dormantGroup.children]) {
+        dormantGroup.remove(child);
+        disposeObject3dResources(child);
+      }
       for (const pre of (engineRef.current?.prewarmCache ?? new Map()).values()) {
         disposeObject3dResources(pre.group);
       }
@@ -527,11 +658,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         if (renderer.getContext().isContextLost()) {
           invalidatePmremCache(renderer, true);
           renderer.dispose();
+          releaseSurfaceTextureCache();
           pooledGl = null;
         }
         // else: keep the live context + compiled programs for the next mount.
       } else {
         renderer.dispose(); // unpooled (concurrent) context
+        releaseSurfaceTextureCache();
       }
     };
   }, [engineRevision]);
@@ -735,7 +868,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
     fgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
     bgScene.environmentIntensity = envIntensityValue(doc.background.envIntensity);
-    const lighting = resolveLightingRig(doc.background.lightingRig);
+    // v0.14.9 (Fix 5): ceramic / flat plates get a slightly eased top key so
+    // white faces roll off smoothly under AgX.
+    const lighting = resolveLightingRig(doc.background.lightingRig, {
+      dimKey: beat.layers.some(isFlatCeramicLayer),
+    });
     fillLight.intensity = lighting.fillIntensity;
     keyLight.intensity = lighting.keyIntensity;
     // Phase 2c fidelity knobs (first model3d layer wins; defaults = legacy).
@@ -774,12 +911,29 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     // v0.14.4 (G7): effective physical-sky env at document or layer level.
     let physicalSkyNeeded = reflectionEnv === 'physicalSky';
 
-    for (const [id, entry] of layerCache.entries()) {
-      if (!activeIds.has(id)) {
+    // v0.14.9 (Fix 1): a cut must NOT dispose the outgoing beat. Telemetry
+    // showed `geometries` 13 -> 6 across cuts and a 13.5 s B1->B2 stall while
+    // WebAudio kept playing — every group was torn down and rebuilt (and its
+    // shaders recompiled) mid-cut. Retain instead: park the group outside the
+    // scene and flip it back on when its beat returns.
+    const retention = planBeatCutRetention(layerCache.keys(), activeIds);
+    for (const id of retention.detach) {
+      const entry = layerCache.get(id);
+      if (!entry) continue;
+      if (entry.group.parent !== eng.dormantGroup) {
         layersGroup.remove(entry.group);
-        disposeObject3dResources(entry.group);
-        layerCache.delete(id);
+        entry.group.visible = false;
+        eng.dormantGroup.add(entry.group);
       }
+    }
+    // `dispose` is empty for a plain cut — it only ever fills on unmount.
+    for (const id of retention.dispose) {
+      const entry = layerCache.get(id);
+      if (!entry) continue;
+      layersGroup.remove(entry.group);
+      eng.dormantGroup.remove(entry.group);
+      disposeObject3dResources(entry.group);
+      layerCache.delete(id);
     }
 
     const floorMode = resolveEffectiveFloorMode(doc.background);
@@ -802,6 +956,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const sig = isProcedural ? `${tierProfile.tier}|${silhouetteSignature}` : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null)].join('|');
 
       let entry = layerCache.get(layer.id);
+      // v0.14.9 (Fix 1): a retained group returns to the scene without a rebuild.
+      if (entry && entry.sig === sig && entry.group.parent !== layersGroup) {
+        eng.dormantGroup.remove(entry.group);
+        layersGroup.add(entry.group);
+      }
       if (!entry || entry.sig !== sig) {
         if (entry) {
           layersGroup.remove(entry.group);
@@ -824,6 +983,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         layersGroup.add(built);
         entry = { sig, group: built };
         layerCache.set(layer.id, entry);
+        // v0.14.9 (Fix 1): warm the new group in an idle slice so the cut
+        // never blocks on a synchronous full-scene compile.
+        eng.compileQueue.push(built);
+        scheduleCompileSlice(eng);
       }
 
       const timeWindow = resolveLayerTimeWindow(layer, beat.durationSec);
@@ -937,6 +1100,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const colored = withRigColors(def, { body: layer.customColor && layer.colorTone === 'custom' ? layer.customColor : undefined });
       const sig = rigLayerSignature(colored, layer);
       let entry = layerCache.get(layer.id);
+      // v0.14.9 (Fix 1): a retained group returns to the scene without a rebuild.
+      if (entry && entry.sig === sig && entry.group.parent !== layersGroup) {
+        eng.dormantGroup.remove(entry.group);
+        layersGroup.add(entry.group);
+      }
       if (!entry || entry.sig !== sig) {
         if (entry) {
           layersGroup.remove(entry.group);
@@ -946,6 +1114,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         layersGroup.add(built);
         entry = { sig, group: built };
         layerCache.set(layer.id, entry);
+        // v0.14.9 (Fix 1): warm the new group in an idle slice so the cut
+        // never blocks on a synchronous full-scene compile.
+        eng.compileQueue.push(built);
+        scheduleCompileSlice(eng);
       }
       const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
       const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
@@ -1036,9 +1208,23 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     renderPass(false);
 
     const frameMs = Number((performance.now() - t0).toFixed(2));
+    // v0.14.9 (Fix 1c): anything over 250 ms means the render fell behind the
+    // transport (audio kept playing). Record it, tell the driver, and let the
+    // loop re-derive from the live playhead on the very next frame.
+    if (frameMs > FRAME_STALL_MS) {
+      eng.frameStalls += 1;
+      eng.lastStallMs = frameMs;
+      stallNoticeRef.current = { frameMs, timeSec, stalls: eng.frameStalls };
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('m2m:frame-stall', { detail: { frameMs, timeSec, stalls: eng.frameStalls } })
+        );
+      }
+    }
     sampleCounterRef.current += 1;
     // Wave 3B (W3-G3): frame-time distribution + GPU resource counters.
     if (frameStatsRef.current.frame0Ms === null) frameStatsRef.current.frame0Ms = frameMs;
+    if (frameMs > frameStatsRef.current.maxMs) frameStatsRef.current.maxMs = frameMs;
     frameStatsRef.current.samples.push(frameMs);
     if (frameStatsRef.current.samples.length > FRAME_SAMPLE_WINDOW) {
       frameStatsRef.current.samples.shift();
@@ -1053,7 +1239,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         frame0Ms: stats.frame0Ms ?? frameMs,
         frameP50Ms: at(0.5),
         frameP95Ms: at(0.95),
-        frameMaxMs: sorted.length ? sorted[sorted.length - 1] : frameMs,
+        // Session-wide max (not the 120-frame window) so a one-off beat-cut
+        // hitch is still reported after the window has scrolled past it.
+        frameMaxMs: Math.max(frameStatsRef.current.maxMs, sorted.length ? sorted[sorted.length - 1] : frameMs),
       });
     }
   }, [
@@ -1099,6 +1287,27 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         camZoom: f.camZoom,
         beat: f.beat,
       });
+      // v0.14.9 (Fix 1c): if that frame blew the 250 ms budget the transport
+      // kept running — re-derive from the LIVE playhead right now so the
+      // screen catches up to the audio instead of showing a stale frame.
+      if (stallNoticeRef.current) {
+        stallNoticeRef.current = null;
+        const t2 = posterizedPlayhead(clock.timeSec, doc.format.posterizeFps);
+        if (t2 !== t) {
+          const f2 = deriveMotionFrame(doc, t2);
+          runSync({
+            timeSec: t2,
+            localSec: f2.localSec,
+            localProgress: f2.localProgress,
+            isPlaying: true,
+            camPitchDeg: f2.camPitch,
+            camYawDeg: f2.camYaw,
+            camRollDeg: f2.camRoll,
+            camZoom: f2.camZoom,
+            beat: f2.beat,
+          });
+        }
+      }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);

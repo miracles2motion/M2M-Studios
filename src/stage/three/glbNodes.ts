@@ -40,12 +40,52 @@ interface RestNode {
   scale: THREE.Vector3;
   visible: boolean;
   materials: RestMaterial[];
+  /**
+   * v0.14.9 (Fix 4): rest-pose bounding-box centre in the node's OWN local
+   * frame. Bob's kernel bakes `at=(...)` into the vertices (mesh origin stays
+   * at 0,0,0), so rotating the node directly orbits the part around the
+   * assembly origin instead of spinning it in place. `null` when the node has
+   * no geometry (nothing to pivot around).
+   */
+  spinPivot: THREE.Vector3 | null;
 }
 
 const rotScratch = new THREE.Euler();
 const quatScratch = new THREE.Quaternion();
 const axisScratch = new THREE.Vector3();
 const fallbackColor = new THREE.Color(1, 1, 1);
+const pivotScratch = new THREE.Vector3();
+const scaledPivotScratch = new THREE.Vector3();
+const pivotBox = new THREE.Box3();
+const pivotMatrix = new THREE.Matrix4();
+const pivotInv = new THREE.Matrix4();
+
+/**
+ * Rest-pose bounding-box centre of `node` expressed in `node`'s local frame
+ * (geometry offsets baked into vertices included). Computed once and cached
+ * with the rest pose, so scrubbing never re-measures the subtree.
+ */
+function localBoundsCenter(node: THREE.Object3D): THREE.Vector3 | null {
+  node.updateWorldMatrix(true, false);
+  pivotInv.copy(node.matrixWorld).invert();
+  pivotBox.makeEmpty();
+  let found = false;
+  node.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const bb = mesh.geometry.boundingBox;
+    if (!bb || bb.isEmpty()) return;
+    child.updateWorldMatrix(true, false);
+    pivotMatrix.multiplyMatrices(pivotInv, child.matrixWorld);
+    pivotBox.union(bb.clone().applyMatrix4(pivotMatrix));
+    found = true;
+  });
+  if (!found || pivotBox.isEmpty()) return null;
+  const center = pivotBox.getCenter(new THREE.Vector3());
+  if (!Number.isFinite(center.x) || !Number.isFinite(center.y) || !Number.isFinite(center.z)) return null;
+  return center;
+}
 
 function collectMaterials(node: THREE.Object3D, pbr?: PbrOverrides): RestMaterial[] {
   const out: RestMaterial[] = [];
@@ -93,6 +133,7 @@ function cacheRestNodes(
       scale: node.scale.clone(),
       visible: node.visible,
       materials: collectMaterials(node, override.pbr),
+      spinPivot: localBoundsCenter(node),
     });
   }
   model.userData.glbRestCache = cache;
@@ -138,16 +179,8 @@ export function applyGlbNodeOverrides(
     const ex = partExplodePose(override.explode, explodeProgress);
     const kf = samplePartKeyframes(override.motionKeyframes, localSec);
 
-    // Position: rest + 6-DOF oscillation + explode offset + keyframed delta.
-    node.position.set(
-      rest.position.x + w * (osc?.ampX ?? 0) + ex.offset[0] + (kf?.posX ?? 0),
-      rest.position.y + w * (osc?.ampY ?? 0) + ex.offset[1] + (kf?.posY ?? 0),
-      rest.position.z + w * (osc?.ampZ ?? 0) + ex.offset[2] + (kf?.posZ ?? 0),
-    );
-
     // Scale: rest × oscillation pulse × keyframed scale × explode scale.
     const sMul = (1 + w * (osc?.ampScale ?? 0)) * (kf?.scale ?? 1) * ex.scale;
-    node.scale.set(rest.scale.x * sMul, rest.scale.y * sMul, rest.scale.z * sMul);
 
     // Rotation: absolute Euler (rest + deltas), then explode tumble + coupling.
     const axis = override.spinAxis ?? 'y';
@@ -174,6 +207,32 @@ export function applyGlbNodeOverrides(
       }
     }
     node.quaternion.copy(quatScratch);
+
+    // v0.14.9 (Fix 4): spin around the node's OWN rest-pose bounds centre.
+    // Position = rest + deltas + (pivot - R·S·pivot), so the baked-vertex
+    // geometry rotates in place instead of orbiting the assembly origin.
+    // A node that is already pivot-centred (explicit group(..., pivot=...))
+    // has spinPivot ≈ 0 and is untouched.
+    const pivot = rest.spinPivot;
+    node.position.set(
+      rest.position.x + w * (osc?.ampX ?? 0) + ex.offset[0] + (kf?.posX ?? 0),
+      rest.position.y + w * (osc?.ampY ?? 0) + ex.offset[1] + (kf?.posY ?? 0),
+      rest.position.z + w * (osc?.ampZ ?? 0) + ex.offset[2] + (kf?.posZ ?? 0),
+    );
+    if (pivot) {
+      scaledPivotScratch.set(
+        pivot.x * rest.scale.x * sMul,
+        pivot.y * rest.scale.y * sMul,
+        pivot.z * rest.scale.z * sMul
+      );
+      pivotScratch.copy(scaledPivotScratch).applyQuaternion(quatScratch);
+      node.position.set(
+        node.position.x + (scaledPivotScratch.x - pivotScratch.x),
+        node.position.y + (scaledPivotScratch.y - pivotScratch.y),
+        node.position.z + (scaledPivotScratch.z - pivotScratch.z)
+      );
+    }
+    node.scale.set(rest.scale.x * sMul, rest.scale.y * sMul, rest.scale.z * sMul);
 
     // Visibility + opacity (keyframed opacity wins, then static override, else restore rest).
     node.visible = override.visible ?? rest.visible;
