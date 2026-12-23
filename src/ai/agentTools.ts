@@ -77,8 +77,8 @@ export const CANONICAL_AGENT_TOOLS: readonly AgentToolSpec[] = [
   },
   {
     name: 'composeBeatsFromSceneTrees',
-    description: 'Batch-compiles 3–5 declarative SceneTree beats in one pass (Multi-Beat Batch Build / Quota-Saver), returning per-beat layers + diagnostics with partial results — one bad entry never discards the valid beats.',
-    args: 'beats: [{beatId, sceneTree, meta?}] (max 5), aspectRatio?',
+    description: 'Batch-compiles 2–3 declarative SceneTree beats in one pass (Multi-Beat Batch Build / Quota-Saver; 5 with the turbo option), returning per-beat layers + diagnostics with partial results — one bad entry never discards the valid beats.',
+    args: 'beats: [{beatId, sceneTree, meta?}] (2–3 default, max 5), aspectRatio?',
     phase: 1,
   },
   {

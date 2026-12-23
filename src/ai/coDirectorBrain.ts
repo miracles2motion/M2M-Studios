@@ -346,7 +346,7 @@ export function buildCoDirectorCacheBlocks(opts: { project: ProjectRecord; selec
     validValuesLine(),
     'BEAT PROPS (patchBeat/createBeat): durationSec, transitionOut (see validValues), camera {preset, zoom, pitchX, yawY, focalLengthMm 16..200, move, moveAmount 0..1, focusDistance 0..1, aperture 1.2..16, dof 0..1, nearPlane 0.002..1, farPlane 5..500, splineStops 2..16 (atPct/position/lens/aperture/dof/focus/lookAt/easing), lookAtTarget/focusTarget {layerId, partId?}}, childEntrance/childExit, staggerMode/staggerStepSec, backgroundOverride {enabled, stageMood, family, preset, customBgColor}, layout, isHero, calloutPill, metricValue/metricLabel, beatVoice, voiceoverDeliveryNote. COMPONENTS: defineComponent saves a group; stampComponent instances it across beats; replaceComponent updates all instances. LAYOUT MACROS: layoutRing, layoutFan, layoutBentoGrid, measureBeatTelemetry, inspectLayer. RIGS: setRig {rig:{rigId, dimension: 2d|3d, poseId, clipId, jointAngles}}, setRigPose, defineRig (mascot/rig only when asked or character-led). COMPOUNDS: setDeviceScene {device:{scene, title, body, price, labels}}; particleBurst for asked-for confetti/celebration only. BACKGROUNDS: patchProject background from the StageConfig catalog, or a custom ground via solid customBgColor #RRGGBB (color alone selects solid); a full-bleed layer uses layerRole "background", x 50, y 50, widthPct 130 (wide roles/world up to 500).',
     'GLOBAL LAYERS: __global__ is a separate createLayer destination; other layer ops target the persistent global ID.',
-    'PHASE 1: inspectSkillCatalog → composeBeatFromSceneTree (SceneTree+HeroCanvas) / composeBeatsFromSceneTrees (batch 3–5 beats) → measureSceneLayout; reflowFilmOrientation; replace via replaceBeatAtomic only (single-Undo). Review: renderStoryboardContactSheet → one runVisionStoryboardCritic (≤3 findings) → replaceBeatAtomic — never a text-Judge retry loop per beat.',
+    'PHASE 1: inspectSkillCatalog → composeBeatFromSceneTree (SceneTree+HeroCanvas) / composeBeatsFromSceneTrees (batch 2–3 beats, 5 with turbo) → measureSceneLayout; reflowFilmOrientation; replace via replaceBeatAtomic only (single-Undo). Review: renderStoryboardContactSheet → one runVisionStoryboardCritic (≤3 findings) → replaceBeatAtomic — never a text-Judge retry loop per beat.',
     'Plan-UI strings (APPROVE TO BUILD, END OF PLAN, Reject to revise, Approve this plan) must never appear in film copy — titles, on-screen text, voiceoverLine.',
 
     'MOTION: hero art gets a real moment — setMotionModifiers for pulse, setMotionKeyframes for spring/pose. Follow single Motion Signature; no random entrances/transition roulette. inSec/outSec = lifetime (delaySec aliases start); exitAnimation + transitionOut for joins.',
@@ -381,12 +381,31 @@ export function buildCoDirectorSystemPrompt(opts: { project: ProjectRecord; sele
   return buildCoDirectorCacheBlocks(opts).map((block) => block.text).join('\n\n');
 }
 
+/**
+ * F10 recovery (v0.14.05): a real edit/patch turn that answers inside a
+ * `js,` / javascript / ```ts / unlabeled fence still carries an executable
+ * program. Recognising it here is what stops `openUiParse.validStatements: 0`
+ * on perfectly good batches (`js /` was the live repro).
+ */
+function normalizeFenceTag(tag: string): string {
+  return tag.trim().toLowerCase().replace(/[,;:.]+$/, '').trim();
+}
+
+/** A fence holds a real transaction when it both defines edits and batches them. */
+export function looksLikeExecutableStage(code: string): boolean {
+  return /(?:StudioEdit|VectorEdit)\s*\(/.test(code) && /(?:root\s*=\s*)?EditBatch\s*\(/.test(code);
+}
+
+const RECOVERABLE_STAGE_TAGS = new Set(['', 'js', 'javascript', 'ts', 'typescript', 'jsx', 'tsx', 'node', 'es', 'es6', 'json5']);
+
 function classify(tag: string, code: string): CoDirectorActionKind {
-  const language = tag.trim().toLowerCase();
+  const language = normalizeFenceTag(tag);
   if (/^(?:openui[-_])?inspect$/.test(language)) return 'inspect';
   if (/^(?:openui[-_])?storyboard$/.test(language)) return 'storyboard';
   if (/^(?:openui[-_])?directions$/.test(language)) return 'directions';
   if (/^(?:openui(?:[-_](?:lang|stage|code))?|stage|edit)$/.test(language)) return 'stage';
+  // js, / javascript / ts / unlabeled fences carrying StudioEdit + EditBatch.
+  if (RECOVERABLE_STAGE_TAGS.has(language) && looksLikeExecutableStage(code)) return 'stage';
   // Explicit Markdown languages (json, js, text, etc.) are examples, not transactions.
   if (language) return 'none';
   const first = code.split(/\r?\n/).map((line) => line.trim()).find((line) => line && !line.startsWith('//')) ?? '';
@@ -434,6 +453,47 @@ export function visibleConversationReply(raw: string, preserveExamples = false):
     return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/i, '').trim();
   }
   return bareAction >= 0 ? parsed.replyText.slice(0, bareAction).trim() : parsed.replyText;
+}
+
+/**
+ * v0.14.05 — a non-empty provider payload that fence-strips to "" must still
+ * surface a clean conversational line. The rail never shows
+ * "Empty visible reply from provider" while `rawModelOutput` had content.
+ */
+export function conversationalFallbackReply(raw: string): string {
+  const stripped = raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^\s*[\w$]+\s*=\s*[A-Z][\w$]*\s*\([\s\S]*$/m, ' ')
+    .replace(/\{[\s\S]*\}/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const readable = stripped.replace(/^[^A-Za-z0-9"'(]+/, '').trim();
+  if (readable.length >= 6 && !/[{}[\]]/.test(readable)) return readable.slice(0, 400);
+  return 'I did not get a clear answer back from the model — please ask again or rephrase. Nothing in your film was changed.';
+}
+
+/**
+ * v0.14.05 — read-only turns (\"Hey\", questions, small talk) get a
+ * lightweight plain-text prompt: no StudioEdit directive, no OpenUI grammar,
+ * no storyboard block, so the model answers in prose in well under a second
+ * instead of composing (or half-composing) an edit batch.
+ */
+export function buildConversationalCacheBlocks(opts: { project: ProjectRecord; userPrompt?: string }): PromptCacheBlock[] {
+  const { project } = opts;
+  const doc = project.doc;
+  const skill = doc.tasteSkillId ? getSkillById(doc.tasteSkillId) : undefined;
+  const engineDsl = [
+    '# M2M Co-Director — conversational turn',
+    'Answer the owner in plain text only: one to three short sentences, warm and specific to this film.',
+    'NEVER emit OpenUI, StudioEdit, EditBatch, MotionVideo, Scene, JSON, code fences or IDs on this turn — no document change is being made.',
+    'Never mention tokens, floors, briefs, scores, providers, models, schemas or validation. No apologies, no step lists, no offers to \"proceed\".',
+    'If the owner is actually asking for a change, say in one line what you would do and tell them to ask you to make it so it applies.',
+  ].join('\n\n');
+  const sessionPrefix = [
+    `FILM: ${doc.title || 'untitled'} · ${doc.beats.length} beat(s) · ${doc.format.aspectRatio}${skill ? ` · style ${skill.name}` : ''}.`,
+    project.creativeBrief?.subject ? `Brief: ${project.creativeBrief.subject}` : '',
+  ].filter(Boolean).join('\n');
+  return buildCacheBlocks({ engineDsl, sessionPrefix, turnDelta: opts.userPrompt ? `OWNER SAID: ${opts.userPrompt.slice(0, 600)}` : '' });
 }
 
 export function runKeylessCoDirectorTurn(opts: { userPrompt: string; doc: MotionDoc; selectedBeatId: string | null; hasKey: boolean }): { replyText: string; actionKind: CoDirectorActionKind; mutatedDoc?: MotionDoc; openUiCardCode?: string } {

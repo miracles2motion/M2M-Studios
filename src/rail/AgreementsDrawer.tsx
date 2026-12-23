@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { useStudioStore } from '../store/studioStore';
+import { BUILD_BATCH_SIZE, BUILD_BATCH_SIZE_TURBO } from '../ai/spendEstimate';
 import { DEFAULT_M2_BRAND } from '../store/studioStore';
 import { beatsNeedingRehandover } from '../ai/implementationPlan';
 import { estimateBuildSpend } from '../ai/spendEstimate';
@@ -72,6 +73,8 @@ export const AgreementsDrawer: React.FC<{
   const setOpen = useStudioStore((s) => s.setAgreementsOpen);
   const quotaBuildMode = useStudioStore((s) => s.quotaBuildMode);
   const setQuotaBuildMode = useStudioStore((s) => s.setQuotaBuildMode);
+  const quotaBatchTurbo = useStudioStore((s) => s.quotaBatchTurbo);
+  const setQuotaBatchTurbo = useStudioStore((s) => s.setQuotaBatchTurbo);
   const visionCriticEnabled = useStudioStore((s) => s.visionCriticEnabled);
   const setVisionCriticEnabled = useStudioStore((s) => s.setVisionCriticEnabled);
   const lookDevFirst = useStudioStore((s) => s.lookDevFirst);
@@ -215,12 +218,13 @@ const toggleBeat = (n: number) => setExpandedBeatN((prev) => (prev === n ? null 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                 <span className="m2m-label" style={{ fontSize: '11px' }}>Build mode</span>
-                <button type="button" className={quotaBuildMode === 'batch' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} style={{ fontSize: '11px', padding: '4px 8px' }} aria-pressed={quotaBuildMode === 'batch'} title="Batch / Quota-Saver builds 3–5 SceneTree beats per request (recommended)." onClick={() => setQuotaBuildMode('batch')}>Batch (Quota-Saver)</button>
+                <button type="button" className={quotaBuildMode === 'batch' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} style={{ fontSize: '11px', padding: '4px 8px' }} aria-pressed={quotaBuildMode === 'batch'} title="Batch / Quota-Saver builds 2–3 SceneTree beats per request (recommended)." onClick={() => setQuotaBuildMode('batch')}>Batch (Quota-Saver)</button>
                 <button type="button" className={quotaBuildMode === 'single' ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} style={{ fontSize: '11px', padding: '4px 8px' }} aria-pressed={quotaBuildMode === 'single'} title="One request per beat — for ultra-dense custom art beats." onClick={() => setQuotaBuildMode('single')}>Single-Beat</button>
+                <button type="button" className={quotaBatchTurbo ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} style={{ fontSize: '11px', padding: '4px 8px' }} aria-pressed={quotaBatchTurbo} disabled={quotaBuildMode !== 'batch'} title="5-beat turbo: pack 5 SceneTree beats into each build request (fewer requests, longer outputs). Off by default — the Quota-Saver batch is 2–3 beats." onClick={() => setQuotaBatchTurbo(!quotaBatchTurbo)}>{quotaBatchTurbo ? 'Turbo: 5 beats/call' : 'Turbo: 5 beats (off)'}</button>
                 <button type="button" className={visionCriticEnabled ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} style={{ fontSize: '11px', padding: '4px 8px' }} aria-pressed={visionCriticEnabled} title="Single-shot vision review of the finished film (+1 request). Fast / Quota-Saver skips it." onClick={() => setVisionCriticEnabled(!visionCriticEnabled)}>{visionCriticEnabled ? 'Vision Critic: On' : 'Vision Critic: Skipped'}</button>
                 <button type="button" className={lookDevFirst ? 'm2m-btn m2m-btn-primary' : 'm2m-btn'} style={{ fontSize: '11px', padding: '4px 8px' }} aria-pressed={lookDevFirst} title="Generate 2–3 distinct Beat-1 visual directions in ONE call (+1 request) and pick your favorite before the batch builds." onClick={() => setLookDevFirst(!lookDevFirst)}>{lookDevFirst ? 'Look-Dev Beat 1: On (+1 call)' : 'Look-Dev Beat 1: Off'}</button>
               </div>
-              <small className="m2m-agreements-reason" aria-live="polite">{estimateBuildSpend({ beatCount: plan?.beats.length ?? 0, mode: quotaBuildMode, visionCritic: visionCriticEnabled, lookDev: lookDevFirst }).line}</small>
+              <small className="m2m-agreements-reason" aria-live="polite">{estimateBuildSpend({ beatCount: plan?.beats.length ?? 0, mode: quotaBuildMode, visionCritic: visionCriticEnabled, lookDev: lookDevFirst, batchSize: quotaBatchTurbo ? BUILD_BATCH_SIZE_TURBO : BUILD_BATCH_SIZE }).line}</small>
             </div>
             <button type="button" className="m2m-btn m2m-btn-primary m2m-agreements-handover" disabled={!canHandover} onClick={() => { onHandover(); setOpen(false); }}>
               {rehandover.length > 0 && previouslyHandedOver ? `Re-handover ${rehandover.length} changed beat${rehandover.length === 1 ? '' : 's'}` : 'Handover to Build'}

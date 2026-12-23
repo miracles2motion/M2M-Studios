@@ -85,21 +85,23 @@ export interface SceneSkillComponentNode {
 }
 
 /**
- * Art layer in HERO ARTBOARD LOCAL SPACE: (0,0) = artboard top-left,
- * (1000,1000) = artboard bottom-right. The compiler projects these into
- * stage percentages inside the hero slot (aspect-preserving).
+ * Art layer in HERO ARTBOARD LOCAL SPACE: top-left `(x, y)` plus
+ * `(width, height)` inside `0..viewW × 0..viewH` (viewW/viewH come from the
+ * board's `vectorViewBox`, else `HeroCanvas.aspectRatio`, else 1000×1000;
+ * coordinates authored 0..100 are auto-scaled ×10). The compiler projects
+ * these into stage percentages inside the hero slot — aspect-preserving.
  */
 export interface SceneArtLayer {
   id?: string;
   kind: 'vector' | 'shape' | 'model3d' | 'media' | 'logo';
   name?: string;
-  /** Local X center, 0..1000. */
+  /** Local top-left X, 0..viewW. */
   x: number;
-  /** Local Y center, 0..1000. */
+  /** Local top-left Y, 0..viewH. */
   y: number;
-  /** Local width, 0..1000. */
+  /** Local width, 0..viewW. */
   width: number;
-  /** Local height, 0..1000 (defaults to `width` — square-authored art). */
+  /** Local height, 0..viewH (defaults to `width` — square-authored art). */
   height?: number;
   z?: number;
   opacity?: number;
@@ -123,7 +125,7 @@ export interface SceneHeroCanvasNode {
   /** Box aspect (width/height) — the artboard slot's shape. */
   aspectRatio?: number;
   minHeightPct?: number;
-  /** Art layers in 0..1000 local artboard space (vectors, shapes, 3D, media). */
+  /** Art layers in hero-artboard local space (vectors, shapes, 3D, media). */
   artLayers: SceneArtLayer[];
 }
 

@@ -5,12 +5,13 @@ import { BrandLogo } from '../shell/LlmGuideModal';
 import { createParser, isElementNode } from '@openuidev/lang-core';
 import { z } from 'zod/v3';
 import { generateStudioBackgroundPlate } from '../ai/bgGenerator';
-import { applyClearScreenReset, buildCoDirectorCacheBlocks, buildCoDirectorSystemPrompt, buildDurationPacingContract, buildSceneAwarenessSnapshot, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, isTechnicalExplanationRequest, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn, visibleConversationReply } from '../ai/coDirectorBrain';
+import { applyClearScreenReset, buildCoDirectorCacheBlocks, buildCoDirectorSystemPrompt, buildConversationalCacheBlocks, buildDurationPacingContract, buildSceneAwarenessSnapshot, conversationalFallbackReply, formatCommittedBeatsSummary, formatRecentRailHistory, isClearScreenCommand, isConversationOnlyPrompt, isTechnicalExplanationRequest, parseCoDirectorStream, parseRequestedBeatCount, parseRequestedFilmDurationSec, runKeylessCoDirectorTurn, visibleConversationReply } from '../ai/coDirectorBrain';
 import { buildCacheBlocks, type PromptCacheBlock } from '../ai/cachePolicy';
 import { buildBatchUserContext, buildBeatUserContext, buildStaticBuildContext, contextTier } from '../ai/buildContext';
 import { compileNativeBeat, compileNativeBeats, extractNativeBeat } from '../ai/nativeBeat';
 import { classifyProviderError, computeRetryDelayMs, isDailyQuotaFailure, isVisionInputRejection, isVisionUnavailableReply } from '../ai/providerErrors';
-import { addSpend, emptyBuildSpend, estimateBuildSpend, formatLiveSpend, formatSpendSummary, BUILD_BATCH_SIZE, type BuildSpendLive } from '../ai/spendEstimate';
+import { addSpend, emptyBuildSpend, estimateBuildSpend, formatLiveSpend, formatSpendSummary, BUILD_BATCH_SIZE, BUILD_BATCH_SIZE_TURBO, type BuildSpendLive } from '../ai/spendEstimate';
+import { MODEL3D_SCHEMA_SNIPPET } from '../ai/buildContext';
 import { buildCriticSystemPrompt, contactSheetToPngDataUrl, runVisionStoryboardCritic } from '../layout/visionCritic';
 import { buildStoryboardContactSheet } from '../layout/contactSheet';
 import { losslessSanitizeDoc } from '../layout/sanitizer';
@@ -45,6 +46,7 @@ import { applyModelBrief, draftCreativeBrief, enforceBriefTokens } from '../ai/c
 import { extractModelBriefStatement } from '../ai/modelBrief';
 import { REVIEW_SYSTEM_PROMPT, buildReviewInstruction, reviewVerdict } from '../ai/beatReview';
 import { auditBeatQuality, auditDocQuality, formatAuditSummary } from '../ai/qualityLoop';
+import { visionCriticTrigger } from '../layout/criticGate';
 import { dealMusicBed, ensureSoundPlan } from '../ai/soundPlan';
 import { applyMotionFloor } from '../ai/motionFloor';
 import { applyLaunchFloor } from '../ai/launchFloor';
@@ -356,6 +358,9 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
   // build. A revised draft is a new offer and opens again; the owner's own
   // manual minimise in between is respected.
   const lastPlanOfferRef = useRef<string | null>(null);
+  // v0.14.05 (item 4): rejected beats wait HERE with their exact validation
+  // error and are retried BEFORE the driver advances to the next batch.
+  const scopedRetryRef = useRef<Array<{ n: number; reason: string }>>([]);
   const offeredPlan = activeProject?.implementationPlan;
   useEffect(() => {
     if (!offeredPlan || offeredPlan.status !== 'draft') return;
@@ -850,7 +855,10 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         const expected = blueprint?.count ?? parseRequestedBeatCount(text, mode === 'build' ? undefined : g.project.doc.beats.length);
         const promptCacheBlocks = mode === 'storyboard'
           ? undefined
-          : buildCoDirectorCacheBlocks({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: Boolean(image), snapshotDescription: snapshot?.source === 'canonical-renderer' ? `Beat ID ${snapshot.beatId}, frame progress ${snapshot.frameProgress}.` : undefined });
+          : conversationOnly
+            // Read-only turn: plain-text prompt, no StudioEdit directive (<1s replies).
+            ? buildConversationalCacheBlocks({ project: g.project, userPrompt: text })
+            : buildCoDirectorCacheBlocks({ project: g.project, selectedBeatId, selectedLayerId, userPrompt: text, hasVisionImageAttached: Boolean(image), snapshotDescription: snapshot?.source === 'canonical-renderer' ? `Beat ID ${snapshot.beatId}, frame progress ${snapshot.frameProgress}.` : undefined });
         const system = mode === 'storyboard' ? buildStoryboardSystemPrompt({ aspectRatio: g.project.doc.format.aspectRatio, renderMode: g.project.doc.renderMode, durationDirective: buildDurationPacingContract(parseRequestedFilmDurationSec(text)), skillPack: g.project.doc.tasteSkillId && getSkillById(g.project.doc.tasteSkillId) ? buildSkillPromptPack(getSkillById(g.project.doc.tasteSkillId)!) : undefined })
           : promptCacheBlocks!.map((b) => b.text).join('\n\n');
         // Foundation audit §4.4: continuation rounds of a chunked build carry
@@ -1197,12 +1205,13 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         }
         if (mode === 'build') { const message = 'The provider did not return a complete build action. The approved storyboard and document were preserved.'; log(g, outcome, system, 'build', { status: 'rejected', message }); fail(g, message, text); return; }
         state().cancelAgentStageStream(g.transactionId);
-        const safeReply = sanitizeOwnerText(parsed.replyText, isTechnicalExplanationRequest(g.prompt)).trim();
+        const rawVisible = sanitizeOwnerText(visibleConversationReply(outcome.rawText, isTechnicalExplanationRequest(g.prompt))).trim();
+        const safeReply = rawVisible || conversationalFallbackReply(outcome.rawText ?? '');
         state().updateRailCard(g.replyId, {
-          text: `${safeReply || 'The provider returned no visible reply. Please try again or switch model.'}\n\nNo document changes were applied.`,
+          text: `${safeReply}\n\nNo document changes were applied.`,
           openUiCode: '',
         });
-        log(g, outcome, system, 'patch', { status: 'reply', message: safeReply ? 'Conversation only; document unchanged.' : 'Empty visible reply from provider.' }, undefined, snapshot);
+        log(g, outcome, system, 'patch', { status: 'reply', message: rawVisible ? 'Conversation only; document unchanged.' : 'Conversation only; provider payload carried no conversational text — clean fallback shown.' }, undefined, snapshot);
         return;
       }
       if (committedChunks) { state().updateRailCard(g.replyId, { text: `Build paused after ${state().activeProject?.doc.beats.length ?? 0} beat(s) (request budget reached). Press Play in Build to keep building — nothing is lost.`, openUiCode: '', cardState: 'pending' }); }
@@ -1639,13 +1648,15 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
    * `startN`, capped at BUILD_BATCH_SIZE, stopping at the first non-pending
    * gap (needs-change beats stay parked for Re-handover).
    */
+  const effectiveBatchSize = (): number => (state().quotaBatchTurbo ? BUILD_BATCH_SIZE_TURBO : BUILD_BATCH_SIZE);
   const collectPendingBatch = (plan: ImplementationPlan, startN: number): number[] => {
+    const limit = effectiveBatchSize();
     const out: number[] = [startN];
     for (const row of plan.beats) {
       if (row.n <= startN) continue;
       if (row.status !== 'pending') break;
       out.push(row.n);
-      if (out.length >= BUILD_BATCH_SIZE) break;
+      if (out.length >= limit) break;
     }
     return out;
   };
@@ -1716,7 +1727,12 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       return [];
     }
     if (compiled.failed.length) {
+      // 4: park the exact validation errors so the NEXT request retries these
+      // beats first (with a valid model3d schema snippet when a 3D beat failed).
+      scopedRetryRef.current = compiled.failed.map((entry) => ({ n: entry.n, reason: entry.reason }));
       log(g, outcome, system, 'build', { status: 'rejected', message: `Batch partial: committed ${compiled.ok.length}/${rows.length}; scoped retry next for beat(s) ${compiled.failed.map((f) => f.n).join(', ')} — ${compiled.failed.map((f) => `#${f.n} ${f.reason}`).join('; ')}`.slice(0, 4000) });
+    } else {
+      scopedRetryRef.current = [];
     }
     if (!compiled.ok.length) {
       pausePlanForBeat(rows[0].n, 'pending', `Batch (beats ${rowList}) compiled 0 beats.`);
@@ -1744,8 +1760,13 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
    * has no vision or the owner enabled Fast / Quota-Saver (Skip Critic) —
    * never a blind text-Judge fallback. Returns a short rail note (or '').
    */
-  const runEndOfFilmCritic = async (g: Generation): Promise<string> => {
-    if (!state().visionCriticEnabled || !vision() || g.controller.signal.aborted) return '';
+  const runEndOfFilmCritic = async (g: Generation, opts?: { force?: boolean }): Promise<string> => {
+    if (g.controller.signal.aborted) return '';
+    // 5: the deterministic audit can FORCE this pass on (design < 75, missing
+    // headline, ≤2 non-chrome layers, detached component labels) — the owner's
+    // Skip Critic toggle only silences the discretionary run.
+    if (!opts?.force && !state().visionCriticEnabled) return '';
+    if (!vision() && !opts?.force) return '';
     const project = state().activeProject;
     if (!project) return '';
     try {
@@ -1759,7 +1780,7 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
       // skips the critic outright; the retired text Judge is never a fallback.
       const criticRoute = roleRoute('visionCritic');
       const criticByok = criticRoute?.byok ?? state().byok;
-      if (!visionCapability(criticByok).allowed) return ' The Vision Critic role model cannot see images — the critic was skipped (a vision request is never sent to a blind model; the text Judge stays retired).';
+      if (!visionCapability(criticByok).allowed) return opts?.force ? '' : ' The Vision Critic role model cannot see images — the critic was skipped (a vision request is never sent to a blind model; the text Judge stays retired).';
       g.route = { providerId: criticByok.providerId, model: criticByok.model, role: 'visionCritic' };
       let criticOutcome: StreamOpenUIOutcome | undefined;
       const critic = await runVisionStoryboardCritic({
@@ -1833,9 +1854,12 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
   const completeBuiltFilm = async (g: Generation, plan: ImplementationPlan): Promise<void> => {
     const fresh = state().activeProject!;
     const flagged = flagUnmetCloneContracts(plan, fresh.doc);
-    if (fresh.doc.tasteSkillId) {
-      const finalAudit = auditDocQuality(fresh.doc, { brief: fresh.creativeBrief });
-      if (finalAudit.qa.score < 85) {
+    const finalAudit = fresh.doc.tasteSkillId ? auditDocQuality(fresh.doc, { brief: fresh.creativeBrief }) : undefined;
+    // 5: contact sheet → Vision Critic → replaceBeatAtomic is AUTO-ENFORCED
+    // whenever the deterministic audit finds a real defect (vision model needed).
+    const trigger = visionCriticTrigger(fresh.doc, { brief: fresh.creativeBrief, ...(finalAudit ? { designScore: finalAudit.design.score } : {}) });
+    const criticNote = await runEndOfFilmCritic(g, { force: trigger.length > 0 });
+    if (finalAudit && finalAudit.qa.score < 85) {
         const weakest = plan.beats.map((beat) => ({ beat, audit: (beat.beatId ? fresh.doc.beats.find((item) => item.id === beat.beatId) : fresh.doc.beats[beat.n - 1]) ? auditBeatQuality(fresh.doc, (beat.beatId ?? fresh.doc.beats[beat.n - 1]?.id)!, fresh.creativeBrief) : undefined })).filter((entry) => entry.audit).sort((a, b) => a.audit!.qa.score - b.audit!.qa.score)[0]?.beat;
         const next = weakest ? { ...markBeatNeedsChange(plan, weakest.n), status: 'paused' as const } : { ...plan, status: 'paused' as const };
         const exact = [formatAuditSummary(finalAudit), ...finalAudit.rejectedOps.map((op) => `Rejected operation: ${op}`), ...finalAudit.overlaps.map((overlap) => overlap.message)].filter(Boolean).join('; ');
@@ -1843,14 +1867,19 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         state().setLastStopReason(exact.slice(0, 4000));
         state().appendRailMessage('agent', `The artwork is saved, but final Skill QA is ${finalAudit.qa.score}/100 (target 85). ${weakest ? `Beat ${weakest.n} needs a focused revision before completion; earlier work is preserved.` : 'Review the remaining quality findings before completing the film.'}\n${exact.slice(0, 2000)}`);
         return;
-      }
     }
     if (flagged.flagged.length) state().setImplementationPlan(flagged.plan, { summary: 'Clone contract check flagged beat(s) ' + flagged.flagged.join(', ') + '.', source: 'system' });
-    const criticNote = await runEndOfFilmCritic(g);
     const voiceReady = await completeBuildVoiceover(g);
     const spend = g.spend ?? emptyBuildSpend();
-    const summary = formatSpendSummary({ builtBeats: plan.beats.length, totalBeats: plan.beats.length, spend, elapsedMs: Date.now() - (g.spendStartedAt ?? Date.now()) });
-    state().appendRailMessage('agent', '✓ The film is built — all ' + plan.beats.length + ' beats.\n\n' + formatPlanChecklist(flagged.flagged.length ? flagged.plan : plan) + criticNote + '\n\n' + summary + (voiceReady ? '\n\nPlay it from the top, export it, or ask me for edits beat by beat.' : '\n\nThe visual cut is ready; retry the pending voiceover before exporting with narration.'));
+    // Honest counts (v0.14.05): never claim "10/10 built" unless the canvas
+    // actually holds every plan beat.
+    const builtNow = state().activeProject?.doc.beats.length ?? 0;
+    const plannedNow = plan.beats.length;
+    const builtLine = builtNow >= plannedNow
+      ? `\u2713 The film is built \u2014 all ${plannedNow} beats.`
+      : `\u2713 ${builtNow} of ${plannedNow} plan beats are on the canvas.`;
+    const summary = formatSpendSummary({ builtBeats: builtNow, totalBeats: plannedNow, spend, elapsedMs: Date.now() - (g.spendStartedAt ?? Date.now()) });
+    state().appendRailMessage('agent', builtLine + '\n\n' + formatPlanChecklist(flagged.flagged.length ? flagged.plan : plan) + criticNote + '\n\n' + summary + (voiceReady ? '\n\nPlay it from the top, export it, or ask me for edits beat by beat.' : '\n\nThe visual cut is ready; retry the pending voiceover before exporting with narration.'));
   };
 
   const runPlanDriver = async (fromN: number) => {
@@ -1888,7 +1917,12 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
             }
             if (liveNow.status !== 'complete') state().setImplementationPlan(withPlanStatus(liveNow, 'complete'), { summary: 'Implementation plan complete: every beat is on the canvas.' });
             const voiceReady = await completeBuildVoiceover(g);
-            state().appendRailMessage('agent', '✓ The film is built — all ' + liveNow.beats.length + ' beats.\n\n' + formatPlanChecklist(liveNow.status === 'complete' ? liveNow : { ...liveNow, status: 'complete' }) + (voiceReady ? '\n\nPlay it from the top, export it, or ask me for edits beat by beat.' : '\n\nThe visual cut is ready; retry the pending voiceover before exporting with narration.'));
+            const builtNow2 = state().activeProject?.doc.beats.length ?? 0;
+            const plannedNow2 = liveNow.beats.length;
+            const builtLine2 = builtNow2 >= plannedNow2
+              ? `✓ The film is built — all ${plannedNow2} beats.`
+              : `✓ ${builtNow2} of ${plannedNow2} plan beats are on the canvas.`;
+            state().appendRailMessage('agent', builtLine2 + '\n\n' + formatPlanChecklist(liveNow.status === 'complete' ? liveNow : { ...liveNow, status: 'complete' }) + (voiceReady ? '\n\nPlay it from the top, export it, or ask me for edits beat by beat.' : '\n\nThe visual cut is ready; retry the pending voiceover before exporting with narration.'));
             return;
           }
           n = nx.n;
@@ -1897,11 +1931,20 @@ export const AgentRailPanel: React.FC<{ planOnly?: boolean; driverOnly?: boolean
         lastBuiltN = n;
         // Batch / Quota-Saver (0.5.2): default mode carries up to 5 pending
         // SceneTree beats per request; Single-Beat keeps the legacy 1-beat path.
+        // 4: rejected beats are re-queued FIRST, carrying their exact validation
+        // error (plus a valid model3d schema when a 3D beat was rejected).
+        const pendingRetries = scopedRetryRef.current.filter((entry) => liveNow.beats.find((row) => row.n === entry.n)?.status === 'pending');
+        scopedRetryRef.current = pendingRetries;
+        const retryNotes = pendingRetries.length
+          ? `SCOPED RETRY — build these rejected beats BEFORE any new beat; fix the exact error and do not change their ids:\n${pendingRetries.map((entry) => `- beat ${entry.n}: ${entry.reason}`).join('\n')}${pendingRetries.some((entry) => /model3d|3d|assembly|parametric|voxel|primitive/i.test(entry.reason)) ? `\n${MODEL3D_SCHEMA_SNIPPET}` : ''}`
+          : '';
+        const joinNotes = (base: string) => [base, retryNotes].filter(Boolean).join('\n\n');
         const batchNs = state().quotaBuildMode === 'batch' ? collectPendingBatch(liveNow, n) : [n];
         const builtNs = batchNs.length > 1
-          ? await buildBeatBatch(g, batchNs, boundary.notes)
-          : (await buildOnePlanBeat(g, n, boundary.notes)) === 'committed' ? [n] : null;
+          ? await buildBeatBatch(g, batchNs, joinNotes(boundary.notes))
+          : (await buildOnePlanBeat(g, n, joinNotes(boundary.notes))) === 'committed' ? [n] : null;
         if (!builtNs?.length) return;
+        if (builtNs.length) scopedRetryRef.current = scopedRetryRef.current.filter((entry) => !builtNs.includes(entry.n));
         // Driver liveness is "not stopped, not superseded, same project" —
         // never transaction currency: a beat commit closes the transaction
         // by design, so judging currency here would read every successful

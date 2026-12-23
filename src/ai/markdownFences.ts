@@ -16,7 +16,9 @@ export function readMarkdownFences(text: string): MarkdownFence[] {
       }
       continue;
     }
-    if (tail && !/^[\w-]+(?:\s+.*)?$/.test(tail)) continue;
+    // F10 (v0.14.05): models emit `js,` / `js /` / `ts;` as the fence tag —
+    // trailing punctuation after the language token must not drop the fence.
+    if (tail && !/^[\w-]+[,;.]*\s*(?:.*)?$/.test(tail)) continue;
     if (run[0] === '`' && tail.includes('`')) continue;
     open = { marker: run, tag: tail.split(/\s+/)[0] ?? '', start, contentStart: start + match[0].length };
   }

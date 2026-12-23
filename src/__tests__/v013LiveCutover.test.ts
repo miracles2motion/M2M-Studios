@@ -20,6 +20,7 @@ import { isDailyQuotaFailure } from '../ai/providerErrors';
 import {
   addSpend,
   BUILD_BATCH_SIZE,
+  BUILD_BATCH_SIZE_TURBO,
   emptyBuildSpend,
   estimateBuildSpend,
   formatLiveSpend,
@@ -186,7 +187,9 @@ describe('v0.13 live cutover — Multi-Beat Batch Building (partial commits)', (
     expect(result!.doc.beats.find((beat) => beat.id === 'beat-1')!.layers.length).toBeGreaterThan(0);
     expect(result!.doc.beats.find((beat) => beat.id === 'beat-2')!.layers.length).toBeGreaterThan(0);
     expect(result!.doc.beats.find((beat) => beat.id === 'beat-3')!.layers).toHaveLength(0);
-    expect(BUILD_BATCH_SIZE).toBe(5);
+    // v0.14.05: the Quota-Saver batch default dropped5 → 3 beats per call.
+    expect(BUILD_BATCH_SIZE).toBe(3);
+    expect(result!.ok.length + result!.failed.length).toBe(planBeats.length);
   });
 });
 
@@ -215,11 +218,14 @@ describe('v0.13 live cutover — smart 429 quota classifier', () => {
 });
 
 describe('v0.13 live cutover — honest token/request HUD', () => {
-  it('estimates a 10-beat Batch film at 4 requests and formats live + summary strings', () => {
+  it('estimates a 10-beat Batch film at 6 requests and formats live + summary strings', () => {
     const batch = estimateBuildSpend({ beatCount: 10, mode: 'batch', visionCritic: true });
-    expect(batch.requests).toBe(4); // 2 batch builds + critic + repair budget
+    // v0.14.05: 4 batch builds (3 beats/call) + critic + repair budget.
+    expect(batch.requests).toBe(6);
     expect(batch.line).toContain('Batch / Quota-Saver');
-    expect(batch.line).toContain('4 requests');
+    expect(batch.line).toContain('6 requests');
+    // The 5-beat turbo packs the same film into 2 builds + critic + repair.
+    expect(estimateBuildSpend({ beatCount: 10, mode: 'batch', visionCritic: true, batchSize: BUILD_BATCH_SIZE_TURBO }).requests).toBe(4);
 
     const single = estimateBuildSpend({ beatCount: 10, mode: 'single', visionCritic: false });
     expect(single.requests).toBe(10);

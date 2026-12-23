@@ -24,9 +24,19 @@ export const GLOBAL_LAYER_ID_PREFIX = 'global:';
 const EXCLUDED_KINDS = new Set<StageLayer['kind']>(['model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'cursor', 'connector']);
 
 /** Semantic global chrome roles are mutually exclusive (a folio containing beat tokens is a counter). */
-export function globalChromeRole(layer: { id?: string; name?: string; text?: string; kind?: string; componentRef?: string; componentId?: string; groupId?: string; metricLabel?: string; metricValue?: string }): 'brand' | 'counter' | undefined {
+export function globalChromeRole(layer: { id?: string; name?: string; text?: string; kind?: string; componentRef?: string; componentId?: string; componentSourceId?: string; groupId?: string; metricLabel?: string; metricValue?: string }): 'brand' | 'counter' | undefined {
   if (layer.kind !== 'text' && layer.kind !== 'metric') return undefined;
-  const key = `${layer.id ?? ''} ${layer.name ?? ''} ${layer.text ?? ''} ${layer.metricLabel ?? ''} ${layer.metricValue ?? ''} ${layer.componentRef ?? ''} ${layer.componentId ?? ''} ${layer.groupId ?? ''}`;
+  // v0.14.05 (3A): chrome classification reads a layer's OWN identity only.
+  // `componentId` (`atelier-masthead-lockup`) and `groupId` are instance scope,
+  // and a recipe-derived `name` ("Atelier Masthead Lockup 1") is a label, not
+  // chrome — keying on them pruned EVERY child of a SkillComponent the moment
+  // the film had a global brand layer. The authored part id (after `__`),
+  // `componentRef` (`swiss-folio-tag`) and `componentSourceId` still count.
+  const ownId = layer.componentId && layer.id && layer.id.includes('__')
+    ? layer.id.slice(layer.id.lastIndexOf('__') + 2)
+    : layer.id ?? '';
+  const ownName = layer.componentId ? '' : layer.name ?? '';
+  const key = `${ownId} ${ownName} ${layer.text ?? ''} ${layer.metricLabel ?? ''} ${layer.metricValue ?? ''} ${layer.componentRef ?? ''} ${layer.componentSourceId ?? ''}`;
   if (/counter|chapter|beat[-_ ]?number|telemetry|fps|beat\.(?:index|total|sectionLabel)/i.test(key)) return 'counter';
   if (/brand|folio|series|masthead/i.test(key)) return 'brand';
   return undefined;

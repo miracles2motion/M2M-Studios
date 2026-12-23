@@ -151,7 +151,9 @@ describe('Phase 1 Gate 1 — responsive SceneTree compiler + HeroCanvas', () => 
       // HeroCanvas beats carry grouped vector/3D layers under hero:<beat>:<canvas>.
       const b3 = finalDoc.beats.find((beat) => beat.id === 'b3')!;
       expect(b3.layers.some((layer) => layer.groupId === 'hero:b3:b3-hero' && layer.kind === 'vector')).toBe(true);
-      expect(b3.layers.some((layer) => layer.shapeKind === 'frameBox')).toBe(true);
+      // v0.14.05 (3B): the HeroCanvas is an INVISIBLE bounds box — no stroked
+      // `frameBox` artboard layer is emitted; `hero:<beat>:<canvas>` carries it.
+      expect(b3.layers.some((layer) => layer.shapeKind === 'frameBox' && /^hero:/.test(layer.groupId ?? ''))).toBe(false);
       const b4 = finalDoc.beats.find((beat) => beat.id === 'b4')!;
       expect(b4.layers.some((layer) => layer.kind === 'model3d' && layer.groupId === 'hero:b4:b4-hero')).toBe(true);
       const b6 = finalDoc.beats.find((beat) => beat.id === 'b6')!;

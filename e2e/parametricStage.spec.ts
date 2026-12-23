@@ -162,6 +162,15 @@ test('ParametricScript3D showcase: zero GLB-upload placeholders, live WebGL tele
   //    (the 45-frame sampler has fired at least once during the run).
   await expect.poll(() => telemetryHits(page), { timeout: 60_000 }).toBeGreaterThan(0);
 
+  // 4b. Item 1 (v0.14.6): Beat 3 must actually carry the `physicalSky`
+  // environment on its layers — the beat id alone proves nothing.
+  const beat3HasPhysicalSky = await page.evaluate(() => {
+    const doc = window.parametricStudioStore.getState().activeProject?.doc;
+    const beat = (doc?.beats ?? []).find((entry: { id: string }) => entry.id === 'beat-3-physical-sky');
+    return (beat?.layers ?? []).some((layer: { envPreset?: string }) => layer.envPreset === 'physicalSky');
+  });
+  expect(beat3HasPhysicalSky).toBe(true);
+
   // 4. Beat 4 pre-flight: near_miss + missed_cut surface in the Props Inspector.
   // Playback can loop past the last beat — pin the beat first, then the layer
   // (selectLayer also flips the inspector tab to properties on both layouts).
