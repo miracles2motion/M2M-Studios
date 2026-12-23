@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import type { CameraStop } from '../types/motionDoc';
 import { evaluateLayerEasingCurve } from './physics';
+import { arcLengthLocalParam } from './cameraRigV2';
 
 /** Legacy fg camera rig numbers (three.PerspectiveCamera near/far) when planes are absent. */
 export const LEGACY_CAMERA_NEAR = 0.1;
@@ -131,6 +132,14 @@ export function withStopDefaults(
 export function sampleCameraStops(
   stops: readonly ResolvedCameraStop[],
   progress: number,
+  /**
+   * Wave 3C §Body (W3-G4): `arcLength` re-parameterizes each segment by arc
+   * length so a multi-stop flythrough glides at constant speed instead of
+   * braking at every interior waypoint. `perSegment` is the legacy mapping
+   * (index-space parameter) and stays the default for direct callers so
+   * existing unit expectations are unchanged.
+   */
+  timing: 'arcLength' | 'perSegment' = 'perSegment',
 ): SampledStopPose | null {
   if (stops.length < 2) return null;
   const p = clamp01(progress);
@@ -146,7 +155,8 @@ export function sampleCameraStops(
 
   const points: Vec3[] = stops.map((s) => [s.position.x, s.position.y, s.position.z]);
   const curve = buildStopCurve(points);
-  const param = Math.min(1, Math.max(0, (seg + u) / (stops.length - 1)));
+  const local = timing === 'arcLength' ? arcLengthLocalParam(points, seg, u) : u;
+  const param = Math.min(1, Math.max(0, (seg + local) / (stops.length - 1)));
   const sampled = curve.getPoint(param);
   const position: Vec3 = [sampled.x, sampled.y, sampled.z];
 

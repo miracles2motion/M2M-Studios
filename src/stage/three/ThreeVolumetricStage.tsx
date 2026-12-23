@@ -15,10 +15,11 @@ import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
 import { takeWasmFallbackWarnings } from './wasmFallback';
 import { showAppToast } from '../../shell/appToast';
-import { applyEnvironmentToGroup, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes, type ReflectionEnvPreset } from './materials3d';
-import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from './sceneRig3d';
+import { acquireStudioEnvRT, applyEnvironmentToGroup, disposeProceduralEnvMaps, envIntensityValue, getProceduralStudioEnvMap, layerReflectionPreset, reflectionEnvKey, releaseStudioEnvRTs, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes, type ReflectionEnvPreset } from './materials3d';
+import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, heroBoundingRadius, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, resolveLightingRig } from './sceneRig3d';
 import { focalVerticalFovDeg } from '../cameraEvaluator';
 import { cameraWantsMacroFrustum, resolveCameraPlanes } from '../macroCamera3d';
+import { evaluateCameraAt, snapshotFromObjects, type CameraClearanceIssue } from '../cameraRigV2';
 import { resolveCameraRefWorld, resolveCameraSpaceMatrix, resolveCameraStopList, resolveRefWorldData } from './cameraStops3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
@@ -26,9 +27,14 @@ import { disposeSsao, renderForegroundPass } from './ssao3d';
 import { disposeObject3dResources } from './dispose3d';
 import { getChromePerfPreference, getChromeTierProfile, onChromePerfPreferenceChange, probeWebGlCapabilities, resolveChromePerfTier } from '../chromePerfTier';
 import { deriveMotionFrame, posterizedPlayhead } from '../playbackFrame';
+import { compileParametric, preloadParametricScripts } from '../../parametric/sceneBridge';
+import { applyToneMapping } from './toneMapping3d';
 import { resolveAccessibleStagePalette } from '../stageContrast';
 
 type SplatModule = typeof import('./splatBackground3d');
+
+/** Rolling window for the p50/p95/max frame-time telemetry (W3-G3). */
+const FRAME_SAMPLE_WINDOW = 120;
 
 /** jsdom never runs WebGL — the stage keeps the React-prop frame path there. */
 const isJsdomStage = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
@@ -56,40 +62,22 @@ interface SyncFrame {
 type PooledGl = { canvas: HTMLCanvasElement; renderer: THREE.WebGLRenderer };
 let pooledGl: PooledGl | null = null;
 
-/** PMREM bakes keyed by reflectionKey — owned by the pooled renderer (never disposed per-mount). */
-const pmremEnvCache = new Map<string, THREE.WebGLRenderTarget>();
-const PMREM_CACHE_MAX = 8;
-
+/** Wave 3A §1.2: the shared (renderer, preset + bounce) PMREM cache. */
 function acquireEnvRT(
   renderer: THREE.WebGLRenderer,
-  key: string,
+  _key: string,
   env: Exclude<ReflectionEnvPreset, 'none'>,
   bounce: Parameters<typeof getProceduralStudioEnvMap>[1]
 ): THREE.WebGLRenderTarget {
-  const hit = pmremEnvCache.get(key);
-  if (hit) {
-    // LRU touch so hot environments survive eviction pressure.
-    pmremEnvCache.delete(key);
-    pmremEnvCache.set(key, hit);
-    return hit;
-  }
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
-  const rt = pmrem.fromEquirectangular(getProceduralStudioEnvMap(env, bounce));
-  pmrem.dispose();
-  pmremEnvCache.set(key, rt);
-  while (pmremEnvCache.size > PMREM_CACHE_MAX) {
-    const oldest = pmremEnvCache.keys().next().value as string;
-    pmremEnvCache.get(oldest)?.dispose();
-    pmremEnvCache.delete(oldest);
-  }
-  return rt;
+  return acquireStudioEnvRT(renderer, env, bounce);
 }
 
-/** Context loss invalidates every cached render target. */
-function invalidatePmremCache(): void {
-  for (const rt of pmremEnvCache.values()) rt.dispose();
-  pmremEnvCache.clear();
+/** Context loss invalidates every cached render target + source equirect. */
+function invalidatePmremCache(renderer?: THREE.WebGLRenderer, disposeSources = false): void {
+  if (renderer) releaseStudioEnvRTs(renderer);
+  // Source equirects are CPU-side and shared: only drop them when the whole
+  // pool is going away (a bare context loss re-uploads them on restore).
+  if (disposeSources) disposeProceduralEnvMaps();
 }
 
 interface ThreeVolumetricStageProps {
@@ -115,9 +103,23 @@ interface ThreeVolumetricStageProps {
    */
   externalClock?: { timeSec: number };
   aboveCanvas?: React.RefObject<HTMLCanvasElement | null>;
-  onFrameSample?: (frameTimeMs: number, drawCalls: number, triangles: number) => void;
+  onFrameSample?: (
+    frameTimeMs: number,
+    drawCalls: number,
+    triangles: number,
+    telemetry?: {
+      geometries: number;
+      textures: number;
+      frame0Ms: number;
+      frameP50Ms: number;
+      frameP95Ms: number;
+      frameMaxMs: number;
+    }
+  ) => void;
   /** v0.12.12 Part 1.1: non-fatal WASM fallback notices (splat/physics) forwarded to diagnostics. */
   onWasmFallback?: (message: string) => void;
+  /** Wave 3C (W3-G5): `clearance()` linter hits, forwarded to diagnostics. */
+  onCameraCollision?: (issues: CameraClearanceIssue[]) => void;
 }
 
 /**
@@ -144,6 +146,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   aboveCanvas,
   onFrameSample,
   onWasmFallback,
+  onCameraCollision,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   /** React-owned mount point for the pooled (imperatively managed) canvas. */
@@ -153,6 +156,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   freeOrbitRef.current = freeOrbit;
   const [orbitTick, setOrbitTick] = useState(0);
   const [assetRevision, setAssetRevision] = useState(0);
+  /** Wave 3B: frame-time ring buffer for p50/p95/max telemetry. */
+  const frameStatsRef = useRef<{ frame0Ms: number | null; samples: number[] }>({ frame0Ms: null, samples: [] });
+
   const [engineRevision, setEngineRevision] = useState(0);
   const [contextLost, setContextLost] = useState(false);
   const [perfTick, setPerfTick] = useState(0);
@@ -195,6 +201,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const nextActive = target.layers.filter(
         (l) => l.kind === 'model3d' && (l.assembly3d !== 'CustomGlb' || Boolean(l.glbDataUrl))
       );
+      // Part 0.5: queue the lookahead beat's parametric scripts immediately so
+      // the build below (and the cut itself) is a worker-cache hit.
+      for (const l of nextActive) {
+        if (l.assembly3d === 'ParametricScript3D' && l.parametricScript3d) {
+          void compileParametric(l.parametricScript3d).catch(() => undefined);
+        }
+      }
       for (const rawLayer of nextActive) {
         if (rawLayer.assembly3d === 'CustomGlb') {
           if (rawLayer.glbDataUrl) void preloadUserGlb(rawLayer.glbDataUrl).catch(() => undefined);
@@ -223,6 +236,25 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           eng.fgScene.add(group);
           parked.push(group);
         }
+        // W3-G3: off-main-thread shader compile. `compileAsync` is preferred
+        // (it does not block the frame); contexts without it fall back to the
+        // synchronous compile below.
+        try {
+          const maybeAsync = eng.renderer as THREE.WebGLRenderer & {
+            compileAsync?: (scene: THREE.Object3D, camera: THREE.Camera) => Promise<void>;
+          };
+          if (typeof maybeAsync.compileAsync === 'function') {
+            void maybeAsync
+              .compileAsync(eng.fgScene, eng.fgCamera)
+              .catch(() => undefined)
+              .finally(() => {
+                for (const group of parked) eng.fgScene.remove(group);
+              });
+            return;
+          }
+        } catch {
+          // fall through to the synchronous compile
+        }
         try {
           eng.renderer.compile(eng.fgScene, eng.fgCamera);
         } catch {
@@ -235,6 +267,27 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     return () => window.removeEventListener('m2m:prewarm-beat', onPrewarm);
     // tierProfile is derived from the chrome perf preference (stable per session).
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, contextLost]);
+  /**
+   * Part 0.5 (W3-G0): eager worker pre-compile. Every ParametricScript3D
+   * script in the document is queued to the compile worker the moment the
+   * stage mounts (project open), so Beat N+1 is a cache hit at the cut instead
+   * of a pending empty group — the live audit saw `triangles: 10` for ~2 s on
+   * Beat 2's first pass. Safe to call repeatedly: the compile cache is keyed
+   * by source.
+   */
+  useEffect(() => {
+    if (contextLost) return;
+    void preloadParametricScripts(doc).catch(() => undefined);
+    // W3-G3: non-blocking shader pre-compile on project mount (the lookahead
+    // path pre-compiles Beat N+1 separately).
+    const eng = engineRef.current;
+    const maybeAsync = eng?.renderer as (THREE.WebGLRenderer & {
+      compileAsync?: (scene: THREE.Object3D, camera: THREE.Camera) => Promise<void>;
+    }) | undefined;
+    if (maybeAsync && typeof maybeAsync.compileAsync === 'function') {
+      void maybeAsync.compileAsync(eng!.fgScene, eng!.fgCamera).catch(() => undefined);
+    }
   }, [doc, contextLost]);
   // Warm the Rapier pre-bake for physicsSettle swarms in this beat; a re-render picks up the settled positions.
   const settleKey = beat.layers.filter(isSettleSwarmLayer).map((l) => `${l.particleCount}:${l.vectorSeed || 1}`).join('|');
@@ -317,7 +370,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         pooledGl = { canvas, renderer };
       } else if (!pooledGl.canvas.isConnected) {
         // Idle but dead (context lost without restore) — replace the pool.
-        invalidatePmremCache();
+        invalidatePmremCache(pooledGl.renderer, true);
         pooledGl.renderer.dispose();
         pooledGl = { canvas, renderer };
       }
@@ -335,7 +388,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
-      invalidatePmremCache(); // GPU render targets die with the context
+      invalidatePmremCache(renderer); // GPU render targets die with the context
       setContextLost(true);
     };
     const onContextRestored = () => {
@@ -351,8 +404,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     renderer.setPixelRatio(initDpr);
     renderer.shadowMap.enabled = initialTier.shadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    // Wave 3A §1.1 (W3-G1): AgX by default, `aces`/`neutral`/`none` on request.
+    applyToneMapping(renderer, doc.background);
     renderer.autoClear = false;
     // v0.12.12 Part 2.8: accumulate draw-call/triangle stats across every pass
     // of a frame (bg world, foreground, above-3d composite). autoReset's
@@ -472,7 +525,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       if (canvasRef.current === canvas) canvasRef.current = null;
       if (pooledGl?.renderer === renderer) {
         if (renderer.getContext().isContextLost()) {
-          invalidatePmremCache();
+          invalidatePmremCache(renderer, true);
           renderer.dispose();
           pooledGl = null;
         }
@@ -627,10 +680,52 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       lookAtTarget: lookAtTargetLive,
       spaceMatrix,
     });
+    // Wave 3C: the ONE pure CameraRig v2 evaluator (frameTarget aim, causal
+    // lag, handheld drift, auto planes, Rule-of-Thirds offset, clearance).
+    // Built only when a CameraRig v2 feature is authored, so legacy beats keep
+    // the exact legacy pose path.
+    const camRig = beat.camera;
+    const needsRigV2 = Boolean(
+      camRig?.frameTarget ||
+        camRig?.handheldRig ||
+        camRig?.screenOffset ||
+        camRig?.collisionAvoidance ||
+        camRig?.lookAtTarget?.lagSec ||
+        camRig?.focusTarget?.lagSec
+    );
+    const rigV2 = needsRigV2
+      ? evaluateCameraAt({
+          doc,
+          beatIndex: Math.max(0, doc.beats.findIndex((b) => b.id === beat.id)),
+          localTimeSec: localSec,
+          snapshot: snapshotFromObjects([...layersGroup.children]),
+          aspect,
+          body: {
+            position: pose.position,
+            rollDeg: camRollDeg,
+            focalMm: pose.focalMm,
+            dof: pose.dof,
+            aperture: pose.aperture,
+          },
+          aim: target,
+        })
+      : null;
+    if (rigV2 && rigV2.clearance.length > 0) onCameraCollision?.(rigV2.clearance);
+    const camPosition = rigV2 ? rigV2.position : pose.position;
+    const camTarget = rigV2 ? rigV2.target : target;
     if (!freeOrbit) {
-      fgCamera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+      fgCamera.position.set(camPosition[0], camPosition[1], camPosition[2]);
       fgCamera.up.set(pose.up[0], pose.up[1], pose.up[2]);
-      fgCamera.lookAt(target[0], target[1], target[2]);
+      fgCamera.lookAt(camTarget[0], camTarget[1], camTarget[2]);
+      // Rule-of-Thirds composition offset (stage percent -> view offset px).
+      if (rigV2?.screenOffset) {
+        const [sx, sy] = rigV2.screenOffset;
+        const w = fgCamera.aspect >= 1 ? 1000 : Math.round(1000 * fgCamera.aspect);
+        const h = fgCamera.aspect >= 1 ? Math.round(1000 / fgCamera.aspect) : 1000;
+        fgCamera.setViewOffset(w, h, (sx / 100) * w, (sy / 100) * h, w, h);
+      } else {
+        fgCamera.clearViewOffset();
+      }
     } else {
       orbitControlsRef.current?.update();
     }
@@ -645,7 +740,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     keyLight.intensity = lighting.keyIntensity;
     // Phase 2c fidelity knobs (first model3d layer wins; defaults = legacy).
     const fidLayer = beat.layers.find((l) => l.kind === 'model3d' && (l.exposure3d !== undefined || l.keyLightIntensity3d !== undefined || l.shadowSoftness3d !== undefined));
-    renderer.toneMappingExposure = fidLayer?.exposure3d ?? 1.06;
+    applyToneMapping(renderer, doc.background, fidLayer?.exposure3d);
     if (fidLayer?.keyLightIntensity3d !== undefined) keyLight.intensity = fidLayer.keyLightIntensity3d;
     keyLight.shadow.radius = fidLayer?.shadowSoftness3d ?? 1;
     keyLight.position.set(lighting.keyPosition[0], lighting.keyPosition[1], lighting.keyPosition[2]);
@@ -894,11 +989,18 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       }
       const floorVisible = shadowFloor.visible;
       if (above) shadowFloor.visible = false;
-      if (above) renderer.setClearColor('#000000', 0);
+      // Part 0.3 (W3-G0): the clear pass is explicit every frame. A stale
+      // opaque silhouette clear (flashNegative / flatSilhouette) used to paint
+      // an opaque wall straight over the physical-sky dome. The default clear
+      // stays transparent so the dome owns the backdrop; only an explicit
+      // silhouette state may go opaque.
+      if (silState === 'flashNegative') renderer.setClearColor('#FFFFFF', 0.94);
+      else if (silState === 'flatSilhouette') renderer.setClearColor('#05060A', 0.92);
+      else renderer.setClearColor('#000000', 0);
       renderer.clear(true, true, true);
       if (!above && (worldOn || splatOn || skyOn)) { renderer.render(bgScene, bgCamera); renderer.clearDepth(); }
       fitDirectionalShadowFrustum(keyLight, layersGroup);
-      renderForegroundPass(renderer, fgScene, fgCamera, tierProfile.ssao ? (doc.background.postFx?.ssao ?? 0) : 0, tierProfile.ssao ? (doc.background.postFx?.bloom ?? 0) : 0);
+      renderForegroundPass(renderer, fgScene, fgCamera, tierProfile.ssao ? (doc.background.postFx?.ssao ?? 0) : 0, tierProfile.ssao ? (doc.background.postFx?.bloom ?? 0) : 0, doc.background.postFx?.bloomThreshold, heroBoundingRadius(layersGroup));
       if (above) shadowFloor.visible = floorVisible;
       if (split) for (const [id, wasVisible] of visibility) {
         const entry = layerCache.get(id);
@@ -935,8 +1037,24 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
     const frameMs = Number((performance.now() - t0).toFixed(2));
     sampleCounterRef.current += 1;
+    // Wave 3B (W3-G3): frame-time distribution + GPU resource counters.
+    if (frameStatsRef.current.frame0Ms === null) frameStatsRef.current.frame0Ms = frameMs;
+    frameStatsRef.current.samples.push(frameMs);
+    if (frameStatsRef.current.samples.length > FRAME_SAMPLE_WINDOW) {
+      frameStatsRef.current.samples.shift();
+    }
     if (onFrameSample && sampleCounterRef.current % 45 === 1) {
-      onFrameSample(frameMs, renderer.info.render.calls, renderer.info.render.triangles);
+      const stats = frameStatsRef.current;
+      const sorted = [...stats.samples].sort((a, b) => a - b);
+      const at = (q: number) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : frameMs;
+      onFrameSample(frameMs, renderer.info.render.calls, renderer.info.render.triangles, {
+        geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures,
+        frame0Ms: stats.frame0Ms ?? frameMs,
+        frameP50Ms: at(0.5),
+        frameP95Ms: at(0.95),
+        frameMaxMs: sorted.length ? sorted[sorted.length - 1] : frameMs,
+      });
     }
   }, [
     assetRevision,

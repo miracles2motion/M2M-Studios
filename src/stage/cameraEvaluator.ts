@@ -16,6 +16,13 @@ export interface CameraMoveFrame {
   tyPct: number;
   rotYAddDeg: number;
   focalMul: number;
+  /** Wave 3C (W3-G6): authored `camera2dPath.rotXDeg` (2.5D tilt). */
+  rotXAddDeg?: number;
+  /** Wave 3C (W3-G6): authored `camera2dPath.rotZDeg` (Dutch roll). */
+  rotZAddDeg?: number;
+  /** Wave 3C (W3-G6): authored `camera2dPath.followTarget` pan in stage %. */
+  followXpct?: number;
+  followYpct?: number;
 }
 
 /** CSS perspective (px) for a 36mm-full-frame-equivalent focal length. */
@@ -25,6 +32,28 @@ export function focalToPerspectivePx(focalMm: number, stageWidthPx: number): num
 }
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
+/** Linear-lerp two optional stop scalars; both absent stays absent. */
+function lerpOpt(a: number | undefined, b: number | undefined, t: number): number | undefined {
+  if (a === undefined && b === undefined) return undefined;
+  return (a ?? 0) + ((b ?? 0) - (a ?? 0)) * t;
+}
+
+/**
+ * Wave 3C (W3-G6): `camera2dPath.followTarget` — pan the stage so the named
+ * layer stays centred (its authored x/y in stage percent, offset by half a
+ * stage so "centre" reads naturally). Absent ref -> identity (0, 0).
+ */
+export function followTargetPct(
+  beat: BeatNode,
+  follow: string | undefined,
+  _localSec: number
+): { x: number; y: number } {
+  if (!follow) return { x: 0, y: 0 };
+  const layer = beat.layers.find((l) => l.id === follow);
+  if (!layer) return { x: 0, y: 0 };
+  return { x: 50 - layer.x, y: 50 - layer.y };
+}
 
 export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMoveFrame {
   const camera = beat.camera;
@@ -39,11 +68,31 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
     const stops = [...camera.camera2dPath].sort((a, b) => a.atPct - b.atPct);
     if (raw <= stops[0].atPct) {
       const s = stops[0];
-      return { scaleMul: s.zoom, txPct: s.panXPct, tyPct: s.panYPct, rotYAddDeg: s.rotYDeg ?? 0, focalMul: 1 };
+      return {
+        scaleMul: s.zoom,
+        txPct: s.panXPct,
+        tyPct: s.panYPct,
+        rotYAddDeg: s.rotYDeg ?? 0,
+        focalMul: 1,
+        rotXAddDeg: s.rotXDeg,
+        rotZAddDeg: s.rotZDeg,
+        followXpct: followTargetPct(beat, s.followTarget, 0).x,
+        followYpct: followTargetPct(beat, s.followTarget, 0).y,
+      };
     }
     const last = stops[stops.length - 1];
     if (raw >= last.atPct) {
-      return { scaleMul: last.zoom, txPct: last.panXPct, tyPct: last.panYPct, rotYAddDeg: last.rotYDeg ?? 0, focalMul: 1 };
+      return {
+        scaleMul: last.zoom,
+        txPct: last.panXPct,
+        tyPct: last.panYPct,
+        rotYAddDeg: last.rotYDeg ?? 0,
+        focalMul: 1,
+        rotXAddDeg: last.rotXDeg,
+        rotZAddDeg: last.rotZDeg,
+        followXpct: followTargetPct(beat, last.followTarget, duration).x,
+        followYpct: followTargetPct(beat, last.followTarget, duration).y,
+      };
     }
     for (let i = 0; i < stops.length - 1; i++) {
       const a = stops[i];
@@ -56,12 +105,19 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
         const t = b.spring || b.bezier
           ? evaluateLayerEasingCurve(segEase as never, segRaw * span * duration, span * duration, false, b.bezier, b.spring)
           : applyMotionEasing(segEase as never, segRaw, span * duration);
+        // Wave 3C (W3-G6): tilt/roll + auto-follow pan ride the same eased
+        // segment so the whole path stays continuous across stops.
+        const follow = followTargetPct(beat, b.followTarget, localSec);
         return {
           scaleMul: a.zoom + (b.zoom - a.zoom) * t,
           txPct: a.panXPct + (b.panXPct - a.panXPct) * t,
           tyPct: a.panYPct + (b.panYPct - a.panYPct) * t,
           rotYAddDeg: (a.rotYDeg ?? 0) + ((b.rotYDeg ?? 0) - (a.rotYDeg ?? 0)) * t,
           focalMul: 1,
+          rotXAddDeg: lerpOpt(a.rotXDeg, b.rotXDeg, t),
+          rotZAddDeg: lerpOpt(a.rotZDeg, b.rotZDeg, t),
+          followXpct: follow.x,
+          followYpct: follow.y,
         };
       }
     }
@@ -176,13 +232,27 @@ export function evaluateCursorFollowZoom(beat: BeatNode, localSec: number): Came
 
 /** Layer a follow-zoom frame over a base camera move frame (Stage + export). */
 export function combineCameraFrames(base: CameraMoveFrame, overlay: CameraMoveFrame): CameraMoveFrame {
+  const rotXAddDeg = addOpt(base.rotXAddDeg, overlay.rotXAddDeg);
+  const rotZAddDeg = addOpt(base.rotZAddDeg, overlay.rotZAddDeg);
+  const followXpct = addOpt(base.followXpct, overlay.followXpct);
+  const followYpct = addOpt(base.followYpct, overlay.followYpct);
   return {
     scaleMul: base.scaleMul * overlay.scaleMul,
     txPct: base.txPct + overlay.txPct,
     tyPct: base.tyPct + overlay.tyPct,
     rotYAddDeg: base.rotYAddDeg + overlay.rotYAddDeg,
     focalMul: base.focalMul * overlay.focalMul,
+    ...(rotXAddDeg !== undefined ? { rotXAddDeg } : {}),
+    ...(rotZAddDeg !== undefined ? { rotZAddDeg } : {}),
+    ...(followXpct !== undefined ? { followXpct } : {}),
+    ...(followYpct !== undefined ? { followYpct } : {}),
   };
+}
+
+/** Sum two optional additive camera components (absent + absent = absent). */
+function addOpt(a: number | undefined, b: number | undefined): number | undefined {
+  if (a === undefined && b === undefined) return undefined;
+  return (a ?? 0) + (b ?? 0);
 }
 
 /** True when a camera move frame contributes no pan/zoom/rot (exact authored identity). */
@@ -192,7 +262,11 @@ export function isIdentityCameraMoveFrame(frame: CameraMoveFrame): boolean {
     Math.abs(frame.txPct) <= 1e-4 &&
     Math.abs(frame.tyPct) <= 1e-4 &&
     Math.abs(frame.rotYAddDeg) <= 1e-4 &&
-    frame.focalMul === 1
+    frame.focalMul === 1 &&
+    Math.abs(frame.rotXAddDeg ?? 0) <= 1e-4 &&
+    Math.abs(frame.rotZAddDeg ?? 0) <= 1e-4 &&
+    Math.abs(frame.followXpct ?? 0) <= 1e-4 &&
+    Math.abs(frame.followYpct ?? 0) <= 1e-4
   );
 }
 
@@ -222,7 +296,16 @@ export function cameraWantsPlane2d(input: {
   const pathAuthored =
     Array.isArray(path) &&
     path.length >= 2 &&
-    path.some((stop) => stop.zoom !== 1 || (stop.panXPct ?? 0) !== 0 || (stop.panYPct ?? 0) !== 0 || (stop.rotYDeg ?? 0) !== 0);
+    path.some(
+      (stop) =>
+        stop.zoom !== 1 ||
+        (stop.panXPct ?? 0) !== 0 ||
+        (stop.panYPct ?? 0) !== 0 ||
+        (stop.rotYDeg ?? 0) !== 0 ||
+        (stop.rotXDeg ?? 0) !== 0 ||
+        (stop.rotZDeg ?? 0) !== 0 ||
+        Boolean(stop.followTarget)
+    );
   const cursorFollowZoomArmed = Boolean(input.camera.cursorFollowZoom?.enabled);
   return (
     input.renderMode === '2.5dSpatial' ||

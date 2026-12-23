@@ -132,6 +132,33 @@ export function vignetteGradient(strength: number): VignetteGradient {
   return { innerRadiusFactor: 0.35, outerRadiusFactor: 0.75, edgeAlpha: s * 0.85 };
 }
 
+/**
+ * Wave 3A §1.4 (W3-G1): dark-studio vignette. `obsidianInk` and
+ * `studioCycloramaDark` get the spec's `#050911` edge -> `#0E1624` centre
+ * instead of pure black, so the falloff reads as a lit cyclorama rather than
+ * a hole punched in the frame. Shared by the CSS overlay and the canvas
+ * export so both stay pixel-identical.
+ */
+export const DARK_STUDIO_VIGNETTE_EDGE: [number, number, number] = [5, 9, 17]; // #050911
+export const DARK_STUDIO_VIGNETTE_CENTER: [number, number, number] = [14, 22, 36]; // #0E1624
+
+export function darkStudioVignetteMood(mood: string | undefined | null): boolean {
+  return mood === 'obsidianInk' || mood === 'studioCycloramaDark';
+}
+
+export interface VignetteColors {
+  /** Centre stop (always alpha 0 — the tint only lives in the falloff). */
+  center: string;
+  /** Edge stop at full alpha; multiply by `vignetteGradient().edgeAlpha`. */
+  edge: [number, number, number];
+}
+
+export function vignetteColors(darkStudio: boolean): VignetteColors {
+  return darkStudio
+    ? { center: 'rgba(14, 22, 36, 0)', edge: DARK_STUDIO_VIGNETTE_EDGE }
+    : { center: 'rgba(0, 0, 0, 0)', edge: [0, 0, 0] };
+}
+
 export const GRAIN_TILE_SIZE = 96;
 export const GRAIN_SEED = 17;
 

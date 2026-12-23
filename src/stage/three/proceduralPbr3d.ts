@@ -102,6 +102,22 @@ export const PROCEDURAL_PBR_PRESETS: Record<string, ProceduralPreset> = {
   alpine: { pattern: 10, metallic: 0, roughness: 0.9, color: [0.14, 0.19, 0.07], color2: [0.34, 0.31, 0.28], bump: 0.4, scale: 0.5 },
   windows: { pattern: 11, metallic: 0, roughness: 0.8, color: [0.42, 0.41, 0.4], color2: [0.1, 0.13, 0.17], scale: 0.3, emissive: [1, 0.85, 0.62], emissionStrength: 2.5 },
   neon: { pattern: 0, metallic: 0, roughness: 0.5, color: [1, 1, 1], emissive: [1, 1, 1], emissionStrength: 5 },
+  // Wave 3A §1.4 (W3-G2): faceted-gem optical model — high IOR (1.77, the
+  // corundum/ruby value), full clearcoat, near-total transmission and a very
+  // short Beer's-law attenuation depth so the body colour reads as absorption
+  // rather than a flat tint. Colours are LINEAR sRGB.
+  gemstone: {
+    pattern: 0, metallic: 0, roughness: 0.02,
+    color: [0.85, 0.93, 0.96], clearcoat: 1, transmission: 0.9, ior: 1.77, depth: 0.02,
+  },
+  ruby: {
+    pattern: 0, metallic: 0, roughness: 0.02,
+    color: [0.271, 0.0079, 0.0152], clearcoat: 1, transmission: 0.9, ior: 1.77, depth: 0.02,
+  },
+  sapphire: {
+    pattern: 0, metallic: 0, roughness: 0.02,
+    color: [0.0048, 0.0478, 0.2624], clearcoat: 1, transmission: 0.9, ior: 1.77, depth: 0.02,
+  },
 };
 
 // ------------------------------------------------------------------ GLSL

@@ -1014,6 +1014,8 @@ export const pbrOverridesSchema = z.object({
       'steel', 'brushed_steel', 'chrome', 'aluminum', 'gold', 'brass', 'copper',
       'glass', 'water', 'plastic', 'rubber', 'ceramic', 'wood', 'oak', 'walnut',
       'marble', 'concrete', 'fabric', 'alpine', 'windows', 'neon',
+      // Wave 3A §1.4: faceted-gem optical preset (ior 1.77 / clearcoat / transmission).
+      'gemstone', 'ruby', 'sapphire',
     ])
     .optional(),
   pattern: z
@@ -1903,6 +1905,29 @@ export const cameraTargetRefSchema = z.object({
 });
 export type CameraTargetRef = z.infer<typeof cameraTargetRefSchema>;
 
+/**
+ * Wave 3C (CameraRig v2 §3.3): semantic auto-framing — aim the camera at a
+ * named layer/part from an azimuth/elevation so the subject fills `fillPct`
+ * of the frame (bounding-sphere fit, no authoring of camera positions).
+ */
+export const frameTargetSchema = z.object({
+  layerId: z.string().min(1).max(60),
+  partId: z.string().min(1).max(60).optional(),
+  fillPct: z.number().min(0.3).max(0.95).optional(),
+  azimuthDeg: z.number().min(-180).max(180),
+  elevationDeg: z.number().min(-89).max(89),
+  rollDeg: z.number().min(-45).max(45).optional(),
+});
+export type FrameTarget = z.infer<typeof frameTargetSchema>;
+
+/** Wave 3C §3.5: deterministic seeded 6-DOF handheld micro-drift. */
+export const handheldRigSchema = z.object({
+  intensity: z.number().min(0).max(1),
+  frequency: z.number().min(0.1).max(8).optional(),
+  seed: z.number().int().min(0).max(999999).optional(),
+});
+export type HandheldRig = z.infer<typeof handheldRigSchema>;
+
 /** Macro 3D (v0.13.5): one timed spline stop (2-16 per path). `atPct` must strictly increase. */
 export const cameraStopSchema = z.object({
   atPct: z.number().min(0).max(1),
@@ -1918,6 +1943,8 @@ export const cameraStopSchema = z.object({
   }).optional(),
   lookAtTarget: cameraTargetRefSchema.optional(),
   focusTarget: cameraTargetRefSchema.optional(),
+  /** Wave 3C §3.3: per-stop semantic auto-framing (wins over authored lookAt). */
+  frameTarget: frameTargetSchema.optional(),
   focalLengthMm: z.number().min(16).max(200).optional(),
   rollDeg: z.number().min(-45).max(45).optional(),
   aperture: z.number().min(1.2).max(16).optional(),
@@ -1985,10 +2012,17 @@ export const cameraRigSchema = z.object({
   // Camera 2.2 (video-shotcraft parity): optional multi-stop 2D/2.5D focus pan-zoom keyframes.
   camera2dPath: z.array(z.object({
     atPct: z.number().min(0).max(1),
-    zoom: z.number().min(0.6).max(3.2).default(1),
-    panXPct: z.number().min(-60).max(60).default(0),
-    panYPct: z.number().min(-60).max(60).default(0),
+    // Wave 3C §3.5 (W3-G6): unbounded 2D/2.5D camera — ±500 pan, 0.35..5 zoom.
+    zoom: z.number().min(0.35).max(5).default(1),
+    panXPct: z.number().min(-500).max(500).default(0),
+    panYPct: z.number().min(-500).max(500).default(0),
     rotYDeg: z.number().min(-24).max(24).default(0),
+    /** Pitch (Wave 3C §3.5): 2.5D tilt of the 2D plane. */
+    rotXDeg: z.number().min(-45).max(45).optional(),
+    /** Roll (Wave 3C §3.5). */
+    rotZDeg: z.number().min(-45).max(45).optional(),
+    /** Damped follow of a named layer (Wave 3C §3.5). */
+    followTarget: z.string().max(120).optional(),
     easing: layerEasingSchema.default('easeInOut'),
     bezier: easingBezierSchema.optional(),
     spring: springSpecSchema.optional(),
@@ -2016,6 +2050,23 @@ export const cameraRigSchema = z.object({
   focusTarget: cameraTargetRefSchema.extend({ lagSec: z.number().min(0).max(0.5).optional() }).optional(),
   // Macro 3D: timed stops take precedence over splinePoints / splineLookAt / splineFocalMm.
   splineStops: z.array(cameraStopSchema).min(2).max(16).optional(),
+  // ---- Wave 3C · CameraRig v2 (one unified pure evaluator) ----
+  // Body §3.2: uniform arc-length re-parameterization of splineStops so a
+  // multi-stop macro flythrough glides at constant speed instead of braking
+  // at every interior waypoint. Legacy docs keep per-segment timing.
+  splineTiming: z.enum(['arcLength', 'perSegment']).optional(),
+  // Body §3.2: inherit Beat N's exit pose/velocity and C1-blend into this beat.
+  inheritFromPreviousBeat: z.boolean().optional(),
+  // Aim §3.3: beat-level semantic auto-framing (resolved before interpolation).
+  frameTarget: frameTargetSchema.optional(),
+  // Aim §3.3: Rule-of-Thirds screen-space composition offset, in stage percent.
+  screenOffset: z.tuple([z.number().min(-40).max(40), z.number().min(-40).max(40)]).optional(),
+  // Lens §3.4: subtle focus breathing while racking focal length.
+  focusBreathing: z.number().min(0).max(1).optional(),
+  // Extensions §3.5: deterministic seeded handheld micro-drift.
+  handheldRig: handheldRigSchema.optional(),
+  // Extensions §3.5: camera-vs-mesh clearance guard behaviour.
+  collisionAvoidance: z.enum(['off', 'pushOut']).optional(),
 });
 export type CameraRig = z.infer<typeof cameraRigSchema>;
 
@@ -2469,6 +2520,11 @@ export const motionDocSchema = z.object({
       preset: backgroundPresetSchema.default('swissHairlineGrid'),
       stageMood: stageMoodSchema.default('warmPaper'),
       lightingRig: lightingRigSchema.default('softboxCyclorama'),
+      // Wave 3A §1.1 (W3-G1): studio colour engine. `agx` is the default for
+      // new/PBR scenes; legacy docs that explicitly authored `aces` keep it.
+      toneMapping: z.enum(['agx', 'aces', 'neutral', 'none']).optional(),
+      /** Wave 3A §1.1: maps to renderer.toneMappingExposure (0.2..3.0). */
+      exposure: z.number().min(0.2).max(3).optional(),
       // Alien-3D Phase 2 (2D-compatible post): vignette and film grain over the finished frame. Stage and export share the values. Bloom/SSAO are not here (WebGL pass, parity-gated).
       // Blueprint R7 / Pillar 5: procedural Gaussian splat background (Spark). Seeded, no file load.
       splatBackground: z.object({
@@ -2477,7 +2533,7 @@ export const motionDocSchema = z.object({
         spread: z.number().min(2).max(12).default(6),
         opacity: z.number().min(0).max(1).default(0.6),
       }).optional(),
-      postFx: z.object({ vignette: z.number().min(0).max(1).default(0), grain: z.number().min(0).max(1).default(0), bloom: z.number().min(0).max(1).default(0), ssao: z.number().min(0).max(1).default(0), filmLook: z.enum(['neutral', 'kodak2383Warm', 'fujiEternaSoft', 'bleachBypass', 'cyberHalation']).optional(), halation: z.number().min(0).max(1).optional(), chromaticAberration: z.number().min(0).max(1).optional(), temperature: z.number().min(-1).max(1).optional(), tint: z.number().min(-1).max(1).optional(), contrast: z.number().min(0).max(2).optional(), overlayFx: z.enum(['none', 'caustics', 'warmLightLeak', 'subtleScanlines']).optional() }).optional(),
+      postFx: z.object({ vignette: z.number().min(0).max(1).default(0), grain: z.number().min(0).max(1).default(0), bloom: z.number().min(0).max(1).default(0), bloomThreshold: z.number().min(0.5).max(3).optional(), ssao: z.number().min(0).max(1).default(0), filmLook: z.enum(['neutral', 'kodak2383Warm', 'fujiEternaSoft', 'bleachBypass', 'cyberHalation']).optional(), halation: z.number().min(0).max(1).optional(), chromaticAberration: z.number().min(0).max(1).optional(), temperature: z.number().min(-1).max(1).optional(), tint: z.number().min(-1).max(1).optional(), contrast: z.number().min(0).max(2).optional(), overlayFx: z.enum(['none', 'caustics', 'warmLightLeak', 'subtleScanlines']).optional() }).optional(),
       textZoneClearMask: z.boolean().default(true),
       counterLightTone: z.enum(['sand', 'sky', 'sage', 'brand', 'none']).default('brand'),
       floorReflection: z.boolean().default(false),
@@ -3399,13 +3455,20 @@ export type AIFlightEntry = z.infer<typeof aiFlightEntrySchema>;
 export const renderDiagnosticEntrySchema = z.object({
   projectId: z.string().optional(),
   at: z.number(),
-  kind: z.enum(['audio_sync_audit', 'mp4_export', 'transition_contact_sheet', 'webgl3d_telemetry', 'wasm_fallback']),
+  kind: z.enum(['audio_sync_audit', 'mp4_export', 'transition_contact_sheet', 'webgl3d_telemetry', 'wasm_fallback', 'camera_collision']),
   fps: z.number(),
   resolution: z.string(),
   durationMs: z.number(),
   frameTimeMs: z.number().optional(),
   drawCalls: z.number().optional(),
   triangles: z.number().optional(),
+  // Wave 3B (W3-G3): GPU resource + frame-time distribution telemetry.
+  geometries: z.number().optional(),
+  textures: z.number().optional(),
+  frame0Ms: z.number().optional(),
+  frameP50Ms: z.number().optional(),
+  frameP95Ms: z.number().optional(),
+  frameMaxMs: z.number().optional(),
   worstAudioOffsetMs: z.number().optional(),
   encoderUsed: z.enum(['webcodecs-hw', 'wasm-fallback']).optional(),
   warnings: z.array(z.string()),

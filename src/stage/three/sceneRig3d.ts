@@ -112,6 +112,8 @@ export interface CameraPoseInput {
    */
   stops?: readonly ResolvedCameraStop[];
   stopProgress?: number;
+  /** Wave 3C §Body (W3-G4): stop re-parameterization. Defaults to `arcLength`. */
+  splineTiming?: 'arcLength' | 'perSegment';
 }
 
 export interface CameraPose {
@@ -160,9 +162,10 @@ interface SampledStopExtras {
 function sampleStopPose(
   stops: readonly ResolvedCameraStop[] | undefined,
   progress: number,
+  timing: 'arcLength' | 'perSegment' = 'arcLength',
 ): { position: [number, number, number]; extras: SampledStopExtras } | null {
   if (!stops || stops.length < 2) return null;
-  const pose: SampledStopPose | null = sampleCameraStops(stops, progress);
+  const pose: SampledStopPose | null = sampleCameraStops(stops, progress, timing);
   if (!pose) return null;
   const targetRefResolved = stops.some((stop) => Boolean(stop.lookAtTarget && stop.lookAtWorld));
   return {
@@ -182,7 +185,7 @@ function sampleStopPose(
 
 /** Orbit pose (unchanged from the previous inline math), a centripetal spline pose, or macro stops. */
 export function resolveCameraPose(input: CameraPoseInput): CameraPose {
-  const stopPose = sampleStopPose(input.stops, input.stopProgress ?? input.localProgress);
+  const stopPose = sampleStopPose(input.stops, input.stopProgress ?? input.localProgress, input.splineTiming ?? 'arcLength');
   const rollDeg = stopPose?.extras.rollDeg ?? input.camRollDeg;
   const rollRad = THREE.MathUtils.degToRad(rollDeg);
   const up: [number, number, number] = [Math.sin(rollRad), Math.cos(rollRad), 0];
@@ -300,13 +303,27 @@ const shadowBoundsSize = new THREE.Vector3();
 const shadowBoundsCenter = new THREE.Vector3();
 
 /** Tightly fits the key directional light's shadow frustum around active 3D foreground geometry. */
+/**
+ * Wave 3A §1.4 (W3-G2): hero-fitted shadow frustum.
+ *
+ * The light shadow camera is fitted to the hero bounding box with 15% padding
+ * — tighter than the old `0.72 * extent` (and far tighter than the fixed
+ * 20-unit cube) — so PCF Soft resolves at 2048² instead of smearing. Depth
+ * bias follows the hero radius (`normalBias = 0.008 * r`) with a fixed
+ * `bias = -0.0002`, both clamped so a tiny hero can never self-shadow.
+ */
+export const SHADOW_FRUSTUM_PAD = 1.15;
+
 export function fitDirectionalShadowFrustum(keyLight: THREE.DirectionalLight, layersGroup: THREE.Group): void {
   if (!keyLight.castShadow || layersGroup.children.length === 0) return;
   shadowBoundsBox.setFromObject(layersGroup);
   if (shadowBoundsBox.isEmpty()) return;
   shadowBoundsBox.getSize(shadowBoundsSize);
   shadowBoundsBox.getCenter(shadowBoundsCenter);
-  const half = Math.max(2.5, Math.min(10, Math.max(shadowBoundsSize.x, shadowBoundsSize.y, shadowBoundsSize.z) * 0.72));
+  const half = Math.max(
+    2.5,
+    Math.min(10, (Math.max(shadowBoundsSize.x, shadowBoundsSize.y, shadowBoundsSize.z) * SHADOW_FRUSTUM_PAD) / 2)
+  );
   const cam = keyLight.shadow.camera;
   cam.left = -half;
   cam.right = half;
@@ -315,4 +332,23 @@ export function fitDirectionalShadowFrustum(keyLight: THREE.DirectionalLight, la
   cam.updateProjectionMatrix();
   keyLight.target.position.copy(shadowBoundsCenter);
   keyLight.target.updateMatrixWorld();
+  const heroRadius = Math.max(shadowBoundsSize.length() * 0.5, 0.1);
+  keyLight.shadow.bias = -0.0002;
+  keyLight.shadow.normalBias = Math.min(0.05, Math.max(0.004, 0.008 * heroRadius));
+}
+
+const heroRadiusBox = new THREE.Box3();
+const heroRadiusSize = new THREE.Vector3();
+
+/**
+ * Bounding radius of the hero assembly — the single scale every Wave 3A
+ * macro effect (shadow bias, SSAO radius) is expressed in. Returns the
+ * legacy-equivalent 24 when the group is empty so callers keep the old look.
+ */
+export function heroBoundingRadius(group: THREE.Object3D | null | undefined): number {
+  if (!group) return 24;
+  heroRadiusBox.setFromObject(group);
+  if (heroRadiusBox.isEmpty()) return 24;
+  heroRadiusBox.getSize(heroRadiusSize);
+  return Math.max(heroRadiusSize.length() * 0.5, 0.1);
 }

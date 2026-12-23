@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.14.07** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.08** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -827,7 +827,7 @@ Every value below is accepted by the live validator. If a value you need is abse
 - swarmTargetShape (9): `roundedCube` `sphere` `cylinder` `coin` `torus` `torusKnot` `capsule` `plane` `phone`
 - colorGradientAxis (5): `y` `x` `z` `diagonal` `normal`
 - envPreset (6): `studioSoftbox` `highContrastChrome` `warmEditorial` `darkNeon` `luxuryStripStudio` `physicalSky`
-- pbr.preset (21): `steel` `brushed_steel` `chrome` `aluminum` `gold` `brass` `copper` `glass` `water` `plastic` `rubber` `ceramic` `wood` `oak` `walnut` `marble` `concrete` `fabric` `alpine` `windows` `neon`
+- pbr.preset (24): `steel` `brushed_steel` `chrome` `aluminum` `gold` `brass` `copper` `glass` `water` `plastic` `rubber` `ceramic` `wood` `oak` `walnut` `marble` `concrete` `fabric` `alpine` `windows` `neon` `gemstone` `ruby` `sapphire`
 - pbr.pattern (12): `checker` `noise` `marble` `wood` `gradient` `brick` `voronoi` `wave` `stripes` `alpine` `windows` `ripple`
 - pbr.brush (3): `straight` `spun` `sunburst`
 - material3d (16): `pixarSoftClay` `glossyVinylToy` `brushedMetal` `frostedGlass` `fresnelGlass` `mattePaperCraft` `foliageSSS` `toonCel` `toonInk` `anime` `marble` `woodGrain` `concrete` `wovenFabric` `frostedCeramic` `anodizedNoise`
