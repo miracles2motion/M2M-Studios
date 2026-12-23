@@ -8,7 +8,7 @@ import {
   type MotionDoc,
 } from '../types/motionDoc';
 import { posterizeTime } from './physics';
-import { evaluateCameraMove, focalToPerspectivePx, cameraFocusBlur } from './cameraEvaluator';
+import { evaluateCameraMove, focalToPerspectivePx, cameraFocusBlur, plane2dForegroundBlurPx } from './cameraEvaluator';
 import { evaluateDynamicFocus } from './three/cameraStops3d';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from './stageContrast';
@@ -386,7 +386,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
                 inset: 0,
                 perspective: `${focalToPerspectivePx(currentBeat.camera.focalLengthMm * camMoveFrame.focalMul, 900)}px`,
                 transformStyle: 'preserve-3d',
-                filter: camFocus.foregroundBlurPx > 0.4 ? `blur(${camFocus.foregroundBlurPx}px)` : undefined,
+                filter: plane2dForegroundBlurPx(currentBeat, camFocus) > 0.4 ? `blur(${plane2dForegroundBlurPx(currentBeat, camFocus)}px)` : undefined,
                 zIndex: 5,
               }}
             >
