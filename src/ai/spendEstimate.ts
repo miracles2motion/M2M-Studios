@@ -30,13 +30,16 @@ const TOKENS_CRITIC = 2500;
 const TOKENS_REPAIR = 2000;
 /** Single-call Beat-1 Look-Dev studies (proposal 2.1). */
 const TOKENS_LOOKDEV = 1500;
-/** Batch size for Batch / Quota-Saver mode (proposal 0.5.2: 3–5 beats/call). */
-export const BUILD_BATCH_SIZE = 5;
+/** Batch size for Batch / Quota-Saver mode (v0.14.05: 2–3 beats/call by default). */
+export const BUILD_BATCH_SIZE = 3;
+/** 5-beat turbo — an explicit owner opt-in from the Agreements drawer. */
+export const BUILD_BATCH_SIZE_TURBO = 5;
 
 /**
  * Deterministic pre-flight estimate for `beatCount` beats.
- *  - Batch (default): 1 plan request (if planning) + ceil(beats/5) build
- *    requests + optional critic + optional repair → 3–5 requests for 10 beats.
+ *  - Batch (default): 1 plan request (if planning) + ceil(beats/batchSize) build
+ *    requests + optional critic + optional repair (2–3 beats/call by default,
+ *    5 with the turbo option).
  *  - Single-Beat: 1 request per beat (explicit owner opt-in for ultra-dense art).
  */
 export function estimateBuildSpend(opts: {
@@ -46,12 +49,15 @@ export function estimateBuildSpend(opts: {
   /** Beat-1 Look-Dev gate (proposal 2.1): exactly +1 request. */
   lookDev?: boolean;
   includePlanRequest?: boolean;
+  /** Beats per batched build request (defaults to `BUILD_BATCH_SIZE`). */
+  batchSize?: number;
 }): BuildSpendEstimate {
   const beats = Math.max(0, Math.floor(opts.beatCount));
+  const batchSize = Math.max(1, Math.floor(opts.batchSize ?? BUILD_BATCH_SIZE));
   const planReq = opts.includePlanRequest ? 1 : 0;
   const criticReq = opts.visionCritic ? 1 : 0;
   const repairReq = opts.visionCritic ? 1 : 0; // budgeted; 0 when the critic passes
-  const buildReqs = opts.mode === 'batch' ? Math.max(1, Math.ceil(beats / BUILD_BATCH_SIZE)) : beats;
+  const buildReqs = opts.mode === 'batch' ? Math.max(1, Math.ceil(beats / batchSize)) : beats;
   const lookDevReq = opts.lookDev ? 1 : 0;
   const requests = planReq + lookDevReq + buildReqs + criticReq + repairReq;
   const tokens =

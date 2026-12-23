@@ -17,6 +17,7 @@ import {
 } from '../types/motionDoc';
 import { estimateLayoutHeightPct } from '../types/layoutContainers';
 import { measureTextBox, type MeasuredTextBox } from '../stage/textMeasure';
+import { parseVectorViewBox } from '../vector/viewBox';
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import {
   isHeroishSceneNode,
@@ -619,37 +620,86 @@ function emitSkillComponent(node: Extract<SceneNode, { node: 'SkillComponent' }>
   } as StageLayer);
 }
 
+/**
+ * View space of a HeroCanvas board — art layers are authored TOP-LEFT
+ * `(x, y, width, height)` inside `0..viewW × 0..viewH`.
+ *
+ *  - `viewW/viewH` comes from the board's shared `vectorViewBox`, else from
+ *    `HeroCanvas.aspectRatio`, else a square 1000×1000.
+ *  - Coordinates authored in a 0..100 box are auto-scaled ×10.
+ */
+function heroViewSpace(node: Extract<SceneNode, { node: 'HeroCanvas' }>): { viewW: number; viewH: number; coordScale: number } {
+  const arts = node.artLayers ?? [];
+  const maxCoord = arts.reduce((max, art) => Math.max(max, art.x + (art.width ?? 0), art.y + (art.height ?? art.width ?? 0)), 0);
+  const allZeroToHundred = arts.length > 0 && maxCoord > 0 && maxCoord <= 100;
+  // 1) The board's declared shape wins: `HeroCanvas.aspectRatio` → a 1000-wide
+  //    authoring space, so the mapping onto the aspect-correct box is uniform.
+  let viewW = 1000;
+  let viewH = 1000;
+  if (node.aspectRatio && node.aspectRatio > 0) {
+    viewH = clamp(Math.round(1000 / node.aspectRatio), 1, 10000);
+  } else {
+    // 2) Fallback: the board-scale `vectorViewBox the art shares (a path's own
+    //    small local box — 200×200, 280×80 — is NOT a board space).
+    const counts = new Map<string, number>();
+    for (const art of arts) {
+      const raw = typeof art.vectorViewBox === 'string' ? art.vectorViewBox.trim() : '';
+      if (raw) counts.set(raw, (counts.get(raw) ?? 0) + 1);
+    }
+    let modal = '';
+    let modalCount = 0;
+    for (const [raw, count] of counts) if (count > modalCount) { modal = raw; modalCount = count; }
+    const parsed = modal ? parseVectorViewBox(modal) : undefined;
+    if (parsed && parsed.width >= 400 && parsed.height >= 400) { viewW = parsed.width; viewH = parsed.height; }
+  }
+  let coordScale = 1;
+  if (allZeroToHundred) {
+    coordScale = 10;
+    if (viewW <= 100 && viewH <= 100) { viewW *= 10; viewH *= 10; }
+  }
+  return { viewW: Math.max(1, viewW), viewH: Math.max(1, viewH), coordScale };
+}
+
 function emitHeroCanvas(node: Extract<SceneNode, { node: 'HeroCanvas' }>, rect: Rect, ctx: CompileContext, em: Emitter): void {
   const center = rectCenter(rect);
   const canvasId = node.id ?? 'hero';
   const groupId = `hero:${ctx.beatId}:${canvasId}`;
   const stageAspect = stageAspectOf(ctx);
-  const boardHeightScale = clamp(round2(center.h / Math.max(1, center.w * stageAspect)), 0.1, 3);
-  // Actual board height after clamping (art projects against THIS).
-  const boardHpct = center.w * stageAspect * boardHeightScale;
+  const { viewW, viewH, coordScale } = heroViewSpace(node);
 
-  em.layers.push({
-    id: `${canvasId}-artboard`,
-    kind: 'shape',
-    name: `${canvasId} artboard`,
-    shapeKind: 'frameBox',
-    x: center.x,
-    y: center.y,
-    widthPct: round2(center.w),
-    heightScale: boardHeightScale,
-    z: em.z++,
-    groupId,
-    layerRole: 'decoration',
-  } as StageLayer);
+  // 3B: the HeroCanvas is an INVISIBLE bounds box — no stroked `frameBox`
+  // layer is emitted. The `hero:<beatId>:<canvasId>` group still carries the
+  // grouping id every art layer hangs off.
+  //
+  // 3C: contain-fit an aspect-correct board (px aspect = viewW:viewH) inside
+  // the allocated slot so BOTH positions and shapes stay affine on 9:16 / 4:5 /
+  // 1:1 / 16:9 — stage aspect cancels inside the projection.
+  const artAspect = viewW / viewH;
+  const slotPxAspect = (center.w * stageAspect) / Math.max(0.0001, center.h);
+  const boxW = slotPxAspect >= artAspect ? (center.h * artAspect) / stageAspect : center.w;
+  const boxH = slotPxAspect >= artAspect ? center.h : (center.w * stageAspect) / artAspect;
+  const boxLeft = center.x - boxW / 2;
+  const boxTop = center.y - boxH / 2;
 
   node.artLayers.forEach((art, index) => {
-    const localW = clamp(art.width, 0, 1000) / 1000;
-    const localH = clamp(art.height ?? art.width, 0, 1000) / 1000;
-    const wPct = Math.max(0.5, localW * center.w);
-    const hPct = Math.max(0.5, localH * boardHpct);
-    const sx = round2(center.x + (art.x / 1000 - 0.5) * center.w);
-    const sy = round2(center.y + (art.y / 1000 - 0.5) * boardHpct);
-    const heightScale = clamp(round2(hPct / Math.max(0.1, wPct * stageAspect)), 0.1, 3);
+    const x0 = art.x * coordScale;
+    const y0 = art.y * coordScale;
+    const wA = Math.max(1, clamp(art.width, 0, 100000) * coordScale);
+    const hA = Math.max(1, clamp(art.height ?? art.width, 0, 100000) * coordScale);
+    // Top-left (x, y, width, height) in 0..viewW × 0..viewH → stage percents.
+    const wPct = Math.max(0.5, (wA / viewW) * boxW);
+    const hPct = Math.max(0.5, (hA / viewH) * boxH);
+    const sx = round2(boxLeft + ((x0 + wA / 2) / viewW) * boxW);
+    const sy = round2(boxTop + ((y0 + hA / 2) / viewH) * boxH);
+    // True aspect-preserving heightScale: the renderer sizes a vector as
+    // `width × (vbH/vbW) × heightScale`, so this is the ONLY formulation that
+    // keeps a 40×40 dot circular and a 300×320 card taller-than-wide on every
+    // stage aspect (the stage-aspect term already lives in boxH above).
+    const ownBox = typeof art.vectorViewBox === 'string' && art.vectorViewBox.trim() ? parseVectorViewBox(art.vectorViewBox) : undefined;
+    const vbRatio = ownBox && ownBox.width > 0 && ownBox.height > 0 ? ownBox.height / ownBox.width : 1;
+    const heightScale = art.kind === 'vector'
+      ? clamp(round2((hA / wA) / Math.max(0.0001, vbRatio)), 0.1, 3)
+      : clamp(round2(hPct / Math.max(0.1, wPct * stageAspect)), 0.1, 3);
     const layer = {
       id: art.id ?? `${canvasId}-art-${index}`,
       kind: art.kind,

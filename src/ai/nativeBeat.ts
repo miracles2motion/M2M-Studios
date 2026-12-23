@@ -396,5 +396,13 @@ export function compileNativeBeats(
       result.failed.push({ n: planBeat.n, reason });
     }
   }
+  // Strict 1:1 invariant (v0.14.05): every requested plan beat is accounted
+  // for exactly once — `ok` ∪ `failed` == planBeats. A beat missing from the
+  // response is a scoped failure, never a silent drop.
+  for (const row of opts.planBeats) {
+    if (used.has(row.n)) continue;
+    if (result.failed.some((entry) => entry.n === row.n)) continue;
+    result.failed.push({ n: row.n, reason: `Plan beat ${row.n} was absent from the batched response — re-emit it in full with its exact id "${row.beatId ?? `beat-${row.n}`}".` });
+  }
   return result;
 }

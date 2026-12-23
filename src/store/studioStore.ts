@@ -560,8 +560,10 @@ export interface StudioState {
   buildPauseRequested: boolean;
   /** Phase 2: transient retry target beat for the build loop (never persisted; Phase 3 consumes it). */
   buildRetryRequestedBeatN: number | null;
-  /** Proposal 0.5.2 Quota-Saver build mode: 'batch' (default, 3–5 beats/request) | 'single' (1 beat/request). Distinct from the retired Manual/Auto schema field. */
+  /** Proposal 0.5.2 Quota-Saver build mode: 'batch' (default, 2–3 beats/request) | 'single' (1 beat/request). Distinct from the retired Manual/Auto schema field. */
   quotaBuildMode: BuildMode;
+  /** v0.14.05: opt-in 5-beat turbo batch (default is the 2–3 beat Quota-Saver batch). */
+  quotaBatchTurbo: boolean;
   /** Proposal 0.5.2/0.5.4: end-of-film Single-Shot Vision Storyboard Critic (Fast/Quota-Saver skips it). */
   visionCriticEnabled: boolean;
   /** Proposal 2.1: Look-Dev Beat 1 First toggle (+1 call, shown pre-flight). */
@@ -750,6 +752,7 @@ export interface StudioState {
   /** Phase 2: flag a beat for retry (Phase 3 consumes). */
   setBuildRetryRequestedBeatN: (beatN: number | null) => void;
   setQuotaBuildMode: (mode: BuildMode) => void;
+  setQuotaBatchTurbo: (enabled: boolean) => void;
   setVisionCriticEnabled: (enabled: boolean) => void;
   setLookDevFirst: (enabled: boolean) => void;
   setLookDev: (patch: Partial<LookDevState>) => void;
@@ -823,6 +826,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   buildPauseRequested: false,
   buildRetryRequestedBeatN: null,
   quotaBuildMode: 'batch',
+  quotaBatchTurbo: false,
   visionCriticEnabled: true,
   lookDevFirst: false,
   lookDev: { status: 'idle', studies: [] },
@@ -3024,6 +3028,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setQuotaBuildMode: (mode) => {
     set({ quotaBuildMode: mode });
+  },
+
+  setQuotaBatchTurbo: (enabled) => {
+    set({ quotaBatchTurbo: enabled });
   },
 
   setVisionCriticEnabled: (enabled) => {

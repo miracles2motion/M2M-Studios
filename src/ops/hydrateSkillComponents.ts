@@ -1,4 +1,6 @@
-import { layerEasingSchema, stageLayerSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { aspectRatioValue, layerEasingSchema, stageLayerSchema, type AspectRatio, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { parseVectorViewBox } from '../vector/viewBox';
+import { measureLayerBox } from './layerBounds';
 import type { SkillComponentRecipe, SkillVariableModePalette, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { collectSkillSlotTokens, fillSkillSlotTokens, skillRecipeLayerName } from '../marketplace/skillImport';
 import { remapSkillThingReferences, resolveSkillThingDefinitions } from '../marketplace/skillThingReferences';
@@ -20,7 +22,7 @@ export type ComponentRefStampLayer = Partial<StageLayer> & {
   overrides?: Record<string, unknown>;
 };
 
-export interface HydrateSkillOptions { mode?: 'light' | 'dark'; colorMode?: SkillColorMode; palette?: Partial<SkillVariableModePalette>; skill?: TasteSkillSpec; occupiedIds?: ReadonlySet<string>; thingDefinitions?: MotionDoc['thingDefinitions']; motionSignature?: MotionDoc['motionSignature'] }
+export interface HydrateSkillOptions { mode?: 'light' | 'dark'; colorMode?: SkillColorMode; palette?: Partial<SkillVariableModePalette>; skill?: TasteSkillSpec; occupiedIds?: ReadonlySet<string>; thingDefinitions?: MotionDoc['thingDefinitions']; motionSignature?: MotionDoc['motionSignature']; aspectRatio?: AspectRatio }
 const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
 const refFields = new Set(['parentLayerId', 'layoutParentId', 'cursorTargetLayerId', 'connectorFromLayerId', 'connectorToLayerId', 'duplicatorPathLayerId', 'frameAssetLayerId', 'sourceLayerId', 'pathLayerId', 'vectorSymbolSourceId', 'focusAnchorA', 'focusAnchorB']);
 
@@ -41,6 +43,19 @@ function numericWidgetValues(value: string): number[] {
   } else parsed = trimmed.split(/[,;\s]+/).filter(Boolean).map(Number);
   if (!Array.isArray(parsed) || !parsed.length || parsed.length > 64 || !parsed.every((entry) => typeof entry === 'number' && Number.isFinite(entry))) throw new Error('Invalid values slot: provide 1–64 finite numbers separated by commas.');
   return parsed;
+}
+
+/** Slot-driven widget labels: a JSON array, or comma/pipe/newline separated. */
+function widgetItems(value: string): string[] {
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return parsed.slice(0, 64).map((entry) => String(entry));
+    } catch { /* not JSON — fall through to the delimited form */ }
+  }
+  return trimmed.split(/[|,\n;]/).map((entry) => entry.trim()).filter(Boolean).slice(0, 64);
 }
 
 /** Keep distinguishing stamp suffixes inside every scoped child/reference ID. */
@@ -175,6 +190,36 @@ export function hydrateSkillComponentRef(
   const defaults = skillRecipeSlotDefaults(recipe, palette);
   const values = { ...defaults, ...slots };
 
+  // 3D — multi-layer component bounds. Child dx/dy are authored as ABSOLUTE
+  // stage offsets that assume a landscape card, so on 9:16 they escaped the
+  // frame ("GET weather" landed below the console). Bound every child to the
+  // component's actual rendered card box so labels/CTAs stay inside on 9:16,
+  // 4:5, 1:1 and 16:9 — a no-op wherever the authored offset already fits.
+  const aspect: AspectRatio = opts.aspectRatio ?? '9:16';
+  const stageAspect = aspectRatioValue(aspect);
+  let boxW = 0;
+  let boxH = 0;
+  let frameX = 0;
+  let frameY = 0;
+  for (const part of recipe.layers) {
+    if (part.kind !== 'vector') continue;
+    const w = typeof part.widthPct === 'number' && part.widthPct > 0 ? part.widthPct : 0;
+    if (!w) continue;
+    const vb = part.vectorViewBox ? parseVectorViewBox(part.vectorViewBox) : undefined;
+    const ratio = vb && vb.width > 0 ? vb.height / vb.width : 1;
+    const h = w * ratio * clamp(typeof part.heightScale === 'number' ? part.heightScale : 1, 0.1, 3) * stageAspect;
+    if (w * h > boxW * boxH) {
+      boxW = w;
+      boxH = h;
+      frameX = typeof part.x === 'number' ? part.x : 0;
+      frameY = typeof part.y === 'number' ? part.y : 0;
+    }
+  }
+  const boxCX = anchorX + frameX * stampScale;
+  const boxCY = anchorY + frameY * stampScale;
+  const boundToBox = boxW > 0 && boxH > 0;
+  const padY = Math.max(0.4, boxH * 0.03);
+
   return recipe.layers.map((part, i) => {
     let id = part.id ? partIds[i] : bounded(`${scope}__p${i + 1}`, 108);
     let suffix = 2; while (occupied.has(id) && !part.id) id = bounded(`${scope}__p${i + 1}-${suffix++}`, 108);
@@ -211,9 +256,15 @@ export function hydrateSkillComponentRef(
     }
     if (part.kind === 'widget') {
       const widget = recordWidget(merged.widgetData);
-      const valuesSlot = chartValueSlot(part, declared);
+      const valuesSlot = chartValueSlot(part, declared) ?? Object.keys(slots).find((slot) => /^(values|data)$/i.test(slot));
       if (valuesSlot && slots[valuesSlot] !== undefined) widget.values = numericWidgetValues(slots[valuesSlot]);
       else if (typeof widget.values === 'string') widget.values = numericWidgetValues(widget.values);
+      // 3D: a component slot always wins over the recipe's hardcoded labels
+      // (kills the `ALLOY / CRYSTAL / CORE` leak on rigidity-chart widgets).
+      const itemsSlot = declared.find((slot) => /^(items?|labels?|categories|names)$/i.test(slot))
+        ?? collectSkillSlotTokens(part.widgetData?.items, declared).find((slot) => /^(items?|labels?|categories|names)$/i.test(slot))
+        ?? Object.keys(slots).find((slot) => /^(items?|labels?|categories|names)$/i.test(slot));
+      if (itemsSlot && slots[itemsSlot] !== undefined) widget.items = widgetItems(slots[itemsSlot]);
       if (Object.keys(widget).length) merged.widgetData = widget;
     }
     merged.id = id;
@@ -224,6 +275,18 @@ export function hydrateSkillComponentRef(
     if (!merged.componentId && recipe.id.length <= 60) merged.componentId = recipe.id;
     merged.x = clamp(Number((anchorX + partX * stampScale).toFixed(3)), -500, 600);
     merged.y = clamp(Number((anchorY + partY * stampScale).toFixed(3)), -500, 600);
+    if (boundToBox) {
+      try {
+        const measured = measureLayerBox({ ...merged, x: boxCX, y: boxCY } as unknown as StageLayer, aspect);
+        // Bounded against the box HEIGHT only (the reported defect is vertical
+        // escape: labels above the card, CTAs below the console) — authored
+        // horizontal offsets stay byte-identical.
+        const allowedY = Math.max(0, boxH / 2 - measured.heightPct / 2 - padY);
+        const currentY = Number(merged.y);
+        const nextY = boxCY + clamp(currentY - boxCY, -allowedY, allowedY);
+        if (Number.isFinite(currentY) && Math.abs(nextY - currentY) > 0.001) merged.y = clamp(Number(nextY.toFixed(3)), -500, 600);
+      } catch { /* measurement is advisory — never block hydration */ }
+    }
     if (stampScale !== 1) merged.scale = clamp((typeof merged.scale === 'number' ? merged.scale : 1) * stampScale, 0.25, 3.5);
     merged.z = clamp(baseZ + localZ, -240, 240);
     delete merged.componentRef;
@@ -261,18 +324,74 @@ export function hydrateSkillComponentRef(
 }
 
 /**
+ * v0.14.05 (3A): native `Text` fallback for a `SkillComponent` that cannot
+ * hydrate (missing recipe, or a recipe that expands to zero layers). The
+ * component's own slots/headline/caption/metric become editable Text layers at
+ * the stamp anchor, and a diagnostic is recorded — a SkillComponent is NEVER
+ * silently dropped to zero layers.
+ */
+function skillComponentTextFallback(layer: StageLayer, diagnostics: string[]): StageLayer[] {
+  const stamp = layer as ComponentRefStampLayer;
+  const slots: Record<string, string> = { ...(stamp.componentSlots ?? {}), ...(stamp.slots ?? {}), ...(stamp.slotValues ?? {}) };
+  const seen = new Set<string>();
+  const values: string[] = [];
+  const push = (value: unknown): void => {
+    if (typeof value !== 'string') return;
+    const text = value.replace(/\{\{[^}]+\}\}/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!text || text.length > 220 || seen.has(text)) return;
+    seen.add(text);
+    values.push(text);
+  };
+  push(stamp.headline);
+  push(layer.text);
+  push(stamp.caption);
+  push(layer.metricValue);
+  push(layer.metricLabel);
+  for (const key of Object.keys(slots).sort()) push(slots[key]);
+  const ref = layer.componentRef?.trim() || 'unknown-component';
+  if (!values.length) {
+    diagnostics.push(`SkillComponent "${ref}" (layer ${layer.id}) has no recipe and no readable slots — the stamp layer was kept as-is.`);
+    return [];
+  }
+  diagnostics.push(`SkillComponent "${ref}" (layer ${layer.id}) failed to hydrate — fell back to ${values.length} native Text layer(s) from its slots.`);
+  const baseId = bounded(`${layer.id ?? 'comp'}-fb`, 96);
+  const anchorX = typeof layer.x === 'number' ? layer.x : 50;
+  const anchorY = typeof layer.y === 'number' ? layer.y : 50;
+  const widthPct = clamp(Number(layer.widthPct ?? 64), 16, 84);
+  const step = Math.min(9, Math.max(3.5, 42 / Math.max(1, values.length)));
+  const zBase = typeof layer.z === 'number' ? layer.z : 0;
+  return values.map((text, index) => stageLayerSchema.parse({
+    id: bounded(`${baseId}-${index + 1}`, 108),
+    kind: 'text',
+    name: text.slice(0, 60),
+    text,
+    x: anchorX,
+    y: Number((anchorY + (index - (values.length - 1) / 2) * step).toFixed(3)),
+    widthPct,
+    fontSizeMu: index === 0 ? 6.4 : 4.2,
+    align: layer.align ?? 'center',
+    z: clamp(zBase + index + 1, -240, 240),
+    ...(layer.groupId ? { groupId: layer.groupId } : {}),
+    ...(layer.entrance ? { entrance: layer.entrance } : {}),
+    ...(layer.inSec !== undefined ? { inSec: layer.inSec } : {}),
+    componentSourceId: ref,
+  }));
+}
+
+/**
  * Walks every beat in `doc` and expands any layer carrying a matching `componentRef`
  * into concrete editable `StageLayer[]` using `hydrateSkillComponentRef`.
- * Unmatched or regular layers pass through untouched.
+ * Unmatched stamps with readable slots fall back to native Text; regular layers
+ * pass through untouched.
  */
 export function hydrateDocSkillComponents(
   doc: MotionDoc,
   recipes: SkillComponentRecipe[],
   options?: HydrateSkillOptions | TasteSkillSpec
-): { doc: MotionDoc; hydratedCount: number } {
-  if (!recipes.length) return { doc: pruneDuplicateSkillChrome(doc), hydratedCount: 0 };
-
+): { doc: MotionDoc; hydratedCount: number; diagnostics: string[] } {
+  const diagnostics: string[] = [];
   let hydratedCount = 0;
+  let touched = false;
 
   const nextBeats = doc.beats.map((beat) => {
     const opts = hydrateOptions(options);
@@ -287,16 +406,20 @@ export function hydrateDocSkillComponents(
       const ink = pickReadableInk(palette.accent, palette.inkDark ?? '#090A0D', palette.inkLight ?? '#FFFFFF');
       return { ...base, surface: palette.accent, ink, mutedInk: ink };
     };
-    const beatOptions = { ...opts, mode, motionSignature: opts.motionSignature ?? doc.motionSignature, thingDefinitions: opts.thingDefinitions ?? doc.thingDefinitions, ...(paletteForMode(mode) ? { palette: paletteForMode(mode) } : {}) };
+    const beatOptions = { ...opts, mode, aspectRatio: opts.aspectRatio ?? doc.format.aspectRatio, motionSignature: opts.motionSignature ?? doc.motionSignature, thingDefinitions: opts.thingDefinitions ?? doc.thingDefinitions, ...(paletteForMode(mode) ? { palette: paletteForMode(mode) } : {}) };
     const usedIds = new Set(beat.layers.filter((l) => !l.componentRef).map((l) => l.id));
     const nextLayers: StageLayer[] = [];
 
     for (const layer of beat.layers) {
-      if (layer.componentRef) {
+      // 3A: a stamp carries its identity either as `componentRef` (resolved
+      // against the catalog) or as raw `componentSlots` (unresolved ref) —
+      // BOTH must hydrate or fall back, never silently collapse to 0 layers.
+      if (layer.componentRef || (layer as ComponentRefStampLayer).componentSlots) {
         const stampMode = layer.colorMode === 'auto' ? autoMode : layer.colorMode ?? mode;
-        const expanded = hydrateSkillComponentRef(layer as ComponentRefStampLayer, recipes, { ...beatOptions, mode: stampMode, ...(paletteForMode(stampMode) ? { palette: paletteForMode(stampMode) } : {}), occupiedIds: usedIds });
+        const expanded = layer.componentRef ? hydrateSkillComponentRef(layer as ComponentRefStampLayer, recipes, { ...beatOptions, mode: stampMode, ...(paletteForMode(stampMode) ? { palette: paletteForMode(stampMode) } : {}), occupiedIds: usedIds }) : [];
         if (expanded.length > 0) {
           hydratedCount += 1;
+          touched = true;
           const remapped = new Map<string, string>();
           for (const child of expanded) {
             let uniqueId = child.id;
@@ -308,6 +431,19 @@ export function hydrateDocSkillComponents(
           for (const child of expanded) nextLayers.push(remapped.size ? { ...remapReferences(child, remapped) as StageLayer, id: remapped.get(child.id) ?? child.id } : child);
           continue;
         }
+        // 3A: a SkillComponent must never collapse to zero layers.
+        const fallback = skillComponentTextFallback(layer, diagnostics);
+        if (fallback.length) {
+          touched = true;
+          for (const child of fallback) {
+            let uniqueId = child.id;
+            let suffix = 2;
+            while (usedIds.has(uniqueId)) uniqueId = bounded(`${child.id}-${suffix++}`, 120);
+            usedIds.add(uniqueId);
+            nextLayers.push(uniqueId === child.id ? child : { ...child, id: uniqueId });
+          }
+          continue;
+        }
       }
 
       usedIds.add(layer.id);
@@ -317,13 +453,14 @@ export function hydrateDocSkillComponents(
     return { ...beat, layers: nextLayers };
   });
 
-  if (hydratedCount === 0) {
-    return { doc: pruneDuplicateSkillChrome(doc), hydratedCount: 0 };
+  if (!touched) {
+    return { doc: pruneDuplicateSkillChrome(doc), hydratedCount: 0, diagnostics };
   }
 
   return {
     doc: pruneDuplicateSkillChrome({ ...doc, beats: nextBeats }),
     hydratedCount,
+    diagnostics,
   };
 }
 
@@ -339,7 +476,37 @@ export function pruneDuplicateSkillChrome(doc: MotionDoc): MotionDoc {
     return Boolean(role && globals.has(role));
   };
   let changed = false;
-  const beats = doc.beats.map((beat) => { const layers = beat.layers.filter((layer) => !isChrome(layer)); if (layers.length !== beat.layers.length) changed = true; return layers.length === beat.layers.length ? beat : { ...beat, layers }; });
+  const beats = doc.beats.map((beat) => {
+    const drop = new Set<number>();
+    beat.layers.forEach((layer, index) => { if (isChrome(layer)) drop.add(index); });
+    if (!drop.size) return beat;
+    // 3A: NEVER silently drop a whole SkillComponent. If every layer of one
+    // component would go, keep it unless the component's OWN authored identity
+    // (part ids / componentRef / its copy) reads as folio/counter chrome.
+    const byComponent = new Map<string, number[]>();
+    beat.layers.forEach((layer, index) => {
+      if (!layer.componentId) return;
+      const members = byComponent.get(layer.componentId) ?? [];
+      members.push(index);
+      byComponent.set(layer.componentId, members);
+    });
+    for (const [, members] of byComponent) {
+      if (!members.every((index) => drop.has(index))) continue;
+      const owned = members.map((index) => beat.layers[index]);
+      const probe = {
+        kind: 'text' as const,
+        id: owned.find((layer) => layer.componentSourceId)?.componentSourceId,
+        componentRef: owned.find((layer) => layer.componentRef)?.componentRef,
+        componentSourceId: owned.find((layer) => layer.componentSourceId)?.componentSourceId,
+        text: owned.filter((layer) => layer.kind === 'text').map((layer) => layer.text).join(' '),
+      };
+      const role = globalChromeRole(probe);
+      if (!role || !globals.has(role)) for (const index of members) drop.delete(index);
+    }
+    if (!drop.size) return beat;
+    changed = true;
+    return { ...beat, layers: beat.layers.filter((_, index) => !drop.has(index)) };
+  });
   return changed ? { ...doc, beats } : doc;
 }
 

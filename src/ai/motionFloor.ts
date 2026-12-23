@@ -36,6 +36,11 @@ export interface MotionFloorResult {
 const hasMotion = (layer: StageLayer): boolean =>
   Boolean(layer.motionKeyframes?.length || layer.motionModifiers?.length || layer.vectorModifiers?.some((modifier) => modifier.enabled !== false) || layer.pathMotion || layer.pathMorph || Boolean(layer.spinSpeed) || layer.vectorTrimAnimated || layer.vectorDashOffsetTo !== undefined && layer.vectorDashOffsetTo !== layer.vectorDashOffset || layer.motionTarget && (layer.motionTarget.dxPct || layer.motionTarget.dyPct || layer.motionTarget.dScale || layer.motionTarget.dRotDeg) || layer.states?.length || layer.textRangeAnimator || Boolean(layer.loopMotion && layer.loopMotion !== 'none') || layer.audioReactive || layer.particleBurst);
 
+/** A HeroCanvas diagram part (groupId `hero:<beatId>:<canvasId>`) — never auto-animates. */
+function isHeroCanvasPart(layer: StageLayer): boolean {
+  return /^hero:/.test(layer.groupId ?? '');
+}
+
 function mainArtLayer(beat: MotionDoc['beats'][number]): StageLayer | null {
   const candidates = beat.layers.filter((layer) => ['vector', 'shape', 'model3d', 'widget', 'metric'].includes(layer.kind) && !layer.locked && layer.layerRole !== 'background' && (layer.widthPct ?? 0) < 88);
   const model = candidates.find((layer) => layer.kind === 'model3d' && !hasMotion(layer));
@@ -105,6 +110,9 @@ function addKeys(layer: StageLayer, channel: NonNullable<StageLayer['motionKeyfr
 /** Enrich only still heroes; never replace authored motion/easing or a Skill's deliberate silence. */
 function enrichHero(layer: StageLayer, beat: MotionDoc['beats'][number], doc: MotionDoc, skill: TasteSkillSpec | undefined): string | undefined {
   if (layer.locked || layer.layerRole === 'background') return undefined;
+  // 3C: HeroCanvas diagram parts are one composition — no independent
+  // `0.97→1.025` scale pulse and no `floatIdle` bob on individual sub-elements.
+  if (isHeroCanvasPart(layer)) return undefined;
   const easing = layer.easing !== 'auto' ? layer.easing : easingFor(doc, skill, layer.kind === 'model3d' ? 'expoInOut' : 'easeOut');
   if (skill?.rules?.loopMotion !== 'none' && (layer.loopMotion === 'none' || !layer.loopMotion) && /card|icon|hero|badge/i.test(`${layer.name ?? ''} ${layer.id}`) && (layer.kind === 'vector' || layer.kind === 'shape' || layer.kind === 'widget')) { layer.loopMotion = 'floatIdle'; layer.loopSpeed = 0.45; }
   if (layer.loopMotion && layer.loopMotion !== 'none' && (layer.loopSpeed === undefined || layer.loopSpeed === 1 && /card|icon|hero|badge/i.test(`${layer.name ?? ''} ${layer.id}`))) layer.loopSpeed = 0.45;
@@ -192,7 +200,7 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
     if (art && canEnrich && (!hasMotion(art) || art.loopMotion === 'floatIdle' && !art.motionKeyframes.length)) {
       const enriched = enrichHero(art, beat, next, skill);
       if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`);
-      else if (brief && !preserveSignature && !beat.layers.some(hasMotion)) result.momentsApplied.push(`${beat.displayName || beat.role}: ${applyMoment(art, brief, beat.role, index, beat.durationSec)}`);
+      else if (brief && !preserveSignature && !isHeroCanvasPart(art) && !beat.layers.some(hasMotion)) result.momentsApplied.push(`${beat.displayName || beat.role}: ${applyMoment(art, brief, beat.role, index, beat.durationSec)}`);
     }
     if (canEnrich && !art && !authoredMotion && beat.layers.some((layer) => layer.kind === 'text' && layer.text?.trim() && !layer.locked && layer.layerRole !== 'background')) {
       const type = beat.layers.filter((layer) => layer.kind === 'text' && layer.text?.trim() && !layer.locked && layer.layerRole !== 'background').sort((a, b) => (b.fontSizeMu ?? 0) - (a.fontSizeMu ?? 0))[0];
@@ -205,7 +213,7 @@ export function applyMotionFloor(doc: MotionDoc, brief: CreativeBrief | undefine
       if (layer.layerRole === 'background') continue;
       if (layer.motionKeyframes?.length) layer.motionKeyframes = layer.motionKeyframes.map((key) => String(key.easing) === 'auto' ? { ...key, easing: (layer.easing !== 'auto' ? layer.easing : easingFor(next, skill, layer.easing)) as typeof key.easing } : key);
       if (canEnrich && layer.kind === 'model3d' && layer !== art && !hasMotion(layer)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
-      if (canEnrich && layer !== art && (layer.kind === 'vector' || layer.kind === 'widget' || layer.kind === 'shape') && /hero|card|icon|badge/i.test(`${layer.name ?? ''} ${layer.id}`) && !hasMotion(layer) && !(layer.parentLayerId || layer.layoutParentId)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
+      if (canEnrich && layer !== art && !isHeroCanvasPart(layer) && (layer.kind === 'vector' || layer.kind === 'widget' || layer.kind === 'shape') && /hero|card|icon|badge/i.test(`${layer.name ?? ''} ${layer.id}`) && !hasMotion(layer) && !(layer.parentLayerId || layer.layoutParentId)) { const enriched = enrichHero(layer, beat, next, skill); if (enriched) result.momentsApplied.push(`${beat.displayName || beat.role}: ${enriched}`); }
     }
     if (preserveSignature) staggerEntrances(beat, next, skill);
     if (beat.transitionOut === 'magicMoveMorph' && index < next.beats.length - 1 && next.beats[index + 1].layers.length && !sharedMorphAnchors(beat.layers, next.beats[index + 1].layers).length) beat.transitionOut = fallbackTransition(skill);
