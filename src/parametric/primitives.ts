@@ -184,8 +184,21 @@ export function makeRevolve(profile: Array<[number, number]>, segs = 32): SolidM
   if (pts.length < 2) throw new Error('revolve: profile needs >= 2 distinct points');
   const first = pts[0];
   const last = pts[pts.length - 1];
-  const closedRing =
+  let closedRing =
     pts.length > 3 && Math.hypot(first[0] - last[0], first[1] - last[1]) < 1e-7;
+  // v0.14.14: an OPEN profile whose two ends both sit off the axis already
+  // describes a closed cross-section — a bezel ring, a case wall, a washer.
+  // Sweeping it and then capping BOTH ends with an axis-fan filled the hole
+  // (the caps close r>0 down to r=0), so `revolve([(17,…),(18.4,…)])` built a
+  // solid disc: the Caliber 02 gold bezel painted an opaque plate over the
+  // sapphire crystal and the skeleton dial. Close such a profile last->first
+  // instead — that is the ring the author drew. Profiles that start or end on
+  // the axis (cups, vases, spheres) and two-point profiles keep the historic
+  // cap behaviour, which is what closes them against r=0.
+  if (!closedRing && pts.length > 3 && first[0] > 1e-12 && last[0] > 1e-12) {
+    pts.push([first[0], first[1]]);
+    closedRing = true;
+  }
 
   const positions: number[] = [];
   const indices: number[] = [];

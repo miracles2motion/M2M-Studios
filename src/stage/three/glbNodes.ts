@@ -233,6 +233,30 @@ export function primeGlbRestCache(model: THREE.Object3D): void {
 }
 
 /**
+ * v0.14.14 — accumulated parametric unit-fit between `model` (the layer group)
+ * and `node`.
+ *
+ * `buildParametricGroup` normalises a script to a 1-unit box by scaling its
+ * root (`scale = 1 / maxExtent`, tagged `m2mUnitFitScale`). Anything authored
+ * against that unit-box — an `explode.offset`, a `pos*` keyframe — has to be
+ * divided by that factor before it is written into `node.position`, or the fit
+ * shrinks it (a Caliber 02 `crystal_assy = +0.88` landed as 1.6 % of the model
+ * and the watch never opened). Only the tagged fit counts, so CustomGlb
+ * wrappers (which scale their own group to a fixed 1.85 units) and Group3D
+ * keep their shipped behaviour.
+ */
+function unitFitScale(model: THREE.Object3D, node: THREE.Object3D): number {
+  let fit = 1;
+  let cur: THREE.Object3D | null = node.parent;
+  while (cur && cur !== model) {
+    const tagged = cur.userData?.m2mUnitFitScale;
+    if (typeof tagged === 'number' && Number.isFinite(tagged) && tagged > 0) fit *= tagged;
+    cur = cur.parent;
+  }
+  return fit;
+}
+
+/**
  * Applies every `glbNodeOverrides[]` entry for the current frame. Must run
  * AFTER the AnimationMixer seek so authored overrides win over clip poses on
  * the nodes they name (unoverridden nodes keep the mixer pose).
@@ -314,10 +338,20 @@ export function applyGlbNodeOverrides(
     // A node that is already pivot-centred (explicit group(..., pivot=...))
     // has spinPivot ≈ 0 and is untouched.
     const pivot = rest.spinPivot;
+    // v0.14.14: authored part translations are measured against the fitted
+    // unit-box the layer promises ("authored part coordinates/scale remain
+    // relative to one another"). `group()` containers sit BELOW the parametric
+    // root's uniform `1 / maxExtent` fit, so adding an authored
+    // `crystal_assy = +0.88` straight into `node.position` was multiplied by
+    // ~1/55 and read as a 1.6 % nudge — every assembly stayed sealed at rest.
+    // Dividing the frame-local deltas back out puts them at full authored size
+    // in the layer frame. `rest.position` already lives in this local frame, so
+    // it is left alone.
+    const fit = unitFitScale(model, node);
     node.position.set(
-      rest.position.x + w * (osc?.ampX ?? 0) + ex.offset[0] + (kf?.posX ?? 0),
-      rest.position.y + w * (osc?.ampY ?? 0) + ex.offset[1] + (kf?.posY ?? 0),
-      rest.position.z + w * (osc?.ampZ ?? 0) + ex.offset[2] + (kf?.posZ ?? 0),
+      rest.position.x + (w * (osc?.ampX ?? 0) + ex.offset[0] + (kf?.posX ?? 0)) / fit,
+      rest.position.y + (w * (osc?.ampY ?? 0) + ex.offset[1] + (kf?.posY ?? 0)) / fit,
+      rest.position.z + (w * (osc?.ampZ ?? 0) + ex.offset[2] + (kf?.posZ ?? 0)) / fit,
     );
     if (pivot) {
       scaledPivotScratch.set(
