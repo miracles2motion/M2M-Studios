@@ -139,6 +139,14 @@ uniform int uPbrBrush;
 // PBR_APPLY_COLOR read it (only brushed/anisotropic finishes opt in).
 uniform float uPbrBrushOn;
 uniform float uPbrBrushAmt;
+// v0.14.15: PBR_APPLY_COLOR passes uPbrSeed into pbrBrushStreak as the fbm
+// phase offset, but the uniform was never DECLARED — every procedural-PBR
+// fragment shader failed to compile with "'uPbrSeed' : undeclared identifier",
+// three reported VALIDATE_STATUS false / "Fragment shader is not compiled",
+// and the mesh then drew nothing at all (case_barrel, the lugs, both straps,
+// every bridge and the mainplate were invisible on WebGL2 while plain
+// MeshPhysicalMaterial siblings in the same group rendered fine).
+uniform float uPbrSeed;
 uniform float uPbrPlank;
 uniform float uPbrBump;
 varying vec3 vPbrObjPos;
@@ -497,11 +505,50 @@ export interface ProceduralPbrBounds {
   size: THREE.Vector3;
 }
 
-const BRUSH_IDS: Record<string, number> = { straight: 0, spun: 1, sunburst: 2 };
+export const BRUSH_IDS: Record<string, number> = { straight: 0, spun: 1, sunburst: 2 };
 
 /** v0.14.9 (Fix 2): shared program cache keys — ONE compiled shader per class. */
 export const PBR_PROGRAM_KEY_OPAQUE = 'm2m-procedural-pbr-opaque-v1';
 export const PBR_PROGRAM_KEY_GLASS = 'm2m-procedural-pbr-glass-v1';
+
+/**
+ * v0.14.15 — shader-compilation safety net (source level).
+ *
+ * Returns every `uPbr*` uniform the injected GLSL READS but never DECLARES.
+ * A hit here is a guaranteed `'uPbrSeed' : undeclared identifier`-class
+ * failure: three logs `THREE.WebGLProgram: Shader Error … VALIDATE_STATUS
+ * false`, the program never links, and the mesh draws NOTHING — a silent
+ * invisible-mesh regression that jsdom tests cannot see because no GL ever
+ * runs. The gate in `v01415ShaderSafety.test.ts` asserts this is empty for
+ * every knob combination.
+ */
+export function pbrUndeclaredUniforms(): string[] {
+  const declared = new Set(
+    [...PBR_UNIFORMS_GLSL.matchAll(/uniform\s+\w+\s+(uPbr\w+)\s*;/g)].map((m) => m[1]),
+  );
+  const used = new Set<string>();
+  for (const chunk of [PBR_FUNCS_GLSL, PBR_APPLY_COLOR, PBR_APPLY_BUMP, PBR_APPLY_EMISSIVE]) {
+    for (const m of chunk.matchAll(/\buPbr[A-Za-z0-9_]*\b/g)) used.add(m[0]);
+  }
+  return [...used].filter((u) => !declared.has(u)).sort();
+}
+
+/**
+ * Stable 0..1 phase for the brush-streak fbm (`pbrBrushStreak(seed, …)`).
+ * Derived from the finish rather than a constant so two authored brush
+ * directions on neighbouring parts never share the same grain.
+ */
+function pbrSeedFor(pbr: PbrOverrides, preset?: ProceduralPreset): number {
+  const key = `${pbr.brush ?? ''}|${pbr.pattern ?? ''}|${preset?.pattern ?? 0}|${
+    (preset?.color ?? []).join(',')
+  }|${pbr.patternScale ?? ''}`;
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 65536) / 65536;
+}
 
 function makeUniforms(pbr: PbrOverrides, preset?: ProceduralPreset): Record<string, THREE.IUniform> {
   const patternId = pbr.pattern ? PATTERN_IDS[pbr.pattern] : (preset?.pattern ?? 0);
@@ -530,6 +577,9 @@ function makeUniforms(pbr: PbrOverrides, preset?: ProceduralPreset): Record<stri
         preset?.anisotropy ??
         (pbr.brush !== undefined || preset?.anisotropy !== undefined ? 0.45 : 0),
     },
+    // v0.14.15: declared alongside its use (see PBR_UNIFORMS_GLSL). Stable
+    // per finish so two authored brush directions never share grain phase.
+    uPbrSeed: { value: pbrSeedFor(pbr, preset) },
     uPbrPlank: { value: pbr.plank ?? 0 },
     uPbrBump: { value: pbr.bump ?? preset?.bump ?? 0.25 },
   };

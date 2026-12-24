@@ -1,7 +1,7 @@
 {
   "name": "m2m-studio",
   "private": true,
-  "version": "0.14.14",
+  "version": "0.14.15",
   "description": "M2M Studio — Cinema-grade code & AI motion graphics studio",
   "type": "module",
   "engines": {
@@ -21,6 +21,7 @@
     "check:skills": "node scripts/check-skills.mjs",
     "check:anti-hardcoding": "node scripts/check-anti-hardcoding.mjs",
     "check:motion-qa": "node scripts/check-motion-qa.mjs",
+    "check:shaders": "node scripts/shaderCheck.mjs",
     "render": "node scripts/render.mjs",
     "fidelity": "node scripts/fidelity.mjs",
     "check:version": "node scripts/check-version.mjs",
