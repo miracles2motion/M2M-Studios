@@ -530,7 +530,12 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
   const maxExtent = Math.max(size.x, size.y, size.z, 1e-9);
   const s = 1 / maxExtent;
   const center = box.getCenter(new THREE.Vector3());
-  group.scale.setScalar(s);
+    group.scale.setScalar(s);
+    // v0.14.14: the fit above is what makes the model read as a 1-unit box, but
+    // it also multiplies every authored translation under this root by `s`.
+    // Record it so `applyGlbNodeOverrides` can divide frame-local part deltas
+    // (explode offsets, `pos*` keyframes) back out — see glbNodes.ts.
+    group.userData.m2mUnitFitScale = s;
   group.position.set(-center.x * s, -center.y * s, -center.z * s);
   group.userData.parametricParts = [
     ...compiled.parts.map((p) => p.name),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Object3D } from 'three';
 import { stageLayerSchema } from '../types/motionDoc';
 import {
   buildProceduralForegroundGroup,
@@ -87,14 +88,23 @@ describe('G5 stage bridge + GLB export (spec 2.5)', () => {
     const nodeB = group.getObjectByName('B')!;
     const restA = nodeA.position.clone();
     const restB = nodeB.rotation.clone();
+    // v0.14.14: authored part translations are measured against the fitted
+    // unit-box, so the local delta is `offset / fit` (fit = the parametric
+    // root's 1 / maxExtent tag). The stage-space displacement is therefore the
+    // authored number, not the fit-shrunk one.
+    let fit = 1;
+    for (let o: Object3D | null = nodeA; o; o = o.parent) {
+      const tagged = o.userData.m2mUnitFitScale;
+      if (typeof tagged === 'number' && Number.isFinite(tagged) && tagged > 0) fit = tagged;
+    }
 
     updateProceduralForegroundGroup(group, layer, 0);
-    expect(nodeA.position.x).toBeCloseTo(restA.x + 2, 3); // explode at progress 1
+    expect(nodeA.position.x).toBeCloseTo(restA.x + 2 / fit, 3); // explode at progress 1
     expect(nodeA.position.y).toBeCloseTo(restA.y, 3);
     const q0 = nodeB.quaternion.clone();
 
     updateProceduralForegroundGroup(group, layer, 1);
-    expect(nodeA.position.x).toBeCloseTo(restA.x + 2, 3); // explode is time-invariant
+    expect(nodeA.position.x).toBeCloseTo(restA.x + 2 / fit, 3); // explode is time-invariant
     // spin accumulates with time AND stays on the y axis: q1 = Ry(d) · q0
     // (quaternions, not Euler angles — THREE's XYZ extraction of a >90°
     // y-spin is an equivalent x=±π decomposition, pure representation noise)
@@ -108,7 +118,7 @@ describe('G5 stage bridge + GLB export (spec 2.5)', () => {
     // seek back: rest-pose law keeps scrubs seek-identical
     updateProceduralForegroundGroup(group, layer, 0);
     expect(nodeB.quaternion.angleTo(q0)).toBeLessThan(1e-6);
-    expect(nodeA.position.x).toBeCloseTo(restA.x + 2, 3);
+    expect(nodeA.position.x).toBeCloseTo(restA.x + 2 / fit, 3);
     expect(nodeB.rotation.z).toBeCloseTo(restB.z, 5);
   });
 

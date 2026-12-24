@@ -421,11 +421,17 @@ describe('v0.14.13 · 3. glbNodeOverrides drive group() nodes', () => {
     // First frame already at explodeProgress = 1 (seek to t = 16.5s).
     const exploded = { ...layer, explodeProgress: 1 } as StageLayer;
     updateProceduralForegroundGroup(fg, exploded, 16.5, { filmTimeSec: 16.5, bpm: 120 }, 0.55);
-    // `explode.offset` is added to the rest pose verbatim (node overrides are
-    // authored against the rendered, stage-space assembly).
+    // v0.14.14: `explode.offset` is authored against the fitted unit-box the
+    // layer promises ("authored part coordinates/scale remain relative to one
+    // another"). `buildParametricGroup` scales the root by 1 / maxExtent, so the
+    // authored number is divided back out on apply — it lands at full authored
+    // size in the layer frame instead of being shrunk by the fit. (Before this
+    // the Caliber 02 `crystal_assy = +0.88` reached the stage as 1.6 % of the
+    // model and the watch never opened.)
+    const fit = (root.userData.m2mUnitFitScale as number | undefined) ?? 1;
     expect(crystal0.position.x).toBeCloseTo(0, 5);
     expect(crystal0.position.y).toBeCloseTo(0, 5);
-    expect(crystal0.position.z).toBeCloseTo(3, 5);
+    expect(crystal0.position.z).toBeCloseTo(3 / fit, 5);
 
     // Its children ride along — that is what unseals the watch.
     const world1 = new THREE.Vector3();
@@ -434,12 +440,12 @@ describe('v0.14.13 · 3. glbNodeOverrides drive group() nodes', () => {
 
     // Zero per-frame drift: identical inputs produce the identical pose.
     updateProceduralForegroundGroup(fg, exploded, 16.5, { filmTimeSec: 16.5, bpm: 120 }, 0.55);
-    expect(crystal0.position.z).toBeCloseTo(3, 5);
+    expect(crystal0.position.z).toBeCloseTo(3 / fit, 5);
     updateProceduralForegroundGroup(fg, exploded, 16.5, { filmTimeSec: 16.5, bpm: 120 }, 0.55);
-    expect(crystal0.position.z).toBeCloseTo(3, 5);
+    expect(crystal0.position.z).toBeCloseTo(3 / fit, 5);
 
     // The other assemblies move too, each by its own authored offset.
-    expect(root.getObjectByName('bezel_assy')!.position.z).toBeCloseTo(1.5, 5);
+    expect(root.getObjectByName('bezel_assy')!.position.z).toBeCloseTo(1.5 / fit, 5);
   });
 
   it('oscillate drives a group() node', async () => {
@@ -451,8 +457,10 @@ describe('v0.14.13 · 3. glbNodeOverrides drive group() nodes', () => {
     // speed 2 rad/s, no phase offset -> sin(2 * 0.75) != 0 at t = 0.75s.
     updateProceduralForegroundGroup(fg, layer, 0.75, { filmTimeSec: 0.75, bpm: 120 }, 0.02);
     expect(Math.abs(bezel.position.x - restX)).toBeGreaterThan(1e-4);
-    // Amplitude is bounded by ampX = 0.6 in the node's local frame.
-    expect(Math.abs(bezel.position.x - restX)).toBeLessThanOrEqual(0.6 + 1e-6);
+    // Amplitude is bounded by ampX = 0.6 in the authored (unit-box) frame —
+    // the local delta is ampX / fit, exactly like an explode offset.
+    const fit = (root.userData.m2mUnitFitScale as number | undefined) ?? 1;
+    expect(Math.abs(bezel.position.x - restX)).toBeLessThanOrEqual(0.6 / fit + 1e-6);
   });
 
   it('coupledToPartId drives a group() node from a sibling group', async () => {
