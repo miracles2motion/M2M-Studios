@@ -107,6 +107,7 @@ import { acquireStudioEnvRT, releaseStudioEnvRTs } from '../stage/three/material
 import { ORBIT_RADIUS, computeStage3dBaseScale, createShadowCatcherFloor, filmProgressAt, fitDirectionalShadowFrustum, heroBoundingRadius, resolveCameraPose, resolveCameraTarget, resolveEffectiveFloorMode, isFlatCeramicLayer, resolveLightingRig } from '../stage/three/sceneRig3d';
 import { isSettleSwarmLayer, prepareSettleBake } from '../stage/three/physicsSettle3d';
 import { takeWasmFallbackWarnings } from '../stage/three/wasmFallback';
+import { installShaderFailureReporter, takeShaderFailureWarnings } from '../stage/three/shaderFailures';
 import { rigPartWithContrastStroke } from '../stage/rigPartContrast';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteColors, vignetteGradient, darkStudioVignetteMood, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
@@ -420,6 +421,10 @@ export class OffscreenThreeExportRig {
         powerPreference: 'high-performance',
         preserveDrawingBuffer: true,
       });
+      // v0.14.15: a failed procedural-PBR compile is silent — the program
+      // never links and the mesh draws nothing. Route it into the export
+      // diagnostics so Flight Recorder names the dead material.
+      installShaderFailureReporter(renderer);
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);
       renderer.shadowMap.enabled = true;
@@ -5037,7 +5042,7 @@ export async function exportStudioDeliverable(
     await Promise.all([...new Set(doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl!))].map(preloadUserGlb));
     await preloadParametricScripts(doc); // v0.14.6: settle every script before Frame 0
     await Promise.all(doc.beats.flatMap((beat) => beat.layers).filter(isSettleSwarmLayer).map((layer) => prepareSettleBake(layer.particleCount, layer.vectorSeed || 1)));
-    warnings.push(...takeWasmFallbackWarnings());
+    warnings.push(...takeWasmFallbackWarnings(), ...takeShaderFailureWarnings());
     const loadedImages = await preloadDocImages(doc);
     const loadedVideos = await preloadDocVideos(doc);
     const any3D =
@@ -5054,7 +5059,7 @@ export async function exportStudioDeliverable(
     if (threeRig) await threeRig.attachSplatBackground(doc);
     // v0.12.12 Part 1.1: fold any non-fatal WASM fallback (splat/physics) into the
     // outcome diagnostics so `renderDiagnostics` carries the flight-recorder record.
-    warnings.push(...takeWasmFallbackWarnings());
+    warnings.push(...takeWasmFallbackWarnings(), ...takeShaderFailureWarnings());
 
     try {
       // ─── DELIVERABLE B: LOSSLESS PNG SEQUENCE + WAV .ZIP ARCHIVE ─────────

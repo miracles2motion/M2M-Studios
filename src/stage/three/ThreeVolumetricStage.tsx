@@ -32,6 +32,7 @@ import { getChromePerfPreference, getChromeTierProfile, onChromePerfPreferenceCh
 import { deriveMotionFrame, posterizedPlayhead } from '../playbackFrame';
 import { compileParametric, preloadParametricScripts } from '../../parametric/sceneBridge';
 import { applyToneMapping } from './toneMapping3d';
+import { installShaderFailureReporter } from './shaderFailures';
 import { resolveAccessibleStagePalette } from '../stageContrast';
 
 type SplatModule = typeof import('./splatBackground3d');
@@ -626,6 +627,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       }
       // else: pool owned by a live concurrent stage — run unpooled (disposed on cleanup).
     }
+    // v0.14.15: surface compile/link failures (they otherwise leave the mesh
+    // silently invisible) for the live diagnostics panel and console.
+    if (renderer) installShaderFailureReporter(renderer);
     canvas.style.position = 'absolute';
     canvas.style.inset = '0';
     canvas.style.zIndex = '2';
