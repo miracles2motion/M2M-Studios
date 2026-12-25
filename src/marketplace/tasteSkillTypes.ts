@@ -1,4 +1,5 @@
 import type { MotionDoc, StageLayer } from '../types/motionDoc';
+import type { SkillAudioIdentity, SkillCameraGrammar, SkillLookDev3d } from '../types/packSchema';
 
 export type DimensionProfile = '2d' | '2d+3d' | '3d';
 
@@ -273,6 +274,10 @@ export interface TasteSkillSpec {
   plates?: SkillPlateSpec[];
   /** Skill v2.1 — single-shot vision critic rubric (prompt lines for runVisionStoryboardCritic). */
   visualCriticRubric?: string[];
+  /** Pack v1 · Skill v3 (v0.14.22) — optional additive 3D look-dev/camera/audio blocks. */
+  lookDev3d?: SkillLookDev3d;
+  cameraGrammar?: SkillCameraGrammar;
+  audioIdentity?: SkillAudioIdentity;
   rules?: SkillRulesSpec;
   copyRules?: SkillCopyRules;
   goldenExemplar?: { slopSummary: string; skillBeatJson: Record<string, unknown> };
