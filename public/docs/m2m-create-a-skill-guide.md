@@ -1,8 +1,8 @@
 # M2M Studio — Create Your Own Taste Skill Guide
 
-Guide version: v0.14.22 · Skill v2.1 orientation-polymorphic authoring · State this version first.
+Guide version: v0.14.23 · Skill v2.1 orientation-polymorphic authoring · State this version first.
 
-> Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what aesthetic, brand, or motion style you want. Then save the generated `.md` file and click **`+ Import Skill / Design System JSON`** in M2M Studio's **Marketplace** tab.
+> Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what aesthetic, brand, or motion style you want. Then save the generated `.md` file and click **`+ Import Skill / Pack`** in M2M Studio's **Marketplace** tab.
 
 ---
 
@@ -325,4 +325,20 @@ field names, no hard-coded character assets.
 
 ## Tip: Importing an Existing OS / Brand Design System (`openui-1.0`)
 
-Already have an `openui-1.0` JSON file (e.g. Windows 11 Fluent, iOS, Meta, Material)? You can import the `.json` (plus optional `foundations.json`) directly via **`+ Import Skill / Design System JSON`** — M2M automatically compiles its Light/Dark palette, motion curves, and top 6–10 motion components into a lean Skill without bloating LLM context!
+Already have an `openui-1.0` JSON file (e.g. Windows 11 Fluent, iOS, Meta, Material)? You can import the `.json` (plus optional `foundations.json`) directly via **`+ Import Skill / Pack`** — M2M automatically compiles its Light/Dark palette, motion curves, and top 6–10 motion components into a lean Skill without bloating LLM context!
+
+## Skill v3 & Packs (v0.14.22+) — when rules are not enough
+
+A Skill carries *rules*. When a universe also needs reusable *geometry* — a hero character, a prop library, a set — graduate the Skill into a **Pack v1**: 0..1 Skill + 0..N Assets in one portable `.pack.md` (or `.zip`). The full authoring contract lives in the companion guide, **`m2m-create-a-pack-guide.md`** (Marketplace → **Pack Guide (.md)**, MCP resource `m2m://docs/create-a-pack-guide.md`). The essentials:
+
+- **Skill v3 blocks are additive and optional** — every v2.0/v2.1 Skill validates untouched, and a Pack's `m2m-skill` fence may carry the same payload plus:
+  - `lookDev3d`: `toneMapping` (`agx`|`aces`|`neutral`|`none`), `exposure`, `lightingRig`, `envPreset`, `floorMode`, `postFxDefaults` (`ssao`/`bloom`/`vignette`/`grain`), optional `inkShortProfile`.
+  - `cameraGrammar`: `allowedMovePresets`, `focalLengthRangeMm`, `preferredSplineTiming`, `handheldIntensityMax`.
+  - `audioIdentity`: `soundPack`, `musicBed`, `targetLufs` (default −16).
+  Author these when the universe has a strong 3D or audio identity; omit them otherwise — never invent fields.
+- **Films reference packs, never copy them.** A layer stores `assetRef: "<packId>/<kind>/<assetId>"` plus per-beat `assetOverrides` (pose, colour slots, expression, pivots…). Colour slots are either **pinned** identity hex (never adapts) or **`{{palette.*}}` tokens** (follow the film's palette).
+- **One import button:** Marketplace → **`+ Import Skill / Pack`** auto-detects `.pack.md`, `.SKILL.md`, `skill.json` + `components.json`, `.zip` bundles, and `openui-1.0` JSON. Packs open a review modal (what's inside, field-level diff vs the installed copy, then **Update existing** or **Import as copy**); bad asset blocks are skipped with diagnostics, never fatal.
+- **Legacy Skills adapt losslessly:** each Skill component becomes a `kind: "component"` asset in a generated Pack v1 manifest, so existing `.SKILL.md` libraries keep working inside the Pack system.
+- **Missing packs never break a film:** unresolved `assetRef`s render deterministic Smart Placeholders, and a one-click banner hydrates them live the moment the pack is imported.
+
+Rule of thumb: if another beat — or another film — will ever need the same character, prop, or component again, it belongs in a Pack, addressed by `assetRef`.

@@ -117,7 +117,7 @@ const COMMON_LAYER_KEYS = new Set([
   'autoLayout', 'layoutParentId', 'layoutWeight', 'alignSelf', 'margin', 'containerCoordinates', 'autoContrastOnBeatGround', 'audioReactive', 'locked', 'motionTarget', 'motionKeyframes', 'parentLayerId',
   'parentFollow', 'motionConstraints', 'pathMotion', 'motionModifiers', 'pathMorph', 'wordTimingsSec', 'wordTimingSource',
   'particleBurst', 'rig', 'rigJointId', 'rigPartId', 'rigClipTimeSec', 'componentId', 'componentSourceId',
-  'shadow', 'blurPx', 'backdropBlurPx', 'glassmorphic', 'blendMode', 'easingBezier', 'states', 'isReplaceableSlot', 'componentRef', 'colorMode', 'componentSlots', 'slotValues', 'slots', 'overrides',
+  'shadow', 'blurPx', 'backdropBlurPx', 'glassmorphic', 'blendMode', 'easingBezier', 'states', 'isReplaceableSlot', 'componentRef', 'assetRef', 'assetOverrides', 'colorMode', 'componentSlots', 'slotValues', 'slots', 'overrides',
   'frameDecoration', 'revealEffect', 'revealSeed', 'clipContent', 'cornerRadiusPx', 'scrollX', 'scrollY', 'stickyEdge',
   'layoutShrunk', 'generative', 'physics2d', 'motionBlur', 'trackMatte', 'hideMatteSource', 'spring', 'description', 'rot3dZ', 'zDepth', 'perspectivePx',
   'rovingKeyframes', 'timeRemap', 'expressions',

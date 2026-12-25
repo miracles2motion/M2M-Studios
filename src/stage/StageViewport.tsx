@@ -137,6 +137,9 @@ import { rigPartWithContrastStroke } from './rigPartContrast';
 import { computeSmartSnap, type GuideDistance, type GuideLine } from './smartGuides';
 import { estimateLayoutHeightPct } from '../types/layoutContainers';
 import { resolveAudioLevelForLayer } from '../audio/audioReactiveLevels';
+import { hydrateDocumentPacks } from '../packs/hydrateDocument';
+import { getPackBinaries, useInstalledPackRegistry } from '../packs/packStore';
+import { MissingPackBanner } from '../packs/MissingPackBanner';
 
 interface StageViewportProps {
   compact?: boolean;
@@ -2349,7 +2352,15 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   }, [isPlaying, motionPreview, advancePlayhead]);
 
   const sourceDoc = agentPreviewDoc ?? activeProject?.doc;
-  const doc = useMemo(() => sourceDoc ? syncMeasuredVoiceoverTiming(sourceDoc) : undefined, [sourceDoc]);
+  // Pack v1 (v0.14.23): hydrate assetRef layers against the installed-pack
+  // registry before any rendering derivation. Docs without assetRefs return
+  // the identical object (zero behavior change); unresolved refs become
+  // deterministic Smart Placeholders and hydrate live on pack import.
+  const packRegistry = useInstalledPackRegistry();
+  const doc = useMemo(
+    () => sourceDoc ? hydrateDocumentPacks(syncMeasuredVoiceoverTiming(sourceDoc), packRegistry, { binariesForPack: getPackBinaries }) : undefined,
+    [sourceDoc, packRegistry],
+  );
   const dims = useMemo(
     () => (doc ? resolvePixelDimensions(doc.format.aspectRatio, doc.format.resolutionTier) : { width: 1080, height: 1920 }),
     [doc]
@@ -3246,6 +3257,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       </div>
 
       {agentPreviewDoc && <div className="m2m-agent-status" role="status" data-agent-preview="true">Preview only. Your saved document is unchanged.{agentStageTransaction?.pending && <><button type="button" className="m2m-btn" onClick={() => useStudioStore.getState().confirmAgentStageStream(agentStageTransaction.id)}>Apply Replacement</button><button type="button" className="m2m-btn" onClick={() => useStudioStore.getState().cancelAgentStageStream(agentStageTransaction.id)}>Keep Current</button></>}</div>}
+      {sourceDoc && !readOnly && (
+        <div style={{ padding: '0 12px' }}>
+          <MissingPackBanner doc={sourceDoc} />
+        </div>
+      )}
       {!readOnly && <VectorToolbar />}
       {/* Center Stage Well */}
       <div
