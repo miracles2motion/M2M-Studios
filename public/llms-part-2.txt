@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.14.20 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.14.21 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -245,7 +245,7 @@ PART 4 — ART DIRECTOR, ANTI-SLOP LAWS & SKILL V2 CONTRACT
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -360,7 +360,7 @@ PART 5 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -549,6 +549,77 @@ additive — omit what you do not need and the project still imports cleanly.
 - `overheadSwapDeg` (30–85, default 52) swaps the billboard to a flat overhead card so `TOPDOWN_GRAPHIC` never collapses it into a sliver; `svgRasterSizePx` (128–1024, default 512) keeps SVG parts sharp instead of Chromium's 300×150 default decode.
 - `preserveFlatColor: true` keeps authored hex out of ACES tone mapping, and `targetLufs: -16` is the loudness target for `npm run render -- --lufs -16`.
 
+## Recipe 12 — Ink/3D character short: char3dRig hero + DARK_RIFT atmosphere (v0.14.21)
+
+Ask for a cinematic 9:16 ink short with a parametric 3D character (no
+external assets), seeded rain/motes/portal atmosphere, and native stroked
+captions, then return ONE MotionDoc JSON. This is the Layer-2 default mode:
+`char3dRig` is pure JSON with zero URLs, so the file imports anywhere.
+Worked example: `docs/examples/ink-short-sh02.json`.
+
+```json
+{
+  "title": "The Gate Turns Blue",
+  "format": { "aspectRatio": "9:16", "resolutionTier": "1080p", "fps": 24 },
+  "background": { "family": "solid", "preset": "solidColor", "customBgColor": "#05070D", "stageMood": "obsidianInk", "toneMapping": "agx" },
+  "inkShortProfile": {
+    "palette": "DARK_RIFT",
+    "rimColorHex": "#22D3EE", "rimStrength": 0.85, "rimPower": 3.8,
+    "edgeLow": 0.68, "edgeHigh": 0.84, "darkScale": 0.68, "toonSteps": 3,
+    "preserveFlatColor": false, "targetLufs": -16,
+    "atmosphere": {
+      "rain": { "enabled": true, "count": 420, "seed": 101 },
+      "motes": { "enabled": true, "count": 140, "seed": 202 },
+      "lightShafts": { "enabled": true, "count": 5, "seed": 303 },
+      "portalDisc": { "enabled": true, "pos": [-24, 5.5, 0], "radius": 6.2, "shards": 12, "seed": 404 },
+      "puddles": { "enabled": true, "count": 10, "seed": 505 }
+    }
+  },
+  "beats": [
+    {
+      "id": "beat-1", "role": "hook", "durationSec": 3.2,
+      "camera": { "movePreset": "LOW_HERO_SYMMETRIC", "focalLengthMm": 24 },
+      "layers": [
+        {
+          "id": "b1-hero3d", "kind": "rig_anchor", "name": "Stylized 3D Lead",
+          "x": 50, "y": 54, "z": 10, "widthPct": 46,
+          "char3dRig": {
+            "seed": 77,
+            "proportions": { "height": 1.88, "heads": 7.5 },
+            "hair": { "style": "spikyAnime", "colorHex": "#151A26", "spikes": 18 },
+            "outfit": { "style": "trenchCoat", "coatColorHex": "#141821", "trimColorHex": "#22D3EE", "highCollar": true, "coatTails": true },
+            "locomotion": { "startPos": [-4.8, 0, 0], "endPos": [-1.4, 0, 0], "speedMps": 0.6, "facing": [1, 0, 0] }
+          },
+          "faceRig": { "style": "animeSharp", "visemeMode": "wordTimed", "defaultExpression": "focused", "blinkSeed": 19,
+            "wordTimings": [{ "word": "Every", "start": 0.05, "end": 0.35 }, { "word": "hunter", "start": 0.38, "end": 0.78 }] }
+        },
+        {
+          "id": "b1-cap-1", "kind": "text", "name": "Caption 1", "text": "Every hunter",
+          "textRole": "caption", "x": 50, "y": 80, "z": 20, "widthPct": 85, "align": "center",
+          "fontSizeMu": 5.8, "fontWeight": 700, "colorTone": "custom", "customColor": "#F8FAFC",
+          "textStrokeHex": "#05070D", "textStrokePx": 6, "inSec": 0.0, "outSec": 0.9
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Rules that keep this valid**
+
+- **Prefer `char3dRig` over `cutoutRig` for standalone imports** — pure JSON,
+  zero external URLs. `cutoutRig` needs hosted SVGs or `proceduralFallback: true`.
+- **Captions are real `kind: "text"` layers** (`textRole: "caption"`,
+  `textStrokeHex`/`textStrokePx`, `inSec`/`outSec`) — `captionStyle` alone
+  renders nothing.
+- Camera precedence: `camera3dPath` > `splineStops` (≥2) > `movePreset` >
+  `move`. Presets re-anchor around the walking hero automatically.
+- `char3dRig.locomotion` is distance-locked: the hero arrives after
+  `distance / speedMps` seconds (cap with `walkUntilSec`) and idles in place.
+  Keep `seed` fixed per character so rebuilds are identical.
+- `faceRig.defaultExpression`: `neutral` | `smirk` | `focused` | `glow`
+  (use `glow` for the close-up payoff beat); `wordTimings` drive the mouth.
+
 ## Tips that measurably improve results
 
 - **Attach the sample project** (`m2m-sample-project.txt`) — AIs imitate
@@ -568,7 +639,7 @@ PART 6 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -597,8 +668,11 @@ You can also import from **Settings → Import Project JSON**.
 - **"unsupported retired presets"** — legacy foreground catalog assemblies,
   beveled 3D text and 3D-widget lookalikes are not supported. Remove those
   legacy layers. Current foreground choices are bounded `Primitive3D` shapes
-  with validated decals, `VoxelSwarm3D` instances, supported rig anchors, or a
-  real human-uploaded `CustomGlb`. Arbitrary AI-authored mesh bytes are rejected;
+  with validated decals, `VoxelSwarm3D` instances, `Group3D` assemblies and
+  `ParametricScript3D` scripts, rig anchors (`kind: "rig_anchor"` with
+  `cutoutRig` billboards or the `char3dRig` parametric 3D character), or a
+  real human-uploaded `CustomGlb` (optionally bound with `gltfHeroRig`).
+  Arbitrary AI-authored mesh bytes are rejected;
   the `threeWorld` background system is separate.
 - **`ParametricScript3D` script errors** (v0.14) — compile failures name the exact
   line/tool (unknown constructor, private-variable reassignment, missing `{{param}}`);
@@ -1073,7 +1147,7 @@ PART 8 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -1217,11 +1291,13 @@ Trash (HUMAN).
 - **Wave 3C · CameraRig v2 (v0.14.8):** `splineTiming: "arcLength" | "perSegment"`, `inheritFromPreviousBeat`, `frameTarget` (`layerId`/`partId?`/`fillPct` 0.3–0.95/`azimuthDeg`/`elevationDeg`/`rollDeg?`), `screenOffset` ±40, `focusBreathing`, `handheldRig` (`intensity`/`frequency`/`seed`), `collisionAvoidance: "off" | "pushOut"` with `camera_collision` diagnostics, a 12-tap strictly-causal `lagSec` lookback, thin-lens macro DOF over `nearPlane`/`farPlane`, and `camera2dPath` `rotXDeg`/`rotZDeg`/`followTarget` with zoom 0.35–5 and pan ±500.
 - **v0.14.9 · live-verification hotfix:** outgoing beat groups are **retained** (parked outside the scene, `visible` toggled) instead of `.dispose()`d on every cut, every `envPreset` PMREM pre-bakes on project open, new groups compile in idle `compileAsync` slices and any frame >250 ms re-derives from the live playhead; `Group3D` `radialArray` → `InstancedMesh` and rigid same-material siblings → `BatchedMesh`; `surfaceMap`/decal textures dedupe by content across reopens (evicted textures are `dispose()`d); frame budget derives from `1000 / doc.format.fps` with `frameMaxMs` beat-cut hitch warnings.
 
-## Ink-Story-Shorts capabilities (AI-reachable, v0.14.16–18)
+## Ink-Story-Shorts capabilities (AI-reachable, v0.14.16–21)
 
 - **Cut-out actor:** a `kind: "rig_anchor"` layer with `cutoutRig` renders as a camera-facing flat 2D multi-view (front / three-quarter / profile + overhead card) ligne-claire billboard inside the lit 3D cel world (Stage and export share the one renderer; the procedural rig is untouched and `cutoutRig` wins per layer). `faceRig.visemeMode: "wordTimed"` + `wordTimings` drive mouth shapes and seeded blinks deterministically.
 - **Native captions:** `buildInkCaptionLayers(wordTimings, { profile })` (`src/text/inkCaptionPreset.ts`) emits ordinary editable `text` layers — chunks of ≤ `captionStyle.maxWordsPerChunk` words at `yPct`, profile fill (`#DCA906` default) with an ink glyph outline via the additive `textStrokeHex`/`textStrokePx` layer fields (1080-master authored, `mu`-scaled identically in Stage CSS and export canvas). Windows ride `inSec`/`outSec`.
-- **Looks & cameras:** `inkShortProfile.palette` (`GOLDEN_SUN` / `BLUE_MOON` / `CUSTOM`) + `preserveFlatColor`; `beat.camera.movePreset` compiles into the standard `splineStops` pipeline (authored stops always win). Inspector Advanced sections expose the cutout/face/profile fields only when authored.
+- **Looks & cameras:** `inkShortProfile.palette` (`GOLDEN_SUN` / `BLUE_MOON` / `DARK_RIFT` / `CUSTOM`) + `preserveFlatColor` + Fresnel rim fields (`rimColorHex`/`rimStrength`/`rimPower`/`edgeLow`/`edgeHigh`/`darkScale`/`toonSteps`) driving `toon3d.createStyledToonMaterial`; `beat.camera.movePreset` compiles into the standard `splineStops` pipeline and re-anchors per-stop around the walking hero's world anchor (authored stops always win). Inspector Advanced sections expose the cutout/char3d/face/profile fields only when authored.
+- **Stylized 3D characters (Layer 2, v0.14.20–21):** `layer.char3dRig` builds a self-contained parametric 3D hero from pure JSON — sculpted lathe head (`faceRig.style` animeSharp/ligneClaire + `defaultExpression`), 360° hair whose back shell never covers the +X face, fitted `trenchCoat`/`apronShirt`/`jacket`/`tunic` outfits with coat-tail secondary motion, up to 12 bone-attached accessories, and closed-form distance-locked `locomotion` (pure `rigMath`: 8-key walk cycle, exact ground-contact pelvis, trailing settle). The face is a state-keyed `face3d` canvas shell lip-synced through the shared viseme evaluator; identical builds/poses in Stage, MP4 export and headless renders. `CustomGlb` layers may carry `gltfHeroRig` (`boneMap` canonical→node, styled-toon material override, optional face3d attach, `facingOffsetRad`) to drive an uploaded armature with the same math. Example: `docs/examples/ink-short-sh02.json` (DARK_RIFT + char3dRig + atmosphere, zero external URLs).
+- **Seeded ink atmosphere (v0.14.20):** `inkShortProfile.atmosphere` blocks (`rain`/`motes`/`lightShafts`/`portalDisc`/`puddles`, each `{enabled, count?, seed}`) build deterministic seeded geometry (`mulberry32`) evaluated closed-form in t — identical frames in Stage/export/CLI, freed on beat park/dispose.
 - **Broadcast loudness (CLI):** `npm run render -- project.json --lufs -16` — two-pass ffmpeg `loudnorm` to the target with an output loudness verify-and-retarget loop (±0.5 LU) and bounded x264 (`-crf 20 -maxrate 18M -bufsize 36M`); MP4 only, needs `ffmpeg` on PATH. Worked example: `docs/examples/ink-short-s01.json` (9.6s, 1080×1920, 24fps, 22 timed words / 7 caption chunks / 5 beats).
 
 ## The honest "cannot" list (do not fake these)

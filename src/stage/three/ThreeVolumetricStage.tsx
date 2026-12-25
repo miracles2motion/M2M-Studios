@@ -13,6 +13,7 @@ import { buildRigGroup3d, isChar3dRigLayer, isCutoutRigLayer, isRig3dLayer, pose
 import { computeCutoutRigScale, createCutoutRig3d, cutoutLayerSignature, cutoutWalkPhaseAt, getCutoutFaceState, type CutoutRig3dHandle } from './cutoutRig3d';
 import { char3dLayerSignature, char3dRigWidthMeters, computeChar3dRigScale, createChar3dRig3d, type Char3dHandle } from './char3d';
 import { createInkAtmosphere3d, hasInkAtmosphere, type InkAtmosphere3dHandle } from './inkAtmosphere3d';
+import { applyGltfHeroRig, isGltfHeroRigLayer, type GltfHeroRigHandle } from './gltfHeroRig';
 import { resolveInkLookPalette } from './inkLookPresets';
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
@@ -210,6 +211,11 @@ function flushPendingRetention(
       char3dHandle.dispose();
       eng.char3dHandles.delete(id);
     }
+    const gltfHeroHandle = eng.gltfHeroHandles.get(id);
+    if (gltfHeroHandle) {
+      gltfHeroHandle.dispose();
+      eng.gltfHeroHandles.delete(id);
+    }
     disposeObject3dResources(entry.group);
     layerCache.delete(id);
   }
@@ -245,6 +251,8 @@ interface StageEngine {
     /** v0.14.20 seeded ink atmosphere (rain/motes/shafts/portal/puddles), keyed by profile JSON. */
     inkAtmosphere?: InkAtmosphere3dHandle;
     inkAtmosphereKey?: string;
+    /** v0.14.21 CustomGlb hero bindings by layer id (bound at build, disposed with the group). */
+    gltfHeroHandles: Map<string, GltfHeroRigHandle>;
     /**
      * v0.14.9 (Fix 1): outgoing beat groups live HERE instead of being
      * `.dispose()`d on every cut. The group is detached from the scene (so it
@@ -800,6 +808,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       layerCache,
       cutoutHandles: new Map<string, CutoutRig3dHandle>(),
       char3dHandles: new Map<string, Char3dHandle>(),
+      gltfHeroHandles: new Map<string, GltfHeroRigHandle>(),
       dormantGroup,
       prewarmCache: new Map<string, { sig: string; group: THREE.Group }>(),
       frameStalls: 0,
@@ -834,6 +843,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       engineRef.current?.cutoutHandles.clear();
       for (const handle of engineRef.current?.char3dHandles.values() ?? []) handle.dispose();
       engineRef.current?.char3dHandles.clear();
+      for (const handle of engineRef.current?.gltfHeroHandles.values() ?? []) handle.dispose();
+      engineRef.current?.gltfHeroHandles.clear();
       engineRef.current?.inkAtmosphere?.dispose();
       if (engineRef.current) engineRef.current.inkAtmosphere = undefined;
       // v0.14.9 (Fix 1): retained (dormant) groups are released with the stage.
@@ -904,6 +915,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       eng.cutoutHandles.clear();
       for (const handle of eng.char3dHandles.values()) handle.dispose();
       eng.char3dHandles.clear();
+      for (const handle of eng.gltfHeroHandles.values()) handle.dispose();
+      eng.gltfHeroHandles.clear();
       eng.inkAtmosphere?.dispose();
       eng.inkAtmosphere = undefined;
       eng.inkAtmosphereKey = undefined;
@@ -1382,7 +1395,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
       const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState, frame) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
-      const sig = isProcedural ? `${tierProfile.tier}|${silhouetteSignature}` : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null)].join('|');
+      const sig = isProcedural ? `${tierProfile.tier}|${silhouetteSignature}` : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null), JSON.stringify(layer.gltfHeroRig ?? null)].join('|');
 
       let entry = layerCache.get(layer.id);
       // v0.14.9 (Fix 1): a retained group returns to the scene without a rebuild.
@@ -1393,6 +1406,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       if (!entry || entry.sig !== sig) {
         if (entry) {
           layersGroup.remove(entry.group);
+          eng.gltfHeroHandles.get(layer.id)?.dispose();
+          eng.gltfHeroHandles.delete(layer.id);
           disposeObject3dResources(entry.group);
         }
         // G3: the Beat N+1 lookahead may have pre-built this exact group.
@@ -1414,6 +1429,16 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         layersGroup.add(built);
         entry = { sig, group: built };
         layerCache.set(layer.id, entry);
+        // v0.14.21: bind the CustomGlb hero rig once at build (boneMap →
+        // rigMath, optional toon restyle + face3d); update runs per frame
+        // after evaluateUploadedGlbMotion below.
+        if (!isProcedural && isGltfHeroRigLayer(layer) && layer.gltfHeroRig) {
+          const heroHandle = applyGltfHeroRig(built, layer.gltfHeroRig, {
+            faceRig: layer.faceRig ?? rawLayer.faceRig,
+            inkShortProfile: doc.inkShortProfile,
+          });
+          eng.gltfHeroHandles.set(layer.id, heroHandle);
+        }
         // v0.14.11 (Fix B): hold the group out of the draw until its program
         // has linked — the outgoing beat keeps the frame until it does.
         eng.uncompiled.add(built);
@@ -1522,7 +1547,15 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       if (effEnv === 'physicalSky') physicalSkyNeeded = true;
       applyEnvironmentToGroup(entry.group, effEnv, layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
-      else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer);
+      else {
+        evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer);
+        // v0.14.21: hero-rig deltas compose over the mixer/clip pose (§4.8).
+        const heroHandle = eng.gltfHeroHandles.get(layer.id);
+        if (heroHandle) {
+          const face = getCutoutFaceState(layer.faceRig ?? rawLayer.faceRig, localSec, resolveAudioLevelForLayer(doc, timeSec, rawLayer));
+          heroHandle.update(localSec, { mouthShape: face.mouthShape, blink: face.blink });
+        }
+      }
     }
 
     for (const rawLayer of rigLayers) {

@@ -310,6 +310,9 @@ function buildGeneratedEnumIndex() {
     cutoutViewName: extractEnumValues(src, 'cutoutViewNameSchema'),
     cameraMovePreset: extractEnumValues(src, 'cameraMovePresetSchema'),
     inkShortPalette: extractEnumValues(src, 'inkShortPaletteSchema'),
+    // Layer 2 (v0.14.19+): face expressions + the 34 canonical rig bones.
+    faceExpression: extractEnumValues(src, 'faceExpressionSchema'),
+    canonicalBoneName: extractEnumValues(src, 'canonicalBoneNameSchema'),
     layerEasing: extractEnumValues(src, 'layerEasingSchema'),
     // v0.14.5: named schema (same lockstep idiom as envPreset) so Appendix A
     // follows assembly3dSchema wherever it lives in the validator file.

@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Prompt Recipes (for humans working with any AI) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Prompt Recipes (for humans working with any AI) — part of the M2M Studio guide for AI assistants (Guide v0.14.20). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.14.20" />
+<meta name="description" content="M2M Studio — Prompt Recipes (for humans working with any AI) — part of the M2M Studio guide for AI assistants (Guide v0.14.21). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.14.21" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Prompt Recipes (for humans working with any AI)</h1>
-<p><strong>M2M AI Guide v0.14.20</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt">/docs/m2m-prompt-recipes.txt</a></p>
+<p><strong>M2M AI Guide v0.14.21</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt">/docs/m2m-prompt-recipes.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Prompt Recipes (for humans working with any AI)
 
-&gt; **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -202,6 +202,77 @@ additive — omit what you do not need and the project still imports cleanly.
 - `views` on `cutoutRig` accepts any subset of `front`, `threeQuarter`, `profile`; each part value is a 0–512 char asset URL (`/assets/…`, `blob:` or `data:`). **Never invent a `manifestUrl`** — leave it out and `proceduralFallback: true` draws crisp Canvas2D *ligne-claire* parts instead.
 - `overheadSwapDeg` (30–85, default 52) swaps the billboard to a flat overhead card so `TOPDOWN_GRAPHIC` never collapses it into a sliver; `svgRasterSizePx` (128–1024, default 512) keeps SVG parts sharp instead of Chromium's 300×150 default decode.
 - `preserveFlatColor: true` keeps authored hex out of ACES tone mapping, and `targetLufs: -16` is the loudness target for `npm run render -- --lufs -16`.
+
+## Recipe 12 — Ink/3D character short: char3dRig hero + DARK_RIFT atmosphere (v0.14.21)
+
+Ask for a cinematic 9:16 ink short with a parametric 3D character (no
+external assets), seeded rain/motes/portal atmosphere, and native stroked
+captions, then return ONE MotionDoc JSON. This is the Layer-2 default mode:
+`char3dRig` is pure JSON with zero URLs, so the file imports anywhere.
+Worked example: `docs/examples/ink-short-sh02.json`.
+
+```json
+{
+  &quot;title&quot;: &quot;The Gate Turns Blue&quot;,
+  &quot;format&quot;: { &quot;aspectRatio&quot;: &quot;9:16&quot;, &quot;resolutionTier&quot;: &quot;1080p&quot;, &quot;fps&quot;: 24 },
+  &quot;background&quot;: { &quot;family&quot;: &quot;solid&quot;, &quot;preset&quot;: &quot;solidColor&quot;, &quot;customBgColor&quot;: &quot;#05070D&quot;, &quot;stageMood&quot;: &quot;obsidianInk&quot;, &quot;toneMapping&quot;: &quot;agx&quot; },
+  &quot;inkShortProfile&quot;: {
+    &quot;palette&quot;: &quot;DARK_RIFT&quot;,
+    &quot;rimColorHex&quot;: &quot;#22D3EE&quot;, &quot;rimStrength&quot;: 0.85, &quot;rimPower&quot;: 3.8,
+    &quot;edgeLow&quot;: 0.68, &quot;edgeHigh&quot;: 0.84, &quot;darkScale&quot;: 0.68, &quot;toonSteps&quot;: 3,
+    &quot;preserveFlatColor&quot;: false, &quot;targetLufs&quot;: -16,
+    &quot;atmosphere&quot;: {
+      &quot;rain&quot;: { &quot;enabled&quot;: true, &quot;count&quot;: 420, &quot;seed&quot;: 101 },
+      &quot;motes&quot;: { &quot;enabled&quot;: true, &quot;count&quot;: 140, &quot;seed&quot;: 202 },
+      &quot;lightShafts&quot;: { &quot;enabled&quot;: true, &quot;count&quot;: 5, &quot;seed&quot;: 303 },
+      &quot;portalDisc&quot;: { &quot;enabled&quot;: true, &quot;pos&quot;: [-24, 5.5, 0], &quot;radius&quot;: 6.2, &quot;shards&quot;: 12, &quot;seed&quot;: 404 },
+      &quot;puddles&quot;: { &quot;enabled&quot;: true, &quot;count&quot;: 10, &quot;seed&quot;: 505 }
+    }
+  },
+  &quot;beats&quot;: [
+    {
+      &quot;id&quot;: &quot;beat-1&quot;, &quot;role&quot;: &quot;hook&quot;, &quot;durationSec&quot;: 3.2,
+      &quot;camera&quot;: { &quot;movePreset&quot;: &quot;LOW_HERO_SYMMETRIC&quot;, &quot;focalLengthMm&quot;: 24 },
+      &quot;layers&quot;: [
+        {
+          &quot;id&quot;: &quot;b1-hero3d&quot;, &quot;kind&quot;: &quot;rig_anchor&quot;, &quot;name&quot;: &quot;Stylized 3D Lead&quot;,
+          &quot;x&quot;: 50, &quot;y&quot;: 54, &quot;z&quot;: 10, &quot;widthPct&quot;: 46,
+          &quot;char3dRig&quot;: {
+            &quot;seed&quot;: 77,
+            &quot;proportions&quot;: { &quot;height&quot;: 1.88, &quot;heads&quot;: 7.5 },
+            &quot;hair&quot;: { &quot;style&quot;: &quot;spikyAnime&quot;, &quot;colorHex&quot;: &quot;#151A26&quot;, &quot;spikes&quot;: 18 },
+            &quot;outfit&quot;: { &quot;style&quot;: &quot;trenchCoat&quot;, &quot;coatColorHex&quot;: &quot;#141821&quot;, &quot;trimColorHex&quot;: &quot;#22D3EE&quot;, &quot;highCollar&quot;: true, &quot;coatTails&quot;: true },
+            &quot;locomotion&quot;: { &quot;startPos&quot;: [-4.8, 0, 0], &quot;endPos&quot;: [-1.4, 0, 0], &quot;speedMps&quot;: 0.6, &quot;facing&quot;: [1, 0, 0] }
+          },
+          &quot;faceRig&quot;: { &quot;style&quot;: &quot;animeSharp&quot;, &quot;visemeMode&quot;: &quot;wordTimed&quot;, &quot;defaultExpression&quot;: &quot;focused&quot;, &quot;blinkSeed&quot;: 19,
+            &quot;wordTimings&quot;: [{ &quot;word&quot;: &quot;Every&quot;, &quot;start&quot;: 0.05, &quot;end&quot;: 0.35 }, { &quot;word&quot;: &quot;hunter&quot;, &quot;start&quot;: 0.38, &quot;end&quot;: 0.78 }] }
+        },
+        {
+          &quot;id&quot;: &quot;b1-cap-1&quot;, &quot;kind&quot;: &quot;text&quot;, &quot;name&quot;: &quot;Caption 1&quot;, &quot;text&quot;: &quot;Every hunter&quot;,
+          &quot;textRole&quot;: &quot;caption&quot;, &quot;x&quot;: 50, &quot;y&quot;: 80, &quot;z&quot;: 20, &quot;widthPct&quot;: 85, &quot;align&quot;: &quot;center&quot;,
+          &quot;fontSizeMu&quot;: 5.8, &quot;fontWeight&quot;: 700, &quot;colorTone&quot;: &quot;custom&quot;, &quot;customColor&quot;: &quot;#F8FAFC&quot;,
+          &quot;textStrokeHex&quot;: &quot;#05070D&quot;, &quot;textStrokePx&quot;: 6, &quot;inSec&quot;: 0.0, &quot;outSec&quot;: 0.9
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Rules that keep this valid**
+
+- **Prefer `char3dRig` over `cutoutRig` for standalone imports** — pure JSON,
+  zero external URLs. `cutoutRig` needs hosted SVGs or `proceduralFallback: true`.
+- **Captions are real `kind: &quot;text&quot;` layers** (`textRole: &quot;caption&quot;`,
+  `textStrokeHex`/`textStrokePx`, `inSec`/`outSec`) — `captionStyle` alone
+  renders nothing.
+- Camera precedence: `camera3dPath` &gt; `splineStops` (≥2) &gt; `movePreset` &gt;
+  `move`. Presets re-anchor around the walking hero automatically.
+- `char3dRig.locomotion` is distance-locked: the hero arrives after
+  `distance / speedMps` seconds (cap with `walkUntilSec`) and idles in place.
+  Keep `seed` fixed per character so rebuilds are identical.
+- `faceRig.defaultExpression`: `neutral` | `smirk` | `focused` | `glow`
+  (use `glow` for the close-up payoff beat); `wordTimings` drive the mouth.
 
 ## Tips that measurably improve results
 

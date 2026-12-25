@@ -103,6 +103,7 @@ import { buildRigGroup3d, isChar3dRigLayer, isCutoutRigLayer, isRig3dLayer, pose
 import { computeCutoutRigScale, createCutoutRig3d, cutoutLayerSignature, cutoutWalkPhaseAt, getCutoutFaceState, type CutoutRig3dHandle } from '../stage/three/cutoutRig3d';
 import { char3dLayerSignature, char3dRigWidthMeters, computeChar3dRigScale, createChar3dRig3d, type Char3dHandle } from '../stage/three/char3d';
 import { createInkAtmosphere3d, hasInkAtmosphere, type InkAtmosphere3dHandle } from '../stage/three/inkAtmosphere3d';
+import { applyGltfHeroRig, isGltfHeroRigLayer, type GltfHeroRigHandle } from '../stage/three/gltfHeroRig';
 import { resolveInkLookPalette } from '../stage/three/inkLookPresets';
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
@@ -391,6 +392,7 @@ export class OffscreenThreeExportRig {
   /** Ink-Story-Shorts Phase 2: cut-out billboard handles by layer id. */
   private cutoutHandles = new Map<string, CutoutRig3dHandle>();
   private char3dHandles = new Map<string, Char3dHandle>();
+  private gltfHeroHandles = new Map<string, GltfHeroRigHandle>();
   private inkAtmosphereHandle: InkAtmosphere3dHandle | null = null;
   private inkAtmosphereKey = '';
 
@@ -773,12 +775,14 @@ export class OffscreenThreeExportRig {
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
       const signature = isProcedural ? proceduralForegroundSignature(layer, silState, frame) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
-      const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null)].join('|');
+      const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null), JSON.stringify(layer.gltfHeroRig ?? null)].join('|');
 
       let entry = this.layerCache.get(layer.id);
       if (!entry || entry.sig !== sig) {
         if (entry) {
           this.layersGroup.remove(entry.group);
+          this.gltfHeroHandles.get(layer.id)?.dispose();
+          this.gltfHeroHandles.delete(layer.id);
           disposeObject3dResources(entry.group);
         }
         const built = isProcedural
@@ -787,6 +791,14 @@ export class OffscreenThreeExportRig {
         this.layersGroup.add(built);
         entry = { sig, group: built };
         this.layerCache.set(layer.id, entry);
+        // v0.14.21: bind the CustomGlb hero rig once at build (Stage parity).
+        if (!isProcedural && isGltfHeroRigLayer(layer) && layer.gltfHeroRig) {
+          const heroHandle = applyGltfHeroRig(built, layer.gltfHeroRig, {
+            faceRig: layer.faceRig ?? rawLayer.faceRig,
+            inkShortProfile: doc.inkShortProfile,
+          });
+          this.gltfHeroHandles.set(layer.id, heroHandle);
+        }
       }
 
       const timeWindow = resolveLayerTimeWindow(layer, beat.durationSec);
@@ -894,7 +906,15 @@ export class OffscreenThreeExportRig {
       if (effEnv === 'physicalSky') physicalSkyNeeded = true;
       applyEnvironmentToGroup(entry.group, effEnv, layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
-      else evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer);
+      else {
+        evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer);
+        // v0.14.21: hero-rig deltas compose over the mixer/clip pose (§4.8).
+        const heroHandle = this.gltfHeroHandles.get(layer.id);
+        if (heroHandle) {
+          const face = getCutoutFaceState(layer.faceRig ?? rawLayer.faceRig, localSec, resolveAudioLevelForLayer(doc, timeSec, rawLayer));
+          heroHandle.update(localSec, { mouthShape: face.mouthShape, blink: face.blink });
+        }
+      }
     }
 
     for (const rawLayer of rigLayers) {
@@ -1071,6 +1091,8 @@ export class OffscreenThreeExportRig {
           this.cutoutHandles.delete(id);
           this.char3dHandles.get(id)?.dispose();
           this.char3dHandles.delete(id);
+          this.gltfHeroHandles.get(id)?.dispose();
+          this.gltfHeroHandles.delete(id);
           disposeObject3dResources(entry.group);
           this.layerCache.delete(id);
         }
@@ -1111,6 +1133,8 @@ export class OffscreenThreeExportRig {
     this.cutoutHandles.clear();
     for (const handle of this.char3dHandles.values()) handle.dispose();
     this.char3dHandles.clear();
+    for (const handle of this.gltfHeroHandles.values()) handle.dispose();
+    this.gltfHeroHandles.clear();
     this.inkAtmosphereHandle?.dispose();
     this.inkAtmosphereHandle = null;
     this.inkAtmosphereKey = '';

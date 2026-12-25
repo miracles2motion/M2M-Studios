@@ -1,0 +1,151 @@
+{
+  "title": "The Gate Turns Blue — Hybrid 3D Short",
+  "templateId": "blank",
+  "renderMode": "hybridCinema",
+  "format": { "aspectRatio": "9:16", "resolutionTier": "1080p", "fps": 24 },
+  "background": {
+    "family": "solid",
+    "preset": "solidColor",
+    "customBgColor": "#05070D",
+    "stageMood": "obsidianInk",
+    "toneMapping": "agx",
+    "postFx": { "grain": 0.03, "vignette": 0.22 }
+  },
+  "inkShortProfile": {
+    "palette": "DARK_RIFT",
+    "outlineInkHex": "#05070D",
+    "outlineThickness": 0.005,
+    "shadowHex": "#0B1120",
+    "rimColorHex": "#22D3EE",
+    "rimStrength": 0.85,
+    "rimPower": 3.8,
+    "edgeLow": 0.68,
+    "edgeHigh": 0.84,
+    "darkScale": 0.68,
+    "toonSteps": 3,
+    "preserveFlatColor": false,
+    "atmosphere": {
+      "rain": { "enabled": true, "count": 420, "speed": 16, "slantX": -0.14, "seed": 101 },
+      "motes": { "enabled": true, "count": 140, "driftSpeed": 0.65, "colorHex": "#22D3EE", "seed": 202 },
+      "lightShafts": { "enabled": true, "count": 5, "opacity": 0.18, "seed": 303 },
+      "portalDisc": { "enabled": true, "pos": [-24, 5.5, 0], "radius": 6.2, "shards": 12, "seed": 404 },
+      "puddles": { "enabled": true, "count": 10, "reflectTintHex": "#0EA5E9", "seed": 505 }
+    },
+    "targetLufs": -16
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "durationSec": 3.2,
+      "camera": { "movePreset": "LOW_HERO_SYMMETRIC", "focalLengthMm": 24 },
+      "layers": [
+        {
+          "id": "b1-hero3d",
+          "kind": "rig_anchor",
+          "name": "Stylized 3D Lead",
+          "x": 50,
+          "y": 54,
+          "z": 10,
+          "widthPct": 46,
+          "char3dRig": {
+            "seed": 77,
+            "proportions": { "height": 1.88, "heads": 7.5, "shoulderWidth": 0.44, "torsoLen": 0.56, "legLen": 0.96, "armLen": 0.72, "headSize": 0.23 },
+            "hair": { "style": "spikyAnime", "colorHex": "#151A26", "spikes": 18 },
+            "outfit": { "style": "trenchCoat", "coatColorHex": "#141821", "shirtColorHex": "#0F172A", "pantsColorHex": "#111827", "bootColorHex": "#090D16", "trimColorHex": "#22D3EE", "highCollar": true, "coatTails": true },
+            "locomotion": { "startPos": [-4.8, 0, 0], "endPos": [-1.4, 0, 0], "speedMps": 0.6, "walkUntilSec": 5.67, "facing": [1, 0, 0] }
+          },
+          "faceRig": {
+            "style": "animeSharp",
+            "visemeMode": "wordTimed",
+            "eyeColor": "#22D3EE",
+            "defaultExpression": "focused",
+            "blinkSeed": 19,
+            "wordTimings": [
+              { "word": "Every", "start": 0.05, "end": 0.35 },
+              { "word": "hunter", "start": 0.38, "end": 0.78 },
+              { "word": "runs", "start": 0.82, "end": 1.25 }
+            ]
+          }
+        },
+        {
+          "id": "b1-cap-1",
+          "kind": "text",
+          "name": "Caption 1",
+          "text": "Every hunter runs",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 20,
+          "widthPct": 85,
+          "align": "center",
+          "fontSizeMu": 5.8,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#F8FAFC",
+          "textStrokeHex": "#05070D",
+          "textStrokePx": 6,
+          "inSec": 0.0,
+          "outSec": 1.34
+        }
+      ]
+    },
+    {
+      "id": "beat-2",
+      "role": "consequence",
+      "durationSec": 2.4,
+      "camera": { "movePreset": "FACE_PUSH_TO_EXTREME", "focalLengthMm": 48, "nearPlane": 0.005 },
+      "layers": [
+        {
+          "id": "b2-hero3d",
+          "kind": "rig_anchor",
+          "name": "Stylized 3D Lead (Close-Up Glow)",
+          "x": 50,
+          "y": 54,
+          "z": 10,
+          "widthPct": 46,
+          "char3dRig": {
+            "seed": 77,
+            "proportions": { "height": 1.88, "heads": 7.5, "shoulderWidth": 0.44, "torsoLen": 0.56, "legLen": 0.96, "armLen": 0.72, "headSize": 0.23 },
+            "hair": { "style": "spikyAnime", "colorHex": "#151A26", "spikes": 18 },
+            "outfit": { "style": "trenchCoat", "coatColorHex": "#141821", "shirtColorHex": "#0F172A", "pantsColorHex": "#111827", "bootColorHex": "#090D16", "trimColorHex": "#22D3EE", "highCollar": true, "coatTails": true },
+            "locomotion": { "startPos": [-1.4, 0, 0], "endPos": [-1.4, 0, 0], "speedMps": 0.0, "facing": [1, 0, 0] }
+          },
+          "faceRig": {
+            "style": "animeSharp",
+            "visemeMode": "wordTimed",
+            "eyeColor": "#22D3EE",
+            "defaultExpression": "glow",
+            "blinkSeed": 20,
+            "wordTimings": [
+              { "word": "already", "start": 0.1, "end": 0.6 },
+              { "word": "know", "start": 0.65, "end": 1.05 },
+              { "word": "his", "start": 1.1, "end": 1.4 },
+              { "word": "name.", "start": 1.45, "end": 2.1 }
+            ]
+          }
+        },
+        {
+          "id": "b2-cap-2",
+          "kind": "text",
+          "name": "Caption 2",
+          "text": "already know his name.",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 20,
+          "widthPct": 85,
+          "align": "center",
+          "fontSizeMu": 5.8,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#F8FAFC",
+          "textStrokeHex": "#05070D",
+          "textStrokePx": 6,
+          "inSec": 0.0,
+          "outSec": 2.4
+        }
+      ]
+    }
+  ]
+}

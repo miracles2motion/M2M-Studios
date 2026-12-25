@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Import Guide (for humans) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Import Guide (for humans) — part of the M2M Studio guide for AI assistants (Guide v0.14.20). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.14.20" />
+<meta name="description" content="M2M Studio — Import Guide (for humans) — part of the M2M Studio guide for AI assistants (Guide v0.14.21). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.14.21" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-import-guide.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Import Guide (for humans)</h1>
-<p><strong>M2M AI Guide v0.14.20</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-import-guide.txt">/docs/m2m-import-guide.txt</a></p>
+<p><strong>M2M AI Guide v0.14.21</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-import-guide.txt">/docs/m2m-import-guide.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Import Guide (for humans)
 
-&gt; **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -43,8 +43,11 @@ You can also import from **Settings → Import Project JSON**.
 - **&quot;unsupported retired presets&quot;** — legacy foreground catalog assemblies,
   beveled 3D text and 3D-widget lookalikes are not supported. Remove those
   legacy layers. Current foreground choices are bounded `Primitive3D` shapes
-  with validated decals, `VoxelSwarm3D` instances, supported rig anchors, or a
-  real human-uploaded `CustomGlb`. Arbitrary AI-authored mesh bytes are rejected;
+  with validated decals, `VoxelSwarm3D` instances, `Group3D` assemblies and
+  `ParametricScript3D` scripts, rig anchors (`kind: &quot;rig_anchor&quot;` with
+  `cutoutRig` billboards or the `char3dRig` parametric 3D character), or a
+  real human-uploaded `CustomGlb` (optionally bound with `gltfHeroRig`).
+  Arbitrary AI-authored mesh bytes are rejected;
   the `threeWorld` background system is separate.
 - **`ParametricScript3D` script errors** (v0.14) — compile failures name the exact
   line/tool (unknown constructor, private-variable reassignment, missing `{{param}}`);

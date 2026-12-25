@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Capability Map: every tab, and what an external AI can reach — M2M Studio</title>
-<meta name="description" content="M2M Studio — Capability Map: every tab, and what an external AI can reach — part of the M2M Studio guide for AI assistants (Guide v0.14.20). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.14.20" />
+<meta name="description" content="M2M Studio — Capability Map: every tab, and what an external AI can reach — part of the M2M Studio guide for AI assistants (Guide v0.14.21). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.14.21" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-capability-map.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Capability Map: every tab, and what an external AI can reach</h1>
-<p><strong>M2M AI Guide v0.14.20</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-capability-map.txt">/docs/m2m-capability-map.txt</a></p>
+<p><strong>M2M AI Guide v0.14.21</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-capability-map.txt">/docs/m2m-capability-map.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-&gt; **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -158,11 +158,13 @@ Trash (HUMAN).
 - **Wave 3C · CameraRig v2 (v0.14.8):** `splineTiming: &quot;arcLength&quot; | &quot;perSegment&quot;`, `inheritFromPreviousBeat`, `frameTarget` (`layerId`/`partId?`/`fillPct` 0.3–0.95/`azimuthDeg`/`elevationDeg`/`rollDeg?`), `screenOffset` ±40, `focusBreathing`, `handheldRig` (`intensity`/`frequency`/`seed`), `collisionAvoidance: &quot;off&quot; | &quot;pushOut&quot;` with `camera_collision` diagnostics, a 12-tap strictly-causal `lagSec` lookback, thin-lens macro DOF over `nearPlane`/`farPlane`, and `camera2dPath` `rotXDeg`/`rotZDeg`/`followTarget` with zoom 0.35–5 and pan ±500.
 - **v0.14.9 · live-verification hotfix:** outgoing beat groups are **retained** (parked outside the scene, `visible` toggled) instead of `.dispose()`d on every cut, every `envPreset` PMREM pre-bakes on project open, new groups compile in idle `compileAsync` slices and any frame &gt;250 ms re-derives from the live playhead; `Group3D` `radialArray` → `InstancedMesh` and rigid same-material siblings → `BatchedMesh`; `surfaceMap`/decal textures dedupe by content across reopens (evicted textures are `dispose()`d); frame budget derives from `1000 / doc.format.fps` with `frameMaxMs` beat-cut hitch warnings.
 
-## Ink-Story-Shorts capabilities (AI-reachable, v0.14.16–18)
+## Ink-Story-Shorts capabilities (AI-reachable, v0.14.16–21)
 
 - **Cut-out actor:** a `kind: &quot;rig_anchor&quot;` layer with `cutoutRig` renders as a camera-facing flat 2D multi-view (front / three-quarter / profile + overhead card) ligne-claire billboard inside the lit 3D cel world (Stage and export share the one renderer; the procedural rig is untouched and `cutoutRig` wins per layer). `faceRig.visemeMode: &quot;wordTimed&quot;` + `wordTimings` drive mouth shapes and seeded blinks deterministically.
 - **Native captions:** `buildInkCaptionLayers(wordTimings, { profile })` (`src/text/inkCaptionPreset.ts`) emits ordinary editable `text` layers — chunks of ≤ `captionStyle.maxWordsPerChunk` words at `yPct`, profile fill (`#DCA906` default) with an ink glyph outline via the additive `textStrokeHex`/`textStrokePx` layer fields (1080-master authored, `mu`-scaled identically in Stage CSS and export canvas). Windows ride `inSec`/`outSec`.
-- **Looks &amp; cameras:** `inkShortProfile.palette` (`GOLDEN_SUN` / `BLUE_MOON` / `CUSTOM`) + `preserveFlatColor`; `beat.camera.movePreset` compiles into the standard `splineStops` pipeline (authored stops always win). Inspector Advanced sections expose the cutout/face/profile fields only when authored.
+- **Looks &amp; cameras:** `inkShortProfile.palette` (`GOLDEN_SUN` / `BLUE_MOON` / `DARK_RIFT` / `CUSTOM`) + `preserveFlatColor` + Fresnel rim fields (`rimColorHex`/`rimStrength`/`rimPower`/`edgeLow`/`edgeHigh`/`darkScale`/`toonSteps`) driving `toon3d.createStyledToonMaterial`; `beat.camera.movePreset` compiles into the standard `splineStops` pipeline and re-anchors per-stop around the walking hero's world anchor (authored stops always win). Inspector Advanced sections expose the cutout/char3d/face/profile fields only when authored.
+- **Stylized 3D characters (Layer 2, v0.14.20–21):** `layer.char3dRig` builds a self-contained parametric 3D hero from pure JSON — sculpted lathe head (`faceRig.style` animeSharp/ligneClaire + `defaultExpression`), 360° hair whose back shell never covers the +X face, fitted `trenchCoat`/`apronShirt`/`jacket`/`tunic` outfits with coat-tail secondary motion, up to 12 bone-attached accessories, and closed-form distance-locked `locomotion` (pure `rigMath`: 8-key walk cycle, exact ground-contact pelvis, trailing settle). The face is a state-keyed `face3d` canvas shell lip-synced through the shared viseme evaluator; identical builds/poses in Stage, MP4 export and headless renders. `CustomGlb` layers may carry `gltfHeroRig` (`boneMap` canonical→node, styled-toon material override, optional face3d attach, `facingOffsetRad`) to drive an uploaded armature with the same math. Example: `docs/examples/ink-short-sh02.json` (DARK_RIFT + char3dRig + atmosphere, zero external URLs).
+- **Seeded ink atmosphere (v0.14.20):** `inkShortProfile.atmosphere` blocks (`rain`/`motes`/`lightShafts`/`portalDisc`/`puddles`, each `{enabled, count?, seed}`) build deterministic seeded geometry (`mulberry32`) evaluated closed-form in t — identical frames in Stage/export/CLI, freed on beat park/dispose.
 - **Broadcast loudness (CLI):** `npm run render -- project.json --lufs -16` — two-pass ffmpeg `loudnorm` to the target with an output loudness verify-and-retarget loop (±0.5 LU) and bounded x264 (`-crf 20 -maxrate 18M -bufsize 36M`); MP4 only, needs `ffmpeg` on PATH. Worked example: `docs/examples/ink-short-s01.json` (9.6s, 1080×1920, 24fps, 22 timed words / 7 caption chunks / 5 beats).
 
 ## The honest &quot;cannot&quot; list (do not fake these)
