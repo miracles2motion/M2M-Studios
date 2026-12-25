@@ -11,7 +11,9 @@
  *    to drive the blur split, deterministic across renders).
  */
 import * as THREE from 'three';
-import type { BeatNode, CameraStop, CameraTargetRef, MotionDoc } from '../../types/motionDoc';
+import { aspectRatioValue } from '../../types/motionDoc';
+import type { BeatNode, CameraStop, CameraTargetRef, MotionDoc, StageLayer } from '../../types/motionDoc';
+import { computeCutoutRigScale } from './cutoutRig3d';
 import {
   cameraWantsMacroFrustum,
   focusDistanceFromWorldDistance,
@@ -20,7 +22,7 @@ import {
   type ResolvedCameraStop,
   type SampledStopPose,
 } from '../macroCamera3d';
-import { evaluateFocusDistance } from '../cameraEvaluator';
+import { evaluateFocusDistance, focalVerticalFovDeg } from '../cameraEvaluator';
 import { ORBIT_RADIUS, resolveCameraPose } from './sceneRig3d';
 import { compileInkCameraPreset } from '../inkCameraPresets';
 
@@ -81,6 +83,75 @@ export interface ResolveStopsInput {
   spaceMatrix?: THREE.Matrix4 | null;
 }
 
+export interface HeroCameraAnchor {
+  /** World-space ground point under the hero (compiler `target` semantics). */
+  base: Vec3;
+  /** Hero height in world units at this framing. */
+  height: number;
+}
+
+const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
+
+/**
+ * The layer the travelling presets frame as the beat's hero: the first
+ * cut-out billboard rig layer. Pure data (no scene reads), so the anchor is
+ * identical in Stage, export and the DOF path — and seek-stable.
+ */
+function beatHeroLayer(beat: BeatNode): StageLayer | null {
+  return beat.layers.find((l) => Boolean(l.cutoutRig)) ?? null;
+}
+
+/**
+ * Walk-range travel offset in world units at beat-local `tSec` — mirrors the
+ * cutout rig's own root counter-scaled travel (handle.update), so the camera
+ * anchor tracks the same ground path the actor walks.
+ */
+function cutoutWalkTravelAt(layer: StageLayer, tSec: number): Vec3 {
+  const wr = layer.cutoutRig?.walkRange;
+  if (!wr) return [0, 0, 0];
+  const dist = Math.hypot(wr.endPos[0] - wr.startPos[0], wr.endPos[1] - wr.startPos[1], wr.endPos[2] - wr.startPos[2]);
+  if (!(dist > 1e-6)) return [0, 0, 0];
+  const speed = Number.isFinite(wr.speedMps) ? wr.speedMps : 0.75;
+  const p = Math.min(1, Math.max(0, (speed * Math.max(0, tSec)) / dist));
+  return [
+    (wr.startPos[0] + (wr.endPos[0] - wr.startPos[0]) * p) - wr.startPos[0],
+    (wr.startPos[1] + (wr.endPos[1] - wr.startPos[1]) * p) - wr.startPos[1],
+    (wr.startPos[2] + (wr.endPos[2] - wr.startPos[2]) * p) - wr.startPos[2],
+  ];
+}
+
+/**
+ * The hero's world anchor at beat `progress` under framing focal `focalMm`
+ * (Part 0.1). Hosts screen-lock layer world positions/scales to the animated
+ * focal, so the anchor is a function of BOTH progress (walk travel) and
+ * focal (frustum contraction); the cut-out root origin sits at mid-height,
+ * hence `base` is half the world height below the staged origin point.
+ * Returns null when the beat has no hero layer or the maths degenerates.
+ */
+export function heroCameraAnchorAt(beat: BeatNode, aspect: number, progress: number, focalMm: number): HeroCameraAnchor | null {
+  const hero = beatHeroLayer(beat);
+  if (!hero || !hero.cutoutRig) return null;
+  const asp = finiteOr(aspect, 0);
+  if (!(asp > 0)) return null;
+  const specH = finiteOr(hero.cutoutRig.height, 1.75);
+  if (!(specH > 0)) return null;
+  const fovDeg = focalVerticalFovDeg(finiteOr(focalMm, 35));
+  const halfH = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5)) * ORBIT_RADIUS;
+  const halfW = halfH * asp;
+  const t = Math.min(1, Math.max(0, finiteOr(progress, 0))) * Math.max(0, finiteOr(beat.durationSec, 0));
+  const travel = cutoutWalkTravelAt(hero, t);
+  const ox = ((finiteOr(hero.x, 50) - 50) / 50) * halfW + travel[0];
+  const oy = ((50 - finiteOr(hero.y, 50)) / 50) * halfH + travel[1];
+  const oz = (finiteOr(hero.z, 0) / 140) * 0.8 + travel[2];
+  const baseScale = computeCutoutRigScale(finiteOr(hero.widthPct, 30), finiteOr(hero.scale, 1), halfW, specH);
+  const scaleY = baseScale * finiteOr(hero.heightScale ?? 1, 1);
+  const height = specH * scaleY;
+  if (!(height > 0)) return null;
+  const base: Vec3 = [ox, oy - 0.5 * height, oz];
+  if (!base.every(Number.isFinite)) return null;
+  return { base, height };
+}
+
 /**
  * The beat's ACTIVE stop list: authored `beat.camera.splineStops` always win;
  * when they are absent a `beat.camera.movePreset` is compiled into the same
@@ -89,20 +160,60 @@ export interface ResolveStopsInput {
  * keeps the caller on the legacy orbit/spline pose — so adding `movePreset`
  * cannot change a single pre-existing render.
  *
- * Pure and cache-free on purpose: the 3D scene path and the data-only DOF
- * path must agree on the exact same positions, so the preset frames the stage
- * origin rather than resolving a live target ref here.
+ * Actor-relative tracking (Part 0.1): when the caller supplies the format
+ * `aspect` and the beat carries a hero layer, preset stops are compiled
+ * around the hero's world anchor and then re-anchored PER STOP at that
+ * stop's progress + focal — so a walking actor stays framed through
+ * push-ins (whose focal narrows the screen-locked frustum) instead of
+ * exiting frame or leaving the camera staring at the stage origin.
+ * Pure and cache-free: the scene path and the data-only DOF path agree.
  */
-export function resolveBeatCameraStops(beat: BeatNode): readonly CameraStop[] | undefined {
+export function resolveBeatCameraStops(beat: BeatNode, aspect?: number): readonly CameraStop[] | undefined {
   const authored = beat.camera?.splineStops;
   if (authored && authored.length >= 2) return authored;
   const preset = beat.camera?.movePreset;
   if (!preset) return undefined;
+  const defaultFocal = beat.camera?.focalLengthMm ?? 35;
+  const anchor0 = aspect !== undefined ? heroCameraAnchorAt(beat, aspect, 0, defaultFocal) : null;
+  if (!anchor0) {
+    const compiled = compileInkCameraPreset(preset, {
+      durationSec: beat.durationSec,
+      focalMm: beat.camera?.focalLengthMm,
+    });
+    return compiled.length >= 2 ? compiled : undefined;
+  }
   const compiled = compileInkCameraPreset(preset, {
     durationSec: beat.durationSec,
     focalMm: beat.camera?.focalLengthMm,
+    target: { x: anchor0.base[0], y: anchor0.base[1], z: anchor0.base[2] },
+    subjectHeight: anchor0.height,
   });
-  return compiled.length >= 2 ? compiled : undefined;
+  if (compiled.length < 2) return compiled.length >= 1 ? compiled : undefined;
+  const clampWorld = (v: number): number => Math.min(12, Math.max(-12, v));
+  const asp = aspect as number;
+  return compiled.map((stop) => {
+    const a = heroCameraAnchorAt(beat, asp, stop.atPct, stop.focalLengthMm ?? defaultFocal);
+    if (!a) return stop;
+    const r = anchor0.height > 1e-6 ? a.height / anchor0.height : 1;
+    const dx = a.base[0] - anchor0.base[0];
+    const dz = a.base[2] - anchor0.base[2];
+    const next: CameraStop = {
+      ...stop,
+      position: {
+        x: clampWorld(stop.position.x + dx),
+        y: clampWorld(a.base[1] + (stop.position.y - anchor0.base[1]) * r),
+        z: clampWorld(stop.position.z + dz),
+      },
+    };
+    if (stop.lookAt) {
+      next.lookAt = {
+        x: clampWorld(stop.lookAt.x + dx),
+        y: clampWorld(a.base[1] + (stop.lookAt.y - anchor0.base[1]) * r),
+        z: clampWorld(stop.lookAt.z + dz),
+      };
+    }
+    return next;
+  });
 }
 
 /**
@@ -120,7 +231,7 @@ export function resolveCameraStopList(input: ResolveStopsInput): { stops: Resolv
     focusDistance: beat.camera?.focusDistance ?? 0.5,
   };
   const filmStops = doc.camera3dPath?.stops;
-  const beatStops = resolveBeatCameraStops(beat);
+  const beatStops = resolveBeatCameraStops(beat, aspectRatioValue(doc.format.aspectRatio));
   const useFilm = Boolean(filmStops && filmStops.length >= 2);
   const source = useFilm ? filmStops! : beatStops && beatStops.length >= 2 ? beatStops : null;
   if (!source) return null;
@@ -175,8 +286,9 @@ export function sampleStopsForFocus(
   beat: BeatNode,
   localSec: number,
   durationSec: number,
+  aspect?: number,
 ): SampledStopPose | null {
-  const beatStops = resolveBeatCameraStops(beat);
+  const beatStops = resolveBeatCameraStops(beat, aspect);
   if (!beatStops) return null;
   const defaults = {
     focalMm: beat.camera.focalLengthMm,
@@ -222,8 +334,9 @@ function applyRefOffset(base: Vec3, ref: CameraTargetRef, scale: number): Vec3 {
 export function resolveCameraWorldData(
   beat: BeatNode,
   localProgress: number,
+  aspect?: number,
 ): Vec3 {
-  const dataStops = resolveBeatCameraStops(beat);
+  const dataStops = resolveBeatCameraStops(beat, aspect);
   const pose = resolveCameraPose({
     camPitchDeg: beat.camera?.pitchX ?? 0,
     camYawDeg: beat.camera?.yawY ?? 0,
@@ -261,14 +374,14 @@ export function evaluateDynamicFocus(
   ctx: { fovDeg: number; aspect: number; localProgress: number },
 ): DynamicFocus {
   const camera = beat.camera;
-  const stopPose = sampleStopsForFocus(beat, localSec, beat.durationSec);
+  const stopPose = sampleStopsForFocus(beat, localSec, beat.durationSec, ctx.aspect);
   const aperture = stopPose?.aperture ?? camera?.aperture ?? 8;
   const dof = stopPose?.dof ?? camera?.dof ?? 0.2;
   if (camera?.focusTarget) {
     const frustumHalfH = Math.tan((ctx.fovDeg * Math.PI) / 360) * ORBIT_RADIUS;
     const frustumHalfW = frustumHalfH * ctx.aspect;
     const target = resolveRefWorldData(beat, camera.focusTarget, frustumHalfW, frustumHalfH);
-    const cam = resolveCameraWorldData(beat, ctx.localProgress);
+    const cam = resolveCameraWorldData(beat, ctx.localProgress, ctx.aspect);
     if (target) {
       const d = Math.hypot(target[0] - cam[0], target[1] - cam[1], target[2] - cam[2]);
       return { focusDistance: focusDistanceFromWorldDistance(d), aperture, dof };

@@ -93,6 +93,7 @@ import {
 } from './stageContrast';
 import { repairBrokenWordSlash, splitStyledTextLines, parseStyledTextLine, scrambleDecodeLines, styledCharLines, stripStyledTextMarkup, tokenizeStyledTextLine, SELECTION_EDGE, SELECTION_FILL, type StyledChar, type StyledCharKind } from '../text/styledTextMarkup';
 import { addLetterSpacingEm, evaluateTextRange, groupRangeTokensByWord, resolveTextRangeParams, type TextRangeEvaluation } from '../text/textRangeAnimator';
+import { inkCaptionFontFloorPx, inkCaptionSafeMaxWidthPx, resolveInkCaptionStroke } from '../text/inkCaptionPreset';
 import { globalLayersForBeat, isGlobalOverlayLayerId } from './globalLayers';
 import {
   adjustmentCssFilter,
@@ -976,7 +977,11 @@ export function StageLayerVisual({
         : 'display';
     const stack = resolveStageFontStack(doc.typography.archetype, roleKind, doc.brandKit.customFontName);
     const effStack = { ...stack, fontFamily: layer.fontFamilyOverride ?? stack.fontFamily };
-    const fontPx = layer.fontSizeMu * mu;
+    // v0.14.19 (Part 0.2): captions honour the authored size, floored at the
+    // shared 44px/3.2mu minimum — the same clamp the export fit applies.
+    const fontPx = layer.textRole === 'caption'
+      ? Math.max(layer.fontSizeMu * mu, inkCaptionFontFloorPx(mu))
+      : layer.fontSizeMu * mu;
     // Phase A (A1): variable font axes resolve once per layer and feed every text site below.
     const axisCss = fontAxisCss(resolveFontAxes(layer), effStack.fontFamily, layer.fontStyleOverride);
     // Milestone B item 6: keyframed extra tracking adds to the archetype spacing.
@@ -1089,16 +1094,21 @@ export function StageLayerVisual({
     const boxWidth = layer.containerCoordinates === 'local' ? containerStagePosition(layer, siblings, frameW, frameH, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName }).width : layer.widthPct / 100 * frameW;
     const boxMeasure = boxCfg ? measureTextBox({ text: rawText, fontSizePx: fontPx, fontWeight: axisCss.fontWeight, fontFamily: effStack.fontFamily, lineHeight: resolveTextLineHeight(layer, stack.lineHeight), maxWidthPx: Math.max(1, boxWidth), paddingXMu: boxCfg.paddingXMu ?? 1.8, paddingYMu: boxCfg.paddingYMu ?? 0.9, mu }) : undefined;
     const boxRadius = boxCfg && boxMeasure ? clampTextBoxRadius(boxCfg.radiusPx, boxMeasure.contentHeightPx + (boxCfg.paddingYMu ?? 0.9) * mu * 2) : undefined;
+    const inkCaptionStroke = resolveInkCaptionStroke(layer, mu);
     const baseTextStyle: React.CSSProperties = {
       width: boxCfg && boxCfg.hugContent !== false ? 'fit-content' : '100%',
       boxSizing: 'border-box',
-      maxWidth: '100%',
+      // v0.14.19 (Part 0.2): captions cap at the shared 920-master-px safe
+      // width (box-aware), centred when the cap actually narrows the box.
+      maxWidth: layer.textRole === 'caption' ? `${inkCaptionSafeMaxWidthPx(boxWidth, mu * 100)}px` : '100%',
       margin: boxCfg && boxCfg.hugContent !== false
         ? layer.align === 'center'
           ? '0 auto'
           : layer.align === 'right'
           ? '0 0 0 auto'
           : undefined
+        : layer.textRole === 'caption' && layer.align === 'center'
+        ? '0 auto'
         : undefined,
       fontFamily: effStack.fontFamily,
       fontSize: `${fontPx}px`,
@@ -1109,10 +1119,12 @@ export function StageLayerVisual({
       textAlign: layer.align,
       color: resolvedBoxTextColor,
       // Ink-Story-Shorts captions: optional glyph outline, authored at the
-      // 1080 master and scaled by mu exactly like the export canvas stroke.
-      ...((layer.textStrokePx ?? 0) > 0 && layer.textStrokeHex
+      // 1080 master and scaled by mu exactly like the export canvas stroke
+      // (shared resolver: 2× authored width so the visible outer stroke —
+      // fill paints over the inner half — matches on both hosts).
+      ...(inkCaptionStroke && layer.textStrokeHex
         ? {
-            WebkitTextStroke: `${Math.max(0.5, layer.textStrokePx! * (mu / 10.8))}px ${layer.textStrokeHex}`,
+            WebkitTextStroke: `${inkCaptionStroke.cssWidthPx}px ${layer.textStrokeHex}`,
             paintOrder: 'stroke fill',
           }
         : {}),

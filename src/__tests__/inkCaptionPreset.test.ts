@@ -6,9 +6,15 @@ import {
   buildInkCaptionLayers,
   chunkWordTimings,
   INK_CAPTION_DEFAULT_STYLE,
+  inkCaptionFontFloorPx,
+  inkCaptionSafeMaxWidthPx,
+  isInkCaptionLayer,
+  resolveInkCaptionStroke,
   resolveInkCaptionStyle,
 } from '../text/inkCaptionPreset';
-import { stageLayerSchema, type InkShortProfile, type WordTimingEntry } from '../types/motionDoc';
+import { contrastRatio, resolveAccessibleStagePalette, resolveLayerTextInk } from '../stage/stageContrast';
+import { createBlankProjectRecord } from '../data/starterProjects';
+import { motionDocSchema, stageLayerSchema, type InkShortProfile, type WordTimingEntry } from '../types/motionDoc';
 
 const words: WordTimingEntry[] = [
   { word: 'Golden', start: 0.15, end: 0.37 },
@@ -102,5 +108,57 @@ describe('buildInkCaptionLayers', () => {
   it('returns no layers for empty or fully malformed timings', () => {
     expect(buildInkCaptionLayers([])).toEqual([]);
     expect(buildInkCaptionLayers([{ word: 'x', start: 1, end: 1 }])).toEqual([]);
+  });
+});
+
+describe('v0.14.19 Part 0.2 — caption stroke parity + safe bounds', () => {
+  it('stroke resolver: null without authored stroke, 2× width with round join + miterLimit 2', () => {
+    expect(resolveInkCaptionStroke({}, 10.8)).toBeNull();
+    expect(resolveInkCaptionStroke({ textStrokePx: 6 }, 10.8)).toBeNull();
+    expect(resolveInkCaptionStroke({ textStrokeHex: '#0B0B0B' }, 10.8)).toBeNull();
+    const atMaster = resolveInkCaptionStroke({ textStrokeHex: '#0B0B0B', textStrokePx: 6 }, 10.8);
+    expect(atMaster).toEqual({ cssWidthPx: 12, canvasWidthPx: 12, lineJoin: 'round', miterLimit: 2 });
+    // authored at the 1080 master → scales with mu/10.8, then ×2
+    expect(resolveInkCaptionStroke({ textStrokeHex: '#0B0B0B', textStrokePx: 6 }, 5.4)?.canvasWidthPx).toBe(6);
+  });
+
+  it('safe width caps at 920 master px and scales with canvas width', () => {
+    expect(inkCaptionSafeMaxWidthPx(2000, 1080)).toBe(920);
+    expect(inkCaptionSafeMaxWidthPx(500, 1080)).toBe(500);
+    expect(inkCaptionSafeMaxWidthPx(2000, 540)).toBe(460);
+    expect(inkCaptionSafeMaxWidthPx(2000, 0)).toBe(2000);
+  });
+
+  it('font floor is 44px at the 1080 master (3.2mu floor dominates only below mu≈7.4)', () => {
+    expect(inkCaptionFontFloorPx(10.8)).toBeCloseTo(44, 6);
+    expect(inkCaptionFontFloorPx(5.4)).toBeCloseTo(22, 6);
+  });
+
+  it('isInkCaptionLayer recognises only stroked native captions', () => {
+    expect(isInkCaptionLayer({ kind: 'text', textRole: 'caption', textStrokeHex: '#000000' })).toBe(true);
+    expect(isInkCaptionLayer({ kind: 'text', textRole: 'caption' })).toBe(false);
+    expect(isInkCaptionLayer({ kind: 'text', textRole: 'subtitle', textStrokeHex: '#000000' })).toBe(false);
+  });
+
+  it('authored gold fill is never contrast-swapped away on a stroked caption', () => {
+    const raw = JSON.parse(JSON.stringify(createBlankProjectRecord().doc)) as Record<string, unknown>;
+    const bg = (raw.background ?? {}) as Record<string, unknown>;
+    raw.background = { ...bg, family: 'solid', preset: 'solidColor', customBgColor: '#F2B59A' };
+    const doc = motionDocSchema.parse(raw);
+    const palette = resolveAccessibleStagePalette(doc);
+    // precondition: gold on this ground genuinely fails WCAG AA…
+    expect(contrastRatio('#DCA906', palette.bgBaseHex)).toBeLessThan(4.5);
+    const stroked = stageLayerSchema.parse({
+      id: 'cap', kind: 'text', text: 'Golden light', textRole: 'caption',
+      colorTone: 'custom', customColor: '#DCA906', textStrokeHex: '#0B0B0B', textStrokePx: 6,
+    });
+    // …yet the stroked caption keeps its authored gold (stroke carries contrast)
+    expect(resolveLayerTextInk(stroked, palette, [], doc)).toBe('#DCA906');
+    // control: the same caption WITHOUT the stroke is swapped to readable ink
+    const plain = stageLayerSchema.parse({
+      id: 'cap', kind: 'text', text: 'Golden light', textRole: 'caption',
+      colorTone: 'custom', customColor: '#DCA906',
+    });
+    expect(resolveLayerTextInk(plain, palette, [], doc)).not.toBe('#DCA906');
   });
 });

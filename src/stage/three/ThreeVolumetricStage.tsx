@@ -11,6 +11,7 @@ import { evaluateMotionLayer } from '../motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../layerTiming';
 import { buildRigGroup3d, isCutoutRigLayer, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from './rigStage3d';
 import { computeCutoutRigScale, createCutoutRig3d, cutoutLayerSignature, cutoutWalkPhaseAt, getCutoutFaceState, type CutoutRig3dHandle } from './cutoutRig3d';
+import { resolveInkLookPalette } from './inkLookPresets';
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
@@ -159,6 +160,20 @@ function flushPendingRetention(
   for (const id of eng.pendingDetach) {
     const entry = layerCache.get(id);
     if (!entry) continue;
+    // v0.14.19 (Part 0.3): cut-out billboard rigs are DISPOSED on park, not
+    // retained dormant like compiled 3D groups. Dormant retention kept every
+    // beat's canvases/geometries GPU-resident forever (geometries 15→64,
+    // textures 16→69 across one playthrough); their materials are unlit, so
+    // a rebuild on return is a plain re-rasterise, never a program link.
+    if (eng.cutoutHandles.has(id)) {
+      layersGroup.remove(entry.group);
+      dormantGroup.remove(entry.group);
+      eng.cutoutHandles.get(id)?.dispose();
+      eng.cutoutHandles.delete(id);
+      disposeObject3dResources(entry.group);
+      layerCache.delete(id);
+      continue;
+    }
     if (entry.group.parent !== dormantGroup) {
       layersGroup.remove(entry.group);
       entry.group.visible = false;
@@ -1313,6 +1328,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       silState === 'normal';
     (shadowFloor.material as THREE.ShadowMaterial).opacity =
       floorMode === 'reflectiveStudio' ? (palette.isDarkStage ? 0.22 : 0.18) : palette.isDarkStage ? 0.16 : 0.13;
+    // v0.14.19 (Part 0.4): wire the ligne-claire palette into the live Stage —
+    // when a document carries `inkShortProfile`, its shadow hex tints the
+    // shared shadow floor (the cut-out rig resolves the same palette for its
+    // own graphic shadow). Absent profile → untouched legacy floor.
+    if (doc.inkShortProfile) {
+      (shadowFloor.material as THREE.ShadowMaterial).color.set(resolveInkLookPalette(doc.inkShortProfile).shadowHex);
+    }
     let minShadowBaseY = Infinity;
     let sumShadowX = 0;
     let shadowCount = 0;
@@ -1527,7 +1549,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const spec = layer.cutoutRig ?? rawLayer.cutoutRig;
       if (!spec) continue;
       const faceRig = layer.faceRig ?? rawLayer.faceRig;
-      const sig = cutoutLayerSignature(layer, doc.inkShortProfile);
+      // v0.14.19 (Part 0.3): signature from the RAW layer — frame-stable, so
+      // animated opacity/fades reuse the cached rig (opacity rides update()).
+      const sig = cutoutLayerSignature(rawLayer, doc.inkShortProfile);
       let entry = layerCache.get(layer.id);
       if (entry && entry.sig === sig && entry.group.parent !== layersGroup) {
         eng.dormantGroup.remove(entry.group);
@@ -1571,6 +1595,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         blink: face.blink,
         walkPhase: cutoutWalkPhaseAt(spec, localSec),
         facing: spec.facing ? new THREE.Vector3(spec.facing[0], spec.facing[1], spec.facing[2]) : undefined,
+        opacity: layer.opacity,
       });
     }
 

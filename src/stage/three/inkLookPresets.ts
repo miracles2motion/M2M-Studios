@@ -2,13 +2,14 @@
  * Ink-Story-Shorts ligne-claire scene recipes (Phase 4).
  *
  * Declarative palette recipes for the flat 2D-in-3D look: a GOLDEN_SUN day
- * recipe, a BLUE_MOON night counterpart, and CUSTOM, which starts from
- * GOLDEN_SUN and lets the document's optional `inkShortProfile` override the
- * sky / shadow / accent hexes. This module is pure data plus one opt-in
- * outline helper — `toon3d.ts` is deliberately untouched, and nothing here
- * changes how a pre-existing project renders: palettes only take effect where
- * a caller explicitly resolves them (today: the cut-out billboard rig's
- * procedural parts and ground shadow).
+ * recipe, a BLUE_MOON night counterpart, a DARK_RIFT cinematic recipe
+ * (v0.14.19, Layer 2), and CUSTOM, which starts from GOLDEN_SUN and lets the
+ * document's optional `inkShortProfile` override the sky / shadow / accent
+ * hexes. This module is pure data plus one opt-in outline helper, and
+ * nothing here changes how a pre-existing project renders: palettes only
+ * take effect where a caller explicitly resolves them (the cut-out
+ * billboard rig's procedural parts and ground shadow, the hosts' shadow
+ * floor tint, and — from Layer 2 — the char3d rig's styled toon materials).
  *
  * Outline policy (spec Phase 4): ink outlines belong on 3D architecture and
  * props only. Flat ground planes, cast-shadow decals and cut-out billboard
@@ -71,13 +72,35 @@ export const BLUE_MOON_LOOK: InkLookPalette = {
 };
 
 /**
+ * DARK_RIFT (v0.14.19 · Layer 2): near-black cinematic recipe — obsidian sky,
+ * cyan rim/accent energy against deep blue-black shadow. Flat colours are
+ * tone-mapped (cinematic, not paper-flat) unless the profile opts back in.
+ */
+export const DARK_RIFT_LOOK: InkLookPalette = {
+  palette: 'DARK_RIFT',
+  skyHexes: ['#05070D', '#0B1120', '#16224A'],
+  shadowHex: '#0B1120',
+  deepShadowHex: '#070B16',
+  accentHex: '#22D3EE',
+  creamHex: '#E0F2FE',
+  rimHex: '#22D3EE',
+  inkHex: '#05070D',
+  outlineThickness: 0.005,
+  disc: 'none',
+  preserveFlatColor: false,
+};
+
+/**
  * Resolves the active ligne-claire palette from the optional document profile.
  * Absent profile → GOLDEN_SUN defaults (the schema defaults for
  * `inkShortProfile` itself). CUSTOM starts from GOLDEN_SUN and applies any
  * authored `skyHex` / `shadowHex` / `accentHex` overrides on top.
  */
 export function resolveInkLookPalette(profile?: InkShortProfile | null): InkLookPalette {
-  const base = profile?.palette === 'BLUE_MOON' ? BLUE_MOON_LOOK : GOLDEN_SUN_LOOK;
+  const base =
+    profile?.palette === 'BLUE_MOON' ? BLUE_MOON_LOOK
+    : profile?.palette === 'DARK_RIFT' ? DARK_RIFT_LOOK
+    : GOLDEN_SUN_LOOK;
   const palette: InkLookPalette = { ...base, skyHexes: [...base.skyHexes] as [string, string, string] };
   if (!profile) return palette;
   if (profile.palette) palette.palette = profile.palette;

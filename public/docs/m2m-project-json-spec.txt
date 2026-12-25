@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.14.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.19** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -933,7 +933,7 @@ Every value below is accepted by the live validator. If a value you need is abse
 - visemeShape (5): `rest` `closed` `open` `wide` `round`
 - cutoutViewName (3): `front` `threeQuarter` `profile`
 - cameraMovePreset (11): `ORBIT` `WHIP` `PUSH_INTO` `LOW_HERO_SYMMETRIC` `POINT_PULLBACK_WHIP` `SMEAR_WHIP_REVEAL` `TOPDOWN_SPIN_ROLL` `TOPDOWN_GRAPHIC` `CORRIDOR_PUSH_INTO` `CRANE_OVER_FOLLOW` `FACE_PUSH_TO_EXTREME`
-- inkShortPalette (3): `GOLDEN_SUN` `BLUE_MOON` `CUSTOM`
+- inkShortPalette (4): `GOLDEN_SUN` `BLUE_MOON` `DARK_RIFT` `CUSTOM`
 - layerEasing (15): `auto` `expoOut` `expoInOut` `quintOut` `quintInOut` `linear` `easeIn` `easeOut` `easeInOut` `springGentle` `springBouncy` `overshootSnap` `elasticBounce` `step` `stepEnd`
 - assembly3d (14): `CustomGlb` `Primitive3D` `VoxelSwarm3D` `Extrude3D` `Sheet3D` `Lathe3D` `Tube3D` `CSG3D` `Text3D` `Asset3D` `Scene3D` `Group3D` `ShaderStage3D` `ParametricScript3D`
 - proceduralPatternKind (9): `veins` `stripes` `scales` `cells` `brushedLinear` `brushedRadial` `wovenCarbon` `knurledDiamond` `machinedStripes`

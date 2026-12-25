@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fail, parseArgs, withAppPage } from './lib/browserHarness.mjs';
-import { applyLoudnessMaster, describeMastering, parseTargetLufs } from './lib/loudnessMaster.mjs';
+import { applyLoudnessMaster, parseTargetLufs } from './lib/loudnessMaster.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -262,9 +262,11 @@ async function main() {
   let mastering = null;
   if (targetLufs !== null) {
     const masteredPath = `${outPath}.mastering.mp4`;
-    await applyLoudnessMaster({ input: outPath, output: masteredPath, lufs: targetLufs });
+    // v0.14.19 (Part 0.5): thread the FULL mastering payload (measured /
+    // final LUFS, correction passes, filter) into report.mastering — the
+    // return value already is the describeMastering summary plus metrics.
+    mastering = await applyLoudnessMaster({ input: outPath, output: masteredPath, lufs: targetLufs });
     fs.renameSync(masteredPath, outPath);
-    mastering = describeMastering(targetLufs);
     process.stdout.write(`    mastered: loudnorm ${mastering.audioFilter}, ${mastering.video}\n`);
   }
 

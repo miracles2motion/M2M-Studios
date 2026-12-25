@@ -7,7 +7,14 @@
  * silently stripped by Zod's default unknown-key behaviour.
  */
 import { describe, expect, it } from 'vitest';
-import { motionDocSchema } from '../types/motionDoc';
+import {
+  actorLocomotionSchema,
+  canonicalBoneNameSchema,
+  inkShortPaletteSchema,
+  motionDocSchema,
+  mouthTrackCueSchema,
+  rigFaceSchema,
+} from '../types/motionDoc';
 
 const baseDoc = () => ({
   title: 'Ink schema gate',
@@ -210,5 +217,71 @@ describe('top-level inkShortProfile', () => {
   it('rejects unknown palettes and out-of-bounds mastering targets', () => {
     expect(() => motionDocSchema.parse({ ...baseDoc(), inkShortProfile: { palette: 'SUNSET' } })).toThrow();
     expect(() => motionDocSchema.parse({ ...baseDoc(), inkShortProfile: { targetLufs: -40 } })).toThrow();
+  });
+});
+
+describe('Layer 2 (v0.14.19) additive schema extensions', () => {
+  it('palette gains DARK_RIFT; profile gains Fresnel defaults', () => {
+    expect(inkShortPaletteSchema.options).toEqual(['GOLDEN_SUN', 'BLUE_MOON', 'DARK_RIFT', 'CUSTOM']);
+    const doc = motionDocSchema.parse({ ...baseDoc(), inkShortProfile: { palette: 'DARK_RIFT' } });
+    expect(doc.inkShortProfile).toMatchObject({
+      palette: 'DARK_RIFT',
+      rimStrength: 0.35,
+      rimPower: 3.8,
+      edgeLow: 0.68,
+      edgeHigh: 0.84,
+      darkScale: 0.68,
+      toonSteps: 3,
+    });
+    expect(doc.inkShortProfile!.atmosphere).toBeUndefined();
+  });
+
+  it('atmosphere blocks default counters, speeds and seeds; disabled by default', () => {
+    const doc = motionDocSchema.parse({
+      ...baseDoc(),
+      inkShortProfile: {
+        atmosphere: { rain: {}, motes: {}, lightShafts: {}, portalDisc: {}, puddles: {} },
+      },
+    });
+    const fx = doc.inkShortProfile!.atmosphere!;
+    expect(fx.rain).toMatchObject({ enabled: false, count: 420, speed: 16, slantX: -0.14, seed: 101 });
+    expect(fx.motes).toMatchObject({ enabled: false, count: 140, driftSpeed: 0.65, seed: 202 });
+    expect(fx.lightShafts).toMatchObject({ enabled: false, count: 5, opacity: 0.18, seed: 303 });
+    expect(fx.portalDisc).toMatchObject({ enabled: false, pos: [-24, 5.5, 0], radius: 6.2, shards: 12, seed: 404 });
+    expect(fx.puddles).toMatchObject({ enabled: false, count: 10, seed: 505 });
+  });
+
+  it('rigFace gains style/paint/toggles; mouth cues gain expression/gaze', () => {
+    const face = rigFaceSchema.parse({
+      style: 'animeSharp',
+      eyeColor: '#22D3EE',
+      blush: true,
+      defaultExpression: 'focused',
+      mouthCues: [{ start: 0.5, end: 1, shape: 'open', expression: 'glow', blink: true, lookX: 0.4, lookY: -0.2 }],
+    });
+    expect(face).toMatchObject({ style: 'animeSharp', eyeColor: '#22D3EE', blush: true, defaultExpression: 'focused' });
+    expect(face.mouthCues![0]).toMatchObject({ expression: 'glow', blink: true, lookX: 0.4, lookY: -0.2 });
+    // legacy cues (shape only) still parse, new fields stay absent
+    expect(mouthTrackCueSchema.parse({ start: 0, end: 1, shape: 'rest' }).expression).toBeUndefined();
+  });
+
+  it('canonical bone roster is the 34-name contract; locomotion defaults are safe', () => {
+    expect(canonicalBoneNameSchema.options).toHaveLength(34);
+    expect(canonicalBoneNameSchema.options).toContain('hat');
+    expect(canonicalBoneNameSchema.options).toContain('coatTailBack');
+    expect(canonicalBoneNameSchema.options).toContain('coatTailL');
+    const loc = actorLocomotionSchema.parse({});
+    expect(loc).toMatchObject({
+      startPos: [0, 0, 0],
+      endPos: [0, 0, 0],
+      speedMps: 0.7,
+      facing: [1, 0, 0],
+      strideLengthRatio: 0.58,
+      pelvisBobAmp: 0.034,
+      headLagRad: -0.55,
+      coatBillowGain: 1,
+      idleBreathHz: 0.25,
+    });
+    expect(loc.walkUntilSec).toBeUndefined();
   });
 });

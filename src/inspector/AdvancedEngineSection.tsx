@@ -112,7 +112,7 @@ export const ADVANCED_FIELDS: Record<'look' | 'camera' | 'props', AdvancedFieldS
     { scope: 'layer', path: ['faceRig', 'visemeMode'], label: 'Face viseme mode', type: 'select', options: ['amplitude', 'wordTimed'], showIf: (l) => Boolean(l.faceRig) },
     { scope: 'layer', path: ['faceRig', 'blinkIntervalSec'], label: 'Blink interval (s)', type: 'number', min: 1, max: 10, step: 0.1, showIf: (l) => Boolean(l.faceRig) },
     { scope: 'layer', path: ['faceRig', 'blinkSeed'], label: 'Blink seed', type: 'number', min: 0, max: 999998, step: 1, showIf: (l) => Boolean(l.faceRig) },
-    { scope: 'doc', path: ['inkShortProfile', 'palette'], label: 'Ink-short palette', type: 'select', options: ['GOLDEN_SUN', 'BLUE_MOON', 'CUSTOM'], showIf: (d) => Boolean(d.inkShortProfile) },
+    { scope: 'doc', path: ['inkShortProfile', 'palette'], label: 'Ink-short palette', type: 'select', options: ['GOLDEN_SUN', 'BLUE_MOON', 'DARK_RIFT', 'CUSTOM'], showIf: (d) => Boolean(d.inkShortProfile) },
     { scope: 'doc', path: ['inkShortProfile', 'preserveFlatColor'], label: 'Ink flat colour (no tone-map wash)', type: 'checkbox', showIf: (d) => Boolean(d.inkShortProfile) },
     { scope: 'doc', path: ['inkShortProfile', 'targetLufs'], label: 'Ink target loudness (LUFS)', type: 'number', min: -24, max: -10, step: 0.5, showIf: (d) => Boolean(d.inkShortProfile) },
   ],
