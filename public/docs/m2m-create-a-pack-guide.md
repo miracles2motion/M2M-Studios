@@ -1,6 +1,6 @@
 # M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.14.23 · Pack v1 authoring · State this version first.
+Guide version: v0.14.24 · Pack v1 authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a `.pack.md` file (or `.zip` bundle) and click **`+ Import Skill / Pack`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -253,3 +253,11 @@ A film that references a pack you have not installed still imports, plays and ex
 7. Binaries go in a `.zip` as relative paths — never base64 in Markdown.
 8. Round-trip check: import → Export Full `.pack.md` → import again; the diff must be empty.
 9. Directing with an LLM? Paste the **Lean Director View** (< ~1,800 tokens), never the Full fences.
+
+## 13. Editing visually: the Edit Asset Canvas (v0.14.24)
+
+Click any asset in **Marketplace → Packs** (Edit), or **Edit Asset in Pack** in a layer's Inspector, to open the isolated **Edit Asset Canvas** for that asset:
+
+- **Articulated 3D Assembly Studio (`group3d`)** — live 360° turntable (drag with Free Orbit, or the `Front` / `3/4` / `Side` / `Back` / `Face Close-Up` camera presets) lit by the Pack's own Skill v3 `lookDev3d`. Surface-variant pills flip faces/prints live, with an **Edit SVG** drawer per channel (`albedoSvg` … `emissiveSvg`, schema-budgeted). Colour-slot swatches flip between **Pinned** hex and adaptive **`{{palette.*}}`**; accessory switches toggle whole sub-trees; pose presets + per-joint `Pivot3D` sliders preview live and **Save pivots into pose** writes them back into the preset; the explode scrubber drives `explodeProgress` when the asset `supportsExplode`.
+- **Every edit validates before it applies** (bad edits are rejected with field-level issues — nothing invalid ever reaches Pack storage), supports **Undo/Redo**, and **Save to Pack** bumps the Pack `revision` cleanly. Films referencing the asset hydrate the new revision immediately; **Export `.pack.md` / `.zip`** from the canvas emits the full updated bundle on the spot.
+- Character (`char3d`/`cutout`) expression pills and `prop3d` parameter sliders preview in the canvas today; their full studios (walk cycle, proportions/hair/outfit, VectorWorkbench part rail, Dark/Light component-environment preview) roll out per kind next. 2D kinds (`vector`/`component`) always preview live inside a film Stage.

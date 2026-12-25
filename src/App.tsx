@@ -5,6 +5,7 @@ import { CommandPaletteModal } from './shell/CommandPaletteModal';
 import { useStudioStore } from './store/studioStore';
 
 const LlmGuideModal = lazy(() => import('./shell/LlmGuideModal').then((m) => ({ default: m.LlmGuideModal })));
+const EditAssetHost = lazy(() => import('./packs/EditAssetHost').then((m) => ({ default: m.EditAssetHost })));
 const LandingPage = lazy(() => import('./shell/LandingPage').then((m) => ({ default: m.LandingPage })));
 const ProjectsHub = lazy(() => import('./shell/ProjectsHub').then((m) => ({ default: m.ProjectsHub })));
 const SettingsScreen = lazy(() => import('./shell/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
@@ -31,6 +32,10 @@ export const App: React.FC = () => {
         </Routes>
       </Suspense>
       <CommandPaletteModal />
+      {/* Pack v1 Phase 2 (v0.14.24): Edit Asset Canvas host behind a lazy boundary (entry-graph gate G1). */}
+      <Suspense fallback={null}>
+        <EditAssetHost />
+      </Suspense>
       {/* v0.14.0 (G1): the guide modal pulls the taste-skill registry — async chunk. */}
       <Suspense fallback={null}>
         <LlmGuideModal />

@@ -13,6 +13,9 @@ import {
   type StageLayer,
 } from '../types/motionDoc';
 import { readGlbMetadata } from '../ai/glbMetadata';
+import { parsePackAssetRef } from '../types/packSchema';
+import { requestEditAsset } from '../packs/editAssetEvents';
+import { useInstalledPackRegistry } from '../packs/packStore';
 
 /**
  * v0.12.12 Part 3 (Tier 1 + Tier 2) — Advanced Engine accordions.
@@ -860,6 +863,30 @@ export const MacroCameraSection: React.FC<{
   );
 };
 
+/** Pack v1 (v0.14.24): an `assetRef` layer can be opened in the visual Edit Asset Canvas. */
+const PackAssetEditRow: React.FC<{ assetRef: string }> = ({ assetRef }) => {
+  const registry = useInstalledPackRegistry();
+  const parsed = parsePackAssetRef(assetRef);
+  const installed = parsed ? registry.has(parsed.packId) : false;
+  return (
+    <div data-testid="inspector-pack-asset-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+      <span className="m2m-mono" style={{ fontSize: '10px', color: 'var(--m2m-text-muted)' }}>{assetRef}</span>
+      <button
+        type="button"
+        className="m2m-btn"
+        data-testid="inspector-edit-asset"
+        style={{ fontSize: '11px', height: '26px', padding: '0 9px' }}
+        disabled={!installed}
+        title={installed ? 'Open this asset in the visual Edit Asset Canvas' : `Pack "${parsed?.packId ?? ''}" is not installed — import it from Marketplace → + Import Skill / Pack`}
+        onClick={() => requestEditAsset(assetRef)}
+      >
+        Edit Asset in Pack
+      </button>
+      {!installed && <span style={{ fontSize: '10px', color: 'var(--m2m-text-muted)' }}>pack not installed (placeholder shown on Stage)</span>}
+    </div>
+  );
+};
+
 /* ------------------------------------------------------------------ */
 /* Section                                                             */
 /* ------------------------------------------------------------------ */
@@ -915,6 +942,7 @@ export const AdvancedEngineSection: React.FC<{
     <div className="m2m-adv-engine" style={{ maxWidth: '100%' }}>
       <AdvancedAccordion title="ADVANCED ENGINE — OVERRIDES" defaultOpen={false}>
         <OverridePills doc={doc} beat={beat} />
+        {layer?.assetRef && <PackAssetEditRow assetRef={layer.assetRef} />}
         {visibleFields.map((spec) => (
           <AdvancedFieldRow key={`${spec.scope}-${spec.path.join('.')}`} spec={spec} value={getPath(scopeValue(spec.scope), spec.path)} onChange={(value) => applyField(spec, value)} />
         ))}
