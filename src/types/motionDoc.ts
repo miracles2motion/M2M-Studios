@@ -1447,6 +1447,43 @@ export type GlassmorphicSurface = z.infer<typeof glassmorphicSchema>;
  */
 export const assembly3dSchema = z.enum(['CustomGlb', 'Primitive3D', 'VoxelSwarm3D', 'Extrude3D', 'Sheet3D', 'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'Asset3D', 'Scene3D', 'Group3D', 'ShaderStage3D', 'ParametricScript3D']);
 
+// Pack v1 (v0.14.22): per-layer asset overrides — the ONLY beat-specific
+// data stored next to an `assetRef` (zero duplicated geometry). Hydration
+// merges these over the Pack asset's authored defaults.
+export const assetOverridesSchema = z.object({
+  colorMode: z.enum(['auto', 'light', 'dark']).default('auto'),
+  surfaceVariants: z.record(z.string().max(40)).optional(),
+  colorSlots: z.record(hexColorSchema).optional(),
+  accessories: z.record(z.boolean()).optional(),
+  pose: z.string().max(40).optional(),
+  pivots: z.record(z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)])).optional(),
+  explodeProgress: z.number().min(0).max(1).optional(),
+  expression: faceExpressionSchema.optional(),
+  locomotion: actorLocomotionSchema.optional(),
+  wordTimings: z.array(wordTimingEntrySchema).max(2000).optional(),
+  slots: z.record(z.string().max(400)).optional(),
+  paramValues: z.record(z.number()).optional(),
+  partOverrides: z.record(z.object({
+    x: z.number().optional(),
+    y: z.number().optional(),
+    scale: z.number().optional(),
+    rotationDeg: z.number().optional(),
+    opacity: z.number().min(0).max(1).optional(),
+    vectorTrimEnd: z.number().min(0).max(1).optional(),
+    fillHex: hexColorSchema.optional(),
+  })).optional(),
+});
+export type AssetOverrides = z.infer<typeof assetOverridesSchema>;
+
+// Pack v1 (v0.14.22): a project's declared Pack dependencies. Missing packs
+// never block import — they hydrate Smart Placeholders until installed.
+export const packDependencySchema = z.object({
+  packId: z.string().min(1).max(60),
+  minRevision: z.number().int().min(1).optional(),
+  packName: z.string().max(80).optional(),
+});
+export type PackDependency = z.infer<typeof packDependencySchema>;
+
 export const stageLayerSchema = z.object({
   layerRole: z.enum(['content', 'background', 'decoration', 'component']).optional(),
   id: z.string().min(1),
@@ -1663,6 +1700,13 @@ export const stageLayerSchema = z.object({
   // v0.14.21 · Layer 2 CustomGlb hero binding (`gltfHeroRig.ts`); honoured
   // only on `kind:'model3d'` + `assembly3d:'CustomGlb'` layers.
   gltfHeroRig: gltfHeroRigSchema.optional(),
+  // Pack v1 (v0.14.22 · Skills/Assets/Packs): a layer may reference a Pack
+  // asset by `<packId>/<kind>/<assetId>` and store only beat overrides. The
+  // hydration pass (`src/packs/hydrateAssetRef.ts`) materializes the asset
+  // into native layer fields at render time; absent packs render Smart
+  // Placeholders (never a validation failure).
+  assetRef: z.string().regex(/^[a-z0-9][a-z0-9-]*\/(group3d|char3d|vector|prop3d|component|cutout|environment)\/[a-z0-9][a-z0-9-_]*$/).optional(),
+  assetOverrides: assetOverridesSchema.optional(),
   // Phase 10: component instance membership (definition id + source layer id).
   componentId: z.string().max(60).optional(),
   componentSourceId: z.string().max(120).optional(),
@@ -2814,6 +2858,8 @@ export const motionDocSchema = z.object({
   // rigs authored by owner/agent via defineRig persist here).
   // Ink-Story-Shorts (v0.14.16): optional ligne-claire style + mastering profile.
   inkShortProfile: inkShortProfileSchema.optional(),
+  // Pack v1 (v0.14.22): declared Pack dependencies for assetRef hydration.
+  packDependencies: z.array(packDependencySchema).max(16).optional(),
   rigDefinitions: z.array(rigDefinitionSchema).max(32).default([]),
   thingDefinitions: z.array(thingDefinitionSchema).max(32).default([]),
   componentDefinitions: z.array(componentDefinitionSchema).max(32).default([]),
