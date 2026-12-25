@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.14.17** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -144,6 +144,13 @@ Trash (HUMAN).
 - **Wave 3C · CameraRig v2 (v0.14.8):** `splineTiming: "arcLength" | "perSegment"`, `inheritFromPreviousBeat`, `frameTarget` (`layerId`/`partId?`/`fillPct` 0.3–0.95/`azimuthDeg`/`elevationDeg`/`rollDeg?`), `screenOffset` ±40, `focusBreathing`, `handheldRig` (`intensity`/`frequency`/`seed`), `collisionAvoidance: "off" | "pushOut"` with `camera_collision` diagnostics, a 12-tap strictly-causal `lagSec` lookback, thin-lens macro DOF over `nearPlane`/`farPlane`, and `camera2dPath` `rotXDeg`/`rotZDeg`/`followTarget` with zoom 0.35–5 and pan ±500.
 - **v0.14.9 · live-verification hotfix:** outgoing beat groups are **retained** (parked outside the scene, `visible` toggled) instead of `.dispose()`d on every cut, every `envPreset` PMREM pre-bakes on project open, new groups compile in idle `compileAsync` slices and any frame >250 ms re-derives from the live playhead; `Group3D` `radialArray` → `InstancedMesh` and rigid same-material siblings → `BatchedMesh`; `surfaceMap`/decal textures dedupe by content across reopens (evicted textures are `dispose()`d); frame budget derives from `1000 / doc.format.fps` with `frameMaxMs` beat-cut hitch warnings.
 
+## Ink-Story-Shorts capabilities (AI-reachable, v0.14.16–18)
+
+- **Cut-out actor:** a `kind: "rig_anchor"` layer with `cutoutRig` renders as a camera-facing flat 2D multi-view (front / three-quarter / profile + overhead card) ligne-claire billboard inside the lit 3D cel world (Stage and export share the one renderer; the procedural rig is untouched and `cutoutRig` wins per layer). `faceRig.visemeMode: "wordTimed"` + `wordTimings` drive mouth shapes and seeded blinks deterministically.
+- **Native captions:** `buildInkCaptionLayers(wordTimings, { profile })` (`src/text/inkCaptionPreset.ts`) emits ordinary editable `text` layers — chunks of ≤ `captionStyle.maxWordsPerChunk` words at `yPct`, profile fill (`#DCA906` default) with an ink glyph outline via the additive `textStrokeHex`/`textStrokePx` layer fields (1080-master authored, `mu`-scaled identically in Stage CSS and export canvas). Windows ride `inSec`/`outSec`.
+- **Looks & cameras:** `inkShortProfile.palette` (`GOLDEN_SUN` / `BLUE_MOON` / `CUSTOM`) + `preserveFlatColor`; `beat.camera.movePreset` compiles into the standard `splineStops` pipeline (authored stops always win). Inspector Advanced sections expose the cutout/face/profile fields only when authored.
+- **Broadcast loudness (CLI):** `npm run render -- project.json --lufs -16` — two-pass ffmpeg `loudnorm` to the target with an output loudness verify-and-retarget loop (±0.5 LU) and bounded x264 (`-crf 20 -maxrate 18M -bufsize 36M`); MP4 only, needs `ffmpeg` on PATH. Worked example: `docs/examples/ink-short-s01.json` (9.6s, 1080×1920, 24fps, 22 timed words / 7 caption chunks / 5 beats).
+
 ## The honest "cannot" list (do not fake these)
 
 1. **Binary assets**: uploaded logos, custom fonts, background photos, GLB
@@ -170,6 +177,7 @@ predicts an in-app result.
 | Command | What it does |
 |---|---|
 | `npm run render -- project.json --out film.mp4 --report hashes.json` | Validates through `motionDocSchema`, encodes through `exportStudioDeliverable`, and hashes every rendered frame. Exits non-zero on an invalid project. |
+| `npm run render -- project.json --out film.mp4 --lufs -16` | Broadcast mastering pass after encode: two-pass ffmpeg `loudnorm` to the target LUFS with an output loudness verify-and-retarget loop (±0.5 LU), video re-encoded `libx264 -crf 20 -maxrate 18M -bufsize 36M`. MP4 only; requires `ffmpeg` on PATH. The pass is recorded under `mastering` in the hash report. |
 | `npm run fidelity -- --reference ref.mp4 --candidate film.mp4` | Per-frame SSIM against a reference at matching timestamps, whole-film mean, worst frames. Exits non-zero when the contract fails (mean ≥ 0.90 and ≥ 90% of frames passing). |
 
 The fidelity score is content-weighted: windows are weighted by local variance so

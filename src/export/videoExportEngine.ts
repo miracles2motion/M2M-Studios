@@ -3585,6 +3585,17 @@ export function renderMotionDocSubframeToCtx(params: {
         }
         dst.textBaseline = 'middle';
 
+        // Ink-Story-Shorts captions: optional glyph outline (authored at the
+        // 1080 master, scaled by mu — the Stage paints the same stroke via CSS).
+        const inkStrokePx = (effectiveLayer.textStrokePx ?? 0) > 0 && effectiveLayer.textStrokeHex
+          ? Math.max(0.5, effectiveLayer.textStrokePx! * (mu / 10.8))
+          : 0;
+        if (inkStrokePx > 0) {
+          dst.strokeStyle = effectiveLayer.textStrokeHex!;
+          dst.lineWidth = inkStrokePx;
+          dst.lineJoin = 'round';
+        }
+
         // Phase B (R2.4): text on a path. Same layout function as Stage, so the
         // glyph positions match; only the measuring context differs.
         if (effectiveLayer.textPathData) {
@@ -3839,6 +3850,7 @@ export function renderMotionDocSubframeToCtx(params: {
                   dst.fillStyle = tok.highlight
                     ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                     : tok.accent ? passPalette.fgAccent : toneColor;
+                  if (inkStrokePx > 0) dst.strokeText(tok.text, curX, startY + wordDy);
                   dst.fillText(tok.text, curX, startY + wordDy);
                   if (tok.underline) {
                     dst.fillStyle = passPalette.fgAccent;
@@ -3903,6 +3915,7 @@ export function renderMotionDocSubframeToCtx(params: {
                 dst.fillStyle = c.highlight
                   ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                   : c.accent ? passPalette.fgAccent : toneColor;
+                if (inkStrokePx > 0) dst.strokeText(c.ch, cxGlyph, startY + dyGlyph);
                 dst.fillText(c.ch, cxGlyph, startY + dyGlyph);
                 if (c.underline) {
                   dst.fillStyle = passPalette.fgAccent;
@@ -3976,6 +3989,7 @@ export function renderMotionDocSubframeToCtx(params: {
                 dst.fillStyle = tok.highlight
                   ? ensureMinContrast(passPalette.fgPrimary, passPalette.fgAccent, 4.5)
                   : tok.accent ? passPalette.fgAccent : toneColor;
+                if (inkStrokePx > 0) dst.strokeText(tok.text, curX, startY + wordDy);
                 dst.fillText(tok.text, curX, startY + wordDy);
                 if (tok.underline) {
                   dst.fillStyle = passPalette.fgAccent;

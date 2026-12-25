@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fail, parseArgs, withAppPage } from './lib/browserHarness.mjs';
+import { applyLoudnessMaster, describeMastering, parseTargetLufs } from './lib/loudnessMaster.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -32,6 +33,7 @@ Options:
   --frames <dir>      Also write PNG frames here (for the fidelity scorer)
   --format <fmt>      mp4 | webm (default: mp4)
   --tier <tier>       Resolution tier override (e.g. 1080p, 720p)
+  --lufs <LUFS>       Broadcast mastering pass (ffmpeg loudnorm + bounded x264, MP4 only)
   --no-audio          Skip the audio mix
   --no-hashes         Skip the per-frame hash pass (faster, weaker verification)
   --validate-only     Validate the project and exit without rendering
@@ -56,6 +58,15 @@ async function main() {
   const docInput = raw && typeof raw === 'object' && raw.doc ? raw.doc : raw;
 
   const format = String(flags.format ?? 'mp4').toLowerCase();
+
+  let targetLufs = null;
+  try {
+    targetLufs = parseTargetLufs(flags.lufs);
+  } catch (error) {
+    fail(error.message, USAGE);
+  }
+  if (targetLufs !== null && flags['no-audio']) fail('--lufs needs an audio track; remove --no-audio.', USAGE);
+  if (targetLufs !== null && format !== 'mp4') fail('--lufs mastering writes MP4 (libx264/AAC); use --format mp4.', USAGE);
   if (!['mp4', 'webm'].includes(format)) fail(`Unsupported format: ${format}`, USAGE);
 
   const slug =
@@ -164,6 +175,9 @@ async function main() {
             (beat.layers ?? []).some((layer) => layer.kind === 'model3d' || layer.kind === 'rig_anchor')
           );
           const threeRig = any3D ? new engine.OffscreenThreeExportRig(width, height) : null;
+          // Ink-Story-Shorts Phase 5: await cut-out rig textures before Frame 0
+          // so hashing/capturing never races an SVG decode.
+          if (threeRig) await threeRig.prepareCutoutRigs(doc);
           report('frames', `rendering ${totalFrames} frames${any3D ? ' (3D rig)' : ''}`);
 
           hashes = [];
@@ -242,6 +256,18 @@ async function main() {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, Buffer.from(result.filmBase64, 'base64'));
 
+  // Optional broadcast mastering (Phase 5): loudnorm to the target LUFS with
+  // bounded x264 rate control. Replaces the film in place; the report below
+  // (bytes + film hash) is measured after mastering.
+  let mastering = null;
+  if (targetLufs !== null) {
+    const masteredPath = `${outPath}.mastering.mp4`;
+    await applyLoudnessMaster({ input: outPath, output: masteredPath, lufs: targetLufs });
+    fs.renameSync(masteredPath, outPath);
+    mastering = describeMastering(targetLufs);
+    process.stdout.write(`    mastered: loudnorm ${mastering.audioFilter}, ${mastering.video}\n`);
+  }
+
   if (framesDir && result.framePngs) {
     fs.mkdirSync(framesDir, { recursive: true });
     result.framePngs.forEach((dataUrl, index) => {
@@ -269,6 +295,7 @@ async function main() {
     // The whole point: a stable per-frame fingerprint of the rendered film.
     frameHashes: result.hashes,
     filmHash: await sha256File(outPath),
+    mastering,
   };
   fs.mkdirSync(path.dirname(reportPath), { recursive: true });
   fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
