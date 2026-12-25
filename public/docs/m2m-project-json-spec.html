@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Project JSON Specification (for AI assistants) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.14.16). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.14.16" />
+<meta name="description" content="M2M Studio — Project JSON Specification (for AI assistants) — part of the M2M Studio guide for AI assistants (Guide v0.14.18). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.14.18" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Project JSON Specification (for AI assistants)</h1>
-<p><strong>M2M AI Guide v0.14.16</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
+<p><strong>M2M AI Guide v0.14.18</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-project-json-spec.txt">/docs/m2m-project-json-spec.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Project JSON Specification (for AI assistants)
 
-&gt; **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.14.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -879,6 +879,7 @@ Every field in this section is **optional and additive**: a project that omits a
 - `outlineInkHex` string [ `#0B0B0B` ], `outlineThickness` 0.001–0.05 [ `0.006` ], `preserveFlatColor` bool [ `true` ] — keeps authored hex out of ACES tone mapping so flat *ligne-claire* colours never wash out.
 - `targetLufs` −24…−10 [ `-16` ] — broadcast loudness target for `npm run render -- --lufs -16`.
 - `captionStyle`? — `{ &quot;fontFamily&quot; [&quot;Poppins&quot;], &quot;fontWeight&quot; [700], &quot;fontSizePx&quot; 24–160 [80], &quot;fillHex&quot; [&quot;#DCA906&quot;], &quot;strokeHex&quot; [&quot;#0B0B0B&quot;], &quot;strokePx&quot; 0–20 [6], &quot;yPct&quot; 0.5–0.95 [0.80], &quot;maxWordsPerChunk&quot; 1–6 [4] }`. Absent = the caption builder uses its own defaults; authored (even `captionStyle: {}`) fills every inner default.
+- Native caption layers: the builder emits ordinary `kind:&quot;text&quot;` layers (`textRole:&quot;caption&quot;`, `entrance:&quot;none&quot;`, per-chunk `inSec`/`outSec`) and copies the outline onto layer fields `textStrokeHex` (string &lt;=16) and `textStrokePx` 0-20, authored at the 1080-wide master and scaled by `mu` identically in Stage and export; absent on a layer means no glyph stroke.
 
 ### 13.2 `layer.cutoutRig` — 2D cut-out billboard rig (opt-in, `kind: &quot;rig_anchor&quot;`)
 

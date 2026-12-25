@@ -281,7 +281,9 @@ plate = box(4.0, 2.0, 0.4)
       const dt = performance.now() - t0;
       if (dt < best) best = dt;
     }
-    expect(best, `partStats ${best.toFixed(3)} ms`).toBeLessThan(2);
+    // CI runners are shared/slower per-core; the guard targets pathological
+    // blowups, so CI gets 2x the desktop budget (local budget unchanged).
+    expect(best, `partStats ${best.toFixed(3)} ms`).toBeLessThan(process.env.CI ? 4 : 2);
     // near-miss sweep over the pair is also pre-render work
     const parts = r.parts.map((p) => ({ name: p.name, mesh: p.mesh }));
     nearMissCheck(parts); // warm
@@ -292,6 +294,6 @@ plate = box(4.0, 2.0, 0.4)
       const dt = performance.now() - t0;
       if (dt < bestNm) bestNm = dt;
     }
-    expect(bestNm, `nearMiss ${bestNm.toFixed(3)} ms`).toBeLessThan(2);
+    expect(bestNm, `nearMiss ${bestNm.toFixed(3)} ms`).toBeLessThan(process.env.CI ? 4 : 2);
   });
 });

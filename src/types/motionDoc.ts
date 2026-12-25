@@ -471,6 +471,7 @@ export const rigFaceSchema = z.object({
   mouthCues: z.array(mouthTrackCueSchema).max(4000).optional(),
   blinkSeed: z.number().int().min(0).max(999999).optional(),
 });
+export type RigFaceConfig = z.infer<typeof rigFaceSchema>;
 
 export const rigSquashStretchSchema = z.object({
   enabled: z.boolean().default(false),
@@ -1559,6 +1560,11 @@ export const stageLayerSchema = z.object({
   align: z.enum(['left', 'center', 'right']).default('left'),
   fontSizeMu: z.number().min(1.4).max(18).default(5.4),
   fontWeight: z.number().min(300).max(900).default(700),
+  // Ink-Story-Shorts (v0.14.18) · optional glyph outline (caption ink stroke).
+  // Absent = no stroke, so every existing text layer renders byte-identically.
+  // `textStrokePx` is authored at the 1080-wide master and scales with `mu`.
+  textStrokeHex: z.string().max(16).optional(),
+  textStrokePx: z.number().min(0).max(20).optional(),
   // Phase A (A1): variable font axis channels. Unset means "use fontWeight / static
   // instance", so every project authored before this shipped decodes unchanged.
   // Resolved by src/fonts/fontAxes.ts into CSS on Stage and the canvas shorthand on export.

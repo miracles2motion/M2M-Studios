@@ -160,3 +160,14 @@ export function rigLayerSignature(def: RigDefinition, layer: StageLayer): string
 export function isRig3dLayer(layer: StageLayer): boolean {
   return layer.kind === 'rig_anchor' && layer.rig?.dimension === '3d';
 }
+
+/**
+ * Ink-Story-Shorts: opt-in 2D cut-out billboard rig (`cutoutRig3d.ts`).
+ * Gated purely by `layer.cutoutRig` — when present it takes precedence over
+ * the procedural 3D rig for that layer (the hosts exclude cut-out layers
+ * from the `isRig3dLayer` loop so a layer is never built twice into the
+ * single layer-cache slot). `buildRigGroup3d`/`poseRigGroup3d` are untouched.
+ */
+export function isCutoutRigLayer(layer: StageLayer): boolean {
+  return layer.kind === 'rig_anchor' && Boolean(layer.cutoutRig);
+}

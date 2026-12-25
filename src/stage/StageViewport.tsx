@@ -1108,6 +1108,14 @@ export function StageLayerVisual({
       lineHeight: resolveTextLineHeight(layer, stack.lineHeight),
       textAlign: layer.align,
       color: resolvedBoxTextColor,
+      // Ink-Story-Shorts captions: optional glyph outline, authored at the
+      // 1080 master and scaled by mu exactly like the export canvas stroke.
+      ...((layer.textStrokePx ?? 0) > 0 && layer.textStrokeHex
+        ? {
+            WebkitTextStroke: `${Math.max(0.5, layer.textStrokePx! * (mu / 10.8))}px ${layer.textStrokeHex}`,
+            paintOrder: 'stroke fill',
+          }
+        : {}),
       textWrap: textWrapMode,
       overflowWrap: 'normal',
       wordBreak: 'normal',

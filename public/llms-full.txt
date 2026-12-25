@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.14.16 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.14.18 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -10,7 +10,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -139,7 +139,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -1004,6 +1004,7 @@ Every field in this section is **optional and additive**: a project that omits a
 - `outlineInkHex` string [ `#0B0B0B` ], `outlineThickness` 0.001–0.05 [ `0.006` ], `preserveFlatColor` bool [ `true` ] — keeps authored hex out of ACES tone mapping so flat *ligne-claire* colours never wash out.
 - `targetLufs` −24…−10 [ `-16` ] — broadcast loudness target for `npm run render -- --lufs -16`.
 - `captionStyle`? — `{ "fontFamily" ["Poppins"], "fontWeight" [700], "fontSizePx" 24–160 [80], "fillHex" ["#DCA906"], "strokeHex" ["#0B0B0B"], "strokePx" 0–20 [6], "yPct" 0.5–0.95 [0.80], "maxWordsPerChunk" 1–6 [4] }`. Absent = the caption builder uses its own defaults; authored (even `captionStyle: {}`) fills every inner default.
+- Native caption layers: the builder emits ordinary `kind:"text"` layers (`textRole:"caption"`, `entrance:"none"`, per-chunk `inSec`/`outSec`) and copies the outline onto layer fields `textStrokeHex` (string <=16) and `textStrokePx` 0-20, authored at the 1080-wide master and scaled by `mu` identically in Stage and export; absent on a layer means no glyph stroke.
 
 ### 13.2 `layer.cutoutRig` — 2D cut-out billboard rig (opt-in, `kind: "rig_anchor"`)
 
@@ -1084,7 +1085,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -1320,7 +1321,7 @@ PART 4 — ART DIRECTOR, ANTI-SLOP LAWS & SKILL V2 CONTRACT
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -1435,7 +1436,7 @@ PART 5 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -1643,7 +1644,7 @@ PART 6 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -2148,7 +2149,7 @@ PART 8 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.18** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -2292,6 +2293,13 @@ Trash (HUMAN).
 - **Wave 3C · CameraRig v2 (v0.14.8):** `splineTiming: "arcLength" | "perSegment"`, `inheritFromPreviousBeat`, `frameTarget` (`layerId`/`partId?`/`fillPct` 0.3–0.95/`azimuthDeg`/`elevationDeg`/`rollDeg?`), `screenOffset` ±40, `focusBreathing`, `handheldRig` (`intensity`/`frequency`/`seed`), `collisionAvoidance: "off" | "pushOut"` with `camera_collision` diagnostics, a 12-tap strictly-causal `lagSec` lookback, thin-lens macro DOF over `nearPlane`/`farPlane`, and `camera2dPath` `rotXDeg`/`rotZDeg`/`followTarget` with zoom 0.35–5 and pan ±500.
 - **v0.14.9 · live-verification hotfix:** outgoing beat groups are **retained** (parked outside the scene, `visible` toggled) instead of `.dispose()`d on every cut, every `envPreset` PMREM pre-bakes on project open, new groups compile in idle `compileAsync` slices and any frame >250 ms re-derives from the live playhead; `Group3D` `radialArray` → `InstancedMesh` and rigid same-material siblings → `BatchedMesh`; `surfaceMap`/decal textures dedupe by content across reopens (evicted textures are `dispose()`d); frame budget derives from `1000 / doc.format.fps` with `frameMaxMs` beat-cut hitch warnings.
 
+## Ink-Story-Shorts capabilities (AI-reachable, v0.14.16–18)
+
+- **Cut-out actor:** a `kind: "rig_anchor"` layer with `cutoutRig` renders as a camera-facing flat 2D multi-view (front / three-quarter / profile + overhead card) ligne-claire billboard inside the lit 3D cel world (Stage and export share the one renderer; the procedural rig is untouched and `cutoutRig` wins per layer). `faceRig.visemeMode: "wordTimed"` + `wordTimings` drive mouth shapes and seeded blinks deterministically.
+- **Native captions:** `buildInkCaptionLayers(wordTimings, { profile })` (`src/text/inkCaptionPreset.ts`) emits ordinary editable `text` layers — chunks of ≤ `captionStyle.maxWordsPerChunk` words at `yPct`, profile fill (`#DCA906` default) with an ink glyph outline via the additive `textStrokeHex`/`textStrokePx` layer fields (1080-master authored, `mu`-scaled identically in Stage CSS and export canvas). Windows ride `inSec`/`outSec`.
+- **Looks & cameras:** `inkShortProfile.palette` (`GOLDEN_SUN` / `BLUE_MOON` / `CUSTOM`) + `preserveFlatColor`; `beat.camera.movePreset` compiles into the standard `splineStops` pipeline (authored stops always win). Inspector Advanced sections expose the cutout/face/profile fields only when authored.
+- **Broadcast loudness (CLI):** `npm run render -- project.json --lufs -16` — two-pass ffmpeg `loudnorm` to the target with an output loudness verify-and-retarget loop (±0.5 LU) and bounded x264 (`-crf 20 -maxrate 18M -bufsize 36M`); MP4 only, needs `ffmpeg` on PATH. Worked example: `docs/examples/ink-short-s01.json` (9.6s, 1080×1920, 24fps, 22 timed words / 7 caption chunks / 5 beats).
+
 ## The honest "cannot" list (do not fake these)
 
 1. **Binary assets**: uploaded logos, custom fonts, background photos, GLB
@@ -2318,6 +2326,7 @@ predicts an in-app result.
 | Command | What it does |
 |---|---|
 | `npm run render -- project.json --out film.mp4 --report hashes.json` | Validates through `motionDocSchema`, encodes through `exportStudioDeliverable`, and hashes every rendered frame. Exits non-zero on an invalid project. |
+| `npm run render -- project.json --out film.mp4 --lufs -16` | Broadcast mastering pass after encode: two-pass ffmpeg `loudnorm` to the target LUFS with an output loudness verify-and-retarget loop (±0.5 LU), video re-encoded `libx264 -crf 20 -maxrate 18M -bufsize 36M`. MP4 only; requires `ffmpeg` on PATH. The pass is recorded under `mastering` in the hash report. |
 | `npm run fidelity -- --reference ref.mp4 --candidate film.mp4` | Per-frame SSIM against a reference at matching timestamps, whole-film mean, worst frames. Exits non-zero when the contract fails (mean ≥ 0.90 and ≥ 90% of frames passing). |
 
 The fidelity score is content-weighted: windows are weighted by local variance so

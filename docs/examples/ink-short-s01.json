@@ -1,0 +1,409 @@
+{
+  "title": "Ink Short — Golden Street",
+  "templateId": "blank",
+  "dimensionProfile": "3d",
+  "renderMode": "3dTactileClay",
+  "format": { "aspectRatio": "9:16", "resolutionTier": "1080p", "fps": 24 },
+  "background": {
+    "family": "solid",
+    "preset": "solidColor",
+    "stageMood": "obsidianInk",
+    "customBgColor": "#F2B59A",
+    "floorMode": "none",
+    "envPreset": "studioSoftbox",
+    "envIntensity": 1
+  },
+  "audio": {
+    "musicEnabled": false,
+    "voiceoverEnabled": false,
+    "voiceAutoSyncEnabled": false,
+    "sfxEnabled": false,
+    "transitionSfxEnabled": false,
+    "autoLayerSfxEnabled": false,
+    "elementSfxEnabled": false,
+    "soundPack": "silent"
+  },
+  "watermark": { "enabled": false },
+  "inkShortProfile": {
+    "palette": "GOLDEN_SUN",
+    "outlineInkHex": "#0B0B0B",
+    "outlineThickness": 0.006,
+    "preserveFlatColor": true,
+    "targetLufs": -16,
+    "captionStyle": {
+      "fontFamily": "Poppins",
+      "fontWeight": 700,
+      "fontSizePx": 80,
+      "fillHex": "#DCA906",
+      "strokeHex": "#0B0B0B",
+      "strokePx": 6,
+      "yPct": 0.8,
+      "maxWordsPerChunk": 4
+    }
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "displayName": "Low hero symmetric",
+      "durationSec": 2.4,
+      "camera": { "movePreset": "LOW_HERO_SYMMETRIC" },
+      "layers": [
+        {
+          "id": "actor-b1",
+          "kind": "rig_anchor",
+          "name": "Actor",
+          "x": 50,
+          "y": 58,
+          "z": 10,
+          "widthPct": 42,
+          "entrance": "none",
+          "cutoutRig": {
+            "manifestUrl": "/assets/character/manifest.json",
+            "height": 1.75,
+            "facing": [1, 0, 0],
+            "overheadSwapDeg": 52,
+            "tiltStartDeg": 28,
+            "shadowColorHex": "#263A7A",
+            "rimTintHex": "#F5D0B5",
+            "svgRasterSizePx": 512,
+            "proceduralFallback": true
+          },
+          "faceRig": {
+            "visemeMode": "wordTimed",
+            "blinkSeed": 42,
+            "wordTimings": [
+              { "word": "Golden", "start": 0.15, "end": 0.37 },
+              { "word": "light", "start": 0.42, "end": 0.64 },
+              { "word": "spills", "start": 0.69, "end": 0.91 },
+              { "word": "across", "start": 0.96, "end": 1.18 },
+              { "word": "the", "start": 1.23, "end": 1.45 },
+              { "word": "sleepy", "start": 1.5, "end": 1.72 },
+              { "word": "street", "start": 1.77, "end": 1.99 }
+            ]
+          }
+        },
+        {
+          "id": "ink-caption-b1-1",
+          "kind": "text",
+          "name": "Ink caption",
+          "text": "Golden light spills across",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 40,
+          "widthPct": 84,
+          "align": "center",
+          "fontFamilyOverride": "Poppins",
+          "fontSizeMu": 7.407407407407407,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#DCA906",
+          "textStrokeHex": "#0B0B0B",
+          "textStrokePx": 6,
+          "entrance": "none",
+          "inSec": 0.15,
+          "outSec": 1.18,
+          "opacity": 1
+        },
+        {
+          "id": "ink-caption-b1-2",
+          "kind": "text",
+          "name": "Ink caption",
+          "text": "the sleepy street",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 40,
+          "widthPct": 84,
+          "align": "center",
+          "fontFamilyOverride": "Poppins",
+          "fontSizeMu": 7.407407407407407,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#DCA906",
+          "textStrokeHex": "#0B0B0B",
+          "textStrokePx": 6,
+          "entrance": "none",
+          "inSec": 1.23,
+          "outSec": 1.99,
+          "opacity": 1
+        }
+      ]
+    },
+    {
+      "id": "beat-2",
+      "role": "premise",
+      "displayName": "Push into",
+      "durationSec": 1.8,
+      "camera": { "movePreset": "PUSH_INTO" },
+      "layers": [
+        {
+          "id": "actor-b2",
+          "kind": "rig_anchor",
+          "name": "Actor",
+          "x": 50,
+          "y": 58,
+          "z": 10,
+          "widthPct": 42,
+          "entrance": "none",
+          "cutoutRig": {
+            "manifestUrl": "/assets/character/manifest.json",
+            "height": 1.75,
+            "facing": [1, 0, 0],
+            "overheadSwapDeg": 52,
+            "tiltStartDeg": 28,
+            "shadowColorHex": "#263A7A",
+            "rimTintHex": "#F5D0B5",
+            "svgRasterSizePx": 512,
+            "proceduralFallback": true
+          },
+          "faceRig": {
+            "visemeMode": "wordTimed",
+            "blinkSeed": 42,
+            "wordTimings": [
+              { "word": "A", "start": 0.1, "end": 0.34 },
+              { "word": "warm", "start": 0.39, "end": 0.63 },
+              { "word": "breeze", "start": 0.68, "end": 0.92 },
+              { "word": "carries", "start": 0.97, "end": 1.21 },
+              { "word": "laughter", "start": 1.26, "end": 1.5 }
+            ]
+          }
+        },
+        {
+          "id": "ink-caption-b2-1",
+          "kind": "text",
+          "name": "Ink caption",
+          "text": "A warm breeze carries",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 40,
+          "widthPct": 84,
+          "align": "center",
+          "fontFamilyOverride": "Poppins",
+          "fontSizeMu": 7.407407407407407,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#DCA906",
+          "textStrokeHex": "#0B0B0B",
+          "textStrokePx": 6,
+          "entrance": "none",
+          "inSec": 0.1,
+          "outSec": 1.21,
+          "opacity": 1
+        },
+        {
+          "id": "ink-caption-b2-2",
+          "kind": "text",
+          "name": "Ink caption",
+          "text": "laughter",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 40,
+          "widthPct": 84,
+          "align": "center",
+          "fontFamilyOverride": "Poppins",
+          "fontSizeMu": 7.407407407407407,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#DCA906",
+          "textStrokeHex": "#0B0B0B",
+          "textStrokePx": 6,
+          "entrance": "none",
+          "inSec": 1.26,
+          "outSec": 1.5,
+          "opacity": 1
+        }
+      ]
+    },
+    {
+      "id": "beat-3",
+      "role": "mechanism",
+      "displayName": "Orbit",
+      "durationSec": 2.0,
+      "camera": { "movePreset": "ORBIT" },
+      "layers": [
+        {
+          "id": "actor-b3",
+          "kind": "rig_anchor",
+          "name": "Actor",
+          "x": 50,
+          "y": 58,
+          "z": 10,
+          "widthPct": 42,
+          "entrance": "none",
+          "cutoutRig": {
+            "manifestUrl": "/assets/character/manifest.json",
+            "height": 1.75,
+            "facing": [1, 0, 0],
+            "overheadSwapDeg": 52,
+            "tiltStartDeg": 28,
+            "shadowColorHex": "#263A7A",
+            "rimTintHex": "#F5D0B5",
+            "svgRasterSizePx": 512,
+            "proceduralFallback": true
+          },
+          "faceRig": {
+            "visemeMode": "wordTimed",
+            "blinkSeed": 42,
+            "wordTimings": [
+              { "word": "Every", "start": 0.2, "end": 0.5 },
+              { "word": "window", "start": 0.56, "end": 0.86 },
+              { "word": "glows", "start": 0.92, "end": 1.22 },
+              { "word": "hello", "start": 1.28, "end": 1.58 }
+            ]
+          }
+        },
+        {
+          "id": "ink-caption-b3-1",
+          "kind": "text",
+          "name": "Ink caption",
+          "text": "Every window glows hello",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 40,
+          "widthPct": 84,
+          "align": "center",
+          "fontFamilyOverride": "Poppins",
+          "fontSizeMu": 7.407407407407407,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#DCA906",
+          "textStrokeHex": "#0B0B0B",
+          "textStrokePx": 6,
+          "entrance": "none",
+          "inSec": 0.2,
+          "outSec": 1.58,
+          "opacity": 1
+        }
+      ]
+    },
+    {
+      "id": "beat-4",
+      "role": "consequence",
+      "displayName": "Top-down graphic",
+      "durationSec": 1.6,
+      "camera": { "movePreset": "TOPDOWN_GRAPHIC" },
+      "layers": [
+        {
+          "id": "actor-b4",
+          "kind": "rig_anchor",
+          "name": "Actor",
+          "x": 50,
+          "y": 58,
+          "z": 10,
+          "widthPct": 42,
+          "entrance": "none",
+          "cutoutRig": {
+            "manifestUrl": "/assets/character/manifest.json",
+            "height": 1.75,
+            "facing": [1, 0, 0],
+            "overheadSwapDeg": 52,
+            "tiltStartDeg": 28,
+            "shadowColorHex": "#263A7A",
+            "rimTintHex": "#F5D0B5",
+            "svgRasterSizePx": 512,
+            "proceduralFallback": true
+          },
+          "faceRig": {
+            "visemeMode": "wordTimed",
+            "blinkSeed": 42,
+            "wordTimings": [
+              { "word": "Look", "start": 0.15, "end": 0.47 },
+              { "word": "down", "start": 0.53, "end": 0.85 },
+              { "word": "smiling", "start": 0.91, "end": 1.23 }
+            ]
+          }
+        },
+        {
+          "id": "ink-caption-b4-1",
+          "kind": "text",
+          "name": "Ink caption",
+          "text": "Look down smiling",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 40,
+          "widthPct": 84,
+          "align": "center",
+          "fontFamilyOverride": "Poppins",
+          "fontSizeMu": 7.407407407407407,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#DCA906",
+          "textStrokeHex": "#0B0B0B",
+          "textStrokePx": 6,
+          "entrance": "none",
+          "inSec": 0.15,
+          "outSec": 1.23,
+          "opacity": 1
+        }
+      ]
+    },
+    {
+      "id": "beat-5",
+      "role": "cta",
+      "displayName": "Face push to extreme",
+      "durationSec": 1.8,
+      "camera": { "movePreset": "FACE_PUSH_TO_EXTREME" },
+      "layers": [
+        {
+          "id": "actor-b5",
+          "kind": "rig_anchor",
+          "name": "Actor",
+          "x": 50,
+          "y": 58,
+          "z": 10,
+          "widthPct": 42,
+          "entrance": "none",
+          "cutoutRig": {
+            "manifestUrl": "/assets/character/manifest.json",
+            "height": 1.75,
+            "facing": [1, 0, 0],
+            "overheadSwapDeg": 52,
+            "tiltStartDeg": 28,
+            "shadowColorHex": "#263A7A",
+            "rimTintHex": "#F5D0B5",
+            "svgRasterSizePx": 512,
+            "proceduralFallback": true
+          },
+          "faceRig": {
+            "visemeMode": "wordTimed",
+            "blinkSeed": 42,
+            "wordTimings": [
+              { "word": "Now", "start": 0.2, "end": 0.54 },
+              { "word": "sing", "start": 0.6, "end": 0.94 },
+              { "word": "along", "start": 1.0, "end": 1.34 }
+            ]
+          }
+        },
+        {
+          "id": "ink-caption-b5-1",
+          "kind": "text",
+          "name": "Ink caption",
+          "text": "Now sing along",
+          "textRole": "caption",
+          "x": 50,
+          "y": 80,
+          "z": 40,
+          "widthPct": 84,
+          "align": "center",
+          "fontFamilyOverride": "Poppins",
+          "fontSizeMu": 7.407407407407407,
+          "fontWeight": 700,
+          "colorTone": "custom",
+          "customColor": "#DCA906",
+          "textStrokeHex": "#0B0B0B",
+          "textStrokePx": 6,
+          "entrance": "none",
+          "inSec": 0.2,
+          "outSec": 1.34,
+          "opacity": 1
+        }
+      ]
+    }
+  ]
+}

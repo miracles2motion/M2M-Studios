@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   beatNodeSchema,
+  cameraMovePresetSchema,
   cameraStopListIssue,
   envPresetSchema,
   motionDocSchema,
@@ -78,6 +79,7 @@ export const ADVANCED_FIELDS: Record<'look' | 'camera' | 'props', AdvancedFieldS
   ],
   camera: [
     { scope: 'beat', path: ['camera', 'move'], label: 'Camera move', type: 'select', options: ['static', 'pushIn', 'pullOut', 'panLeft', 'panRight', 'tiltUp', 'tiltDown', 'orbitLeft', 'orbitRight', 'handheld', 'dollyZoom'] },
+    { scope: 'beat', path: ['camera', 'movePreset'], label: 'Ink camera move preset (splineStops win)', type: 'select', options: [...cameraMovePresetSchema.options] },
     { scope: 'beat', path: ['camera', 'moveAmount'], label: 'Move amount', type: 'number', min: 0, max: 1, step: 0.05 },
     { scope: 'beat', path: ['camera', 'focalLengthMm'], label: 'Focal length (mm)', type: 'number', min: 16, max: 200, step: 1 },
     { scope: 'beat', path: ['camera', 'zoom'], label: 'Lens zoom', type: 'number', min: 0.5, max: 3, step: 0.01 },
@@ -98,6 +100,21 @@ export const ADVANCED_FIELDS: Record<'look' | 'camera' | 'props', AdvancedFieldS
     { scope: 'layer', path: ['blurPx'], label: 'Blur (px)', type: 'number', min: 0, max: 60, step: 0.5 },
     { scope: 'layer', path: ['opacity'], label: 'Opacity', type: 'number', min: 0, max: 1, step: 0.05 },
     { scope: 'layer', path: ['heightScale'], label: 'Height scale', type: 'number', min: 0.1, max: 3, step: 0.05 },
+    // Ink-Story-Shorts (v0.14.17/18): cut-out billboard rig + face track fields.
+    // Shown only when authored on the layer/document — zero clutter otherwise.
+    { scope: 'layer', path: ['cutoutRig', 'height'], label: 'Cutout height', type: 'number', min: 0.2, max: 10, step: 0.05, showIf: (l) => Boolean(l.cutoutRig) },
+    { scope: 'layer', path: ['cutoutRig', 'overheadSwapDeg'], label: 'Cutout overhead swap (deg)', type: 'number', min: 30, max: 85, step: 1, showIf: (l) => Boolean(l.cutoutRig) },
+    { scope: 'layer', path: ['cutoutRig', 'tiltStartDeg'], label: 'Cutout tilt start (deg)', type: 'number', min: 10, max: 70, step: 1, showIf: (l) => Boolean(l.cutoutRig) },
+    { scope: 'layer', path: ['cutoutRig', 'svgRasterSizePx'], label: 'Cutout SVG raster px', type: 'number', min: 128, max: 1024, step: 16, showIf: (l) => Boolean(l.cutoutRig) },
+    { scope: 'layer', path: ['cutoutRig', 'proceduralFallback'], label: 'Cutout procedural fallback', type: 'checkbox', showIf: (l) => Boolean(l.cutoutRig) },
+    { scope: 'layer', path: ['cutoutRig', 'shadowColorHex'], label: 'Cutout shadow colour', type: 'text', showIf: (l) => Boolean(l.cutoutRig) },
+    { scope: 'layer', path: ['cutoutRig', 'manifestUrl'], label: 'Cutout manifest URL', type: 'text', showIf: (l) => Boolean(l.cutoutRig) },
+    { scope: 'layer', path: ['faceRig', 'visemeMode'], label: 'Face viseme mode', type: 'select', options: ['amplitude', 'wordTimed'], showIf: (l) => Boolean(l.faceRig) },
+    { scope: 'layer', path: ['faceRig', 'blinkIntervalSec'], label: 'Blink interval (s)', type: 'number', min: 1, max: 10, step: 0.1, showIf: (l) => Boolean(l.faceRig) },
+    { scope: 'layer', path: ['faceRig', 'blinkSeed'], label: 'Blink seed', type: 'number', min: 0, max: 999998, step: 1, showIf: (l) => Boolean(l.faceRig) },
+    { scope: 'doc', path: ['inkShortProfile', 'palette'], label: 'Ink-short palette', type: 'select', options: ['GOLDEN_SUN', 'BLUE_MOON', 'CUSTOM'], showIf: (d) => Boolean(d.inkShortProfile) },
+    { scope: 'doc', path: ['inkShortProfile', 'preserveFlatColor'], label: 'Ink flat colour (no tone-map wash)', type: 'checkbox', showIf: (d) => Boolean(d.inkShortProfile) },
+    { scope: 'doc', path: ['inkShortProfile', 'targetLufs'], label: 'Ink target loudness (LUFS)', type: 'number', min: -24, max: -10, step: 0.5, showIf: (d) => Boolean(d.inkShortProfile) },
   ],
 };
 
@@ -198,7 +215,8 @@ export const AdvancedFieldRow: React.FC<{
       {spec.type === 'checkbox' ? (
         <input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} />
       ) : spec.type === 'select' ? (
-        <select id={id} className="m2m-select" style={{ flex: '1 1 150px', minWidth: '110px', maxWidth: '240px' }} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}>
+        <select id={id} className="m2m-select" style={{ flex: '1 1 150px', minWidth: '110px', maxWidth: '240px' }} value={String(value ?? '')} onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)}>
+          <option value="">(none)</option>
           {(spec.options ?? []).map((option) => (
             <option key={option} value={option}>
               {option}
