@@ -59,6 +59,12 @@ export interface CutoutRigUpdateState {
   sunDir?: THREE.Vector3;
   /** World-space facing; defaults to the authored `spec.facing`. */
   facing?: THREE.Vector3;
+  /**
+   * v0.14.19: per-frame layer opacity (0..1). Applied to the card materials
+   * in `update` so an animated fade never churns the cached rig — the build
+   * signature intentionally ignores opacity.
+   */
+  opacity?: number;
 }
 
 export interface CutoutRig3dHandle {
@@ -81,7 +87,11 @@ export interface CreateCutoutRigOpts {
   inkShortProfile?: InkShortProfile;
   /** Overrides `inkShortProfile.preserveFlatColor` when set. */
   preserveFlatColor?: boolean;
-  /** Layer opacity baked into the card materials (signature includes it). */
+  /**
+   * Initial layer opacity baked into the card materials. Hosts also pass the
+   * evaluated opacity per frame via `update(state.opacity)`; the build
+   * signature (v0.14.19) deliberately excludes it so fades reuse the rig.
+   */
   opacity?: number;
 }
 
@@ -217,14 +227,20 @@ export function computeCutoutRigScale(
   return Math.max(0.001, ((pct / 100) * 2 * halfW) / rigWidth) * clampedScale;
 }
 
-/** Cache signature for a cut-out layer (spec + face track + palette + opacity). */
+/**
+ * Cache signature for a cut-out layer (spec + face track + palette).
+ *
+ * v0.14.19 (Part 0.3): opacity is deliberately EXCLUDED — hosts must pass
+ * the RAW (authored) layer so the signature is frame-stable; the evaluated
+ * opacity rides `update(state.opacity)` instead. (Previously the evaluated
+ * opacity was rounded into the key and every fade frame rebuilt the rig.)
+ */
 export function cutoutLayerSignature(layer: StageLayer, profile?: InkShortProfile): string {
   return [
     'cutout',
     JSON.stringify(layer.cutoutRig ?? {}),
     JSON.stringify(layer.faceRig ?? {}),
     profile ? JSON.stringify(profile) : '',
-    (typeof layer.opacity === 'number' ? layer.opacity : 1).toFixed(2),
   ].join('|');
 }
 
@@ -747,6 +763,10 @@ export function createCutoutRig3d(specInput: CutoutRigSpec, opts: CreateCutoutRi
   const pickTexture = (part: PartKey, view: CutoutView): THREE.Texture =>
     external.get(`${view}:${part}`) ?? external.get(`front:${part}`) ?? proceduralTexture(part, view) ?? blankTexture();
 
+  // v0.14.19: every card material is tracked so `update` can ride per-frame
+  // opacity (fades) without rebuilding the rig or its GPU textures.
+  const cardMaterials = new Set<THREE.MeshBasicMaterial>();
+  let currentOpacity = opacity;
   const cardMaterial = (part: PartKey, view: CutoutView): THREE.MeshBasicMaterial => {
     const mat = new THREE.MeshBasicMaterial({
       map: pickTexture(part, view),
@@ -754,11 +774,12 @@ export function createCutoutRig3d(specInput: CutoutRigSpec, opts: CreateCutoutRi
       side: THREE.DoubleSide,
       toneMapped: !preserveFlat,
     });
-    if (opacity < 1) {
+    if (currentOpacity < 1) {
       mat.transparent = true;
-      mat.opacity = opacity;
+      mat.opacity = currentOpacity;
       mat.depthWrite = false;
     }
+    cardMaterials.add(mat);
     return mat;
   };
 
@@ -893,6 +914,10 @@ export function createCutoutRig3d(specInput: CutoutRigSpec, opts: CreateCutoutRi
             if (tex && !disposed) {
               external.set(`${view}:${key}`, tex);
               allTextures.add(tex);
+            } else if (tex) {
+              // v0.14.19 (Part 0.3): a texture landing after dispose must be
+              // freed immediately — orphaned uploads were part of the leak.
+              try { tex.dispose(); } catch { /* already released */ }
             }
           })());
         }
@@ -914,6 +939,25 @@ export function createCutoutRig3d(specInput: CutoutRigSpec, opts: CreateCutoutRi
   const update = (timeSec: number, camera: THREE.Camera, state: CutoutRigUpdateState): void => {
     if (disposed) return;
     const t = Number.isFinite(timeSec) ? Math.max(0, timeSec) : 0;
+    // v0.14.19 (Part 0.3): ride the evaluated layer opacity per frame so an
+    // animated fade-in never rebuilds (and re-uploads) the rig.
+    if (state?.opacity !== undefined && Number.isFinite(state.opacity)) {
+      const next = Math.min(1, Math.max(0, state.opacity));
+      if (next !== currentOpacity) {
+        currentOpacity = next;
+        for (const mat of cardMaterials) {
+          if (next < 1) {
+            if (!mat.transparent) { mat.transparent = true; mat.needsUpdate = true; }
+            mat.opacity = next;
+            mat.depthWrite = false;
+          } else {
+            mat.opacity = 1;
+            if (mat.transparent) { mat.transparent = false; mat.needsUpdate = true; }
+            mat.depthWrite = true;
+          }
+        }
+      }
+    }
     group.updateWorldMatrix(true, true);
     group.getWorldPosition(tmpActor);
     if (camera) camera.getWorldPosition(tmpCam);
@@ -988,6 +1032,7 @@ export function createCutoutRig3d(specInput: CutoutRigSpec, opts: CreateCutoutRi
     allTextures.clear();
     external.clear();
     proceduralCache.clear();
+    cardMaterials.clear();
     disposeObject3dResources(group);
   };
 

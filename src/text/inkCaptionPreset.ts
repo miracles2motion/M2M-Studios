@@ -150,3 +150,67 @@ export function buildInkCaptionLayers(
     }),
   );
 }
+
+/* ------------------------------------------------------------------ *
+ * v0.14.19 (Part 0.2) · outlined-caption stroke parity + safe bounds
+ * ------------------------------------------------------------------ */
+
+/** Max caption text width at the 1080-wide master (px). */
+export const INK_CAPTION_SAFE_MAX_PX = 920;
+/** Caption font-size floor at the 1080-wide master (px). */
+export const INK_CAPTION_FONT_FLOOR_PX = 44;
+/** Caption font-size floor in `mu` units (the smaller of the two master
+ *  expressions at 1080 wide — the px floor dominates there). */
+export const INK_CAPTION_FONT_FLOOR_MU = 3.2;
+
+export interface InkCaptionStroke {
+  /** `-webkit-text-stroke` width in CSS px (Stage). */
+  cssWidthPx: number;
+  /** Canvas `lineWidth` in px (export). */
+  canvasWidthPx: number;
+  lineJoin: 'round';
+  miterLimit: 2;
+}
+
+const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
+
+/**
+ * Resolves the glyph-outline stroke for a text layer (spec Part 0.2): the
+ * authored `textStrokePx` (1080-master px) scales by `mu / 10.8`, and both
+ * renderers draw at TWICE that width so the visible outer stroke (the half
+ * not covered by the fill painted over it) equals the authored size —
+ * stroke-before-fill, round joins, miter-clamped corners. Returns `null`
+ * for unstroked layers, which render byte-identically to legacy text.
+ */
+export function resolveInkCaptionStroke(
+  layer: Pick<StageLayer, 'textStrokeHex' | 'textStrokePx'>,
+  mu: number,
+): InkCaptionStroke | null {
+  const px = layer.textStrokePx;
+  if (!px || px <= 0 || !layer.textStrokeHex) return null;
+  const scaled = Math.max(0.5, px * (finiteOr(mu, INK_CAPTION_MASTER_MU) / INK_CAPTION_MASTER_MU));
+  const width = scaled * 2;
+  return { cssWidthPx: width, canvasWidthPx: width, lineJoin: 'round', miterLimit: 2 };
+}
+
+/** Safe caption text width: the layer box, capped at 920 master px scaled by canvas width. */
+export function inkCaptionSafeMaxWidthPx(innerBoxPx: number, canvasWidthPx: number): number {
+  const inner = Math.max(0, finiteOr(innerBoxPx, 0));
+  const canvasW = finiteOr(canvasWidthPx, 0);
+  if (canvasW <= 0) return inner;
+  return Math.min(inner, INK_CAPTION_SAFE_MAX_PX * (canvasW / 1080));
+}
+
+/**
+ * Caption font-size floor: `max(44px @1080, 3.2mu)` expressed through `mu`
+ * (`mu = canvasWidth / 100` in both render hosts, so 44px@1080 ≡ 44·mu/10.8).
+ */
+export function inkCaptionFontFloorPx(mu: number): number {
+  const m = Math.max(0, finiteOr(mu, 0));
+  return m * Math.max(INK_CAPTION_FONT_FLOOR_PX / INK_CAPTION_MASTER_MU, INK_CAPTION_FONT_FLOOR_MU);
+}
+
+/** True when a layer is an outlined native caption (the Part 0.2 subject). */
+export function isInkCaptionLayer(layer: Pick<StageLayer, 'kind' | 'textRole' | 'textStrokeHex'>): boolean {
+  return layer.kind === 'text' && layer.textRole === 'caption' && Boolean(layer.textStrokeHex);
+}

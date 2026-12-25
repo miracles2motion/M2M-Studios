@@ -21,7 +21,10 @@ import {
   isCameraMovePreset,
   resetInkCameraPresetWarnings,
 } from '../stage/inkCameraPresets';
-import { resolveBeatCameraStops } from '../stage/three/cameraStops3d';
+import { heroCameraAnchorAt, resolveBeatCameraStops } from '../stage/three/cameraStops3d';
+import { focalVerticalFovDeg } from '../stage/cameraEvaluator';
+import { ORBIT_RADIUS } from '../stage/three/sceneRig3d';
+import { computeCutoutRigScale } from '../stage/three/cutoutRig3d';
 
 const beat = (camera: Record<string, unknown>, durationSec = 2.4): BeatNode =>
   beatNodeObjectSchema.parse({ id: 'b1', durationSec, layers: [], camera }) as BeatNode;
@@ -182,5 +185,93 @@ describe('resolveBeatCameraStops — splineStops always wins over movePreset', (
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
     resetInkCameraPresetWarnings();
+  });
+});
+
+describe('resolveBeatCameraStops — actor-relative hero anchoring (Part 0.1)', () => {
+  const heroBeat = (
+    camera: Record<string, unknown>,
+    hero: Record<string, unknown> = {},
+    durationSec = 3,
+  ): BeatNode =>
+    beatNodeObjectSchema.parse({
+      id: 'b1',
+      durationSec,
+      camera,
+      layers: [{
+        id: 'actor',
+        kind: 'rig_anchor',
+        x: 50,
+        y: 58,
+        widthPct: 40,
+        cutoutRig: { height: 1.75, walkRange: { startPos: [0, 0, 0], endPos: [3, 0, 0], speedMps: 1 } },
+        ...hero,
+      }],
+    }) as BeatNode;
+
+  const halfHAt = (focalMm: number): number =>
+    Math.tan(((focalVerticalFovDeg(focalMm) * Math.PI) / 180) * 0.5) * ORBIT_RADIUS;
+
+  it('FACE_PUSH_TO_EXTREME lands on the walked-to hero head, not the origin', () => {
+    const stops = resolveBeatCameraStops(heroBeat({ movePreset: 'FACE_PUSH_TO_EXTREME' }), 9 / 16);
+    expect(stops).toBeDefined();
+    const last = stops![stops!.length - 1];
+    expect(last.atPct).toBe(1);
+    expect(last.focalLengthMm).toBe(86);
+    // actor walks 3m in 3s at 1m/s → anchor x = 3 at p=1 (bug framed x=0)
+    expect(last.lookAt!.x).toBeCloseTo(3, 5);
+    // head height at the 86mm framing, recomputed independently
+    const halfW86 = halfHAt(86) * (9 / 16);
+    const h86 = 1.75 * computeCutoutRigScale(40, 1, halfW86, 1.75);
+    const expectedLookY = ((50 - 58) / 50) * halfHAt(86) - 0.5 * h86 + 0.92 * h86;
+    expect(last.lookAt!.y).toBeCloseTo(expectedLookY, 4);
+    expect(cameraStopSchema.safeParse(last).success).toBe(true);
+  });
+
+  it('off-centre static hero: lookAt tracks the staged hero x at each stop focal', () => {
+    const stops = resolveBeatCameraStops(
+      heroBeat({ movePreset: 'PUSH_INTO' }, { x: 64, cutoutRig: { height: 1.75 } }),
+      9 / 16,
+    );
+    const first = stops![0];
+    const expectedX = ((64 - 50) / 50) * halfHAt(35) * (9 / 16);
+    expect(first.lookAt!.x).toBeCloseTo(expectedX, 4);
+    expect(first.lookAt!.x).toBeGreaterThan(0.3); // hero is right of centre — not origin-framed
+  });
+
+  it('heroCameraAnchorAt tracks walk travel and rejects hero-less beats', () => {
+    const b = heroBeat({ movePreset: 'ORBIT' });
+    const start = heroCameraAnchorAt(b, 9 / 16, 0, 35);
+    const mid = heroCameraAnchorAt(b, 9 / 16, 0.5, 35);
+    expect(start).not.toBeNull();
+    expect(mid).not.toBeNull();
+    expect(start!.base[0]).toBeCloseTo(0, 6);
+    expect(mid!.base[0]).toBeCloseTo(1.5, 6);
+    expect(heroCameraAnchorAt(beat({ movePreset: 'ORBIT' }), 9 / 16, 0, 35)).toBeNull();
+  });
+
+  it('without aspect (or without a hero) stops are the legacy origin framing', () => {
+    const hero = heroBeat({ movePreset: 'PUSH_INTO' });
+    const noAspect = resolveBeatCameraStops(hero);
+    const direct = compileInkCameraPreset('PUSH_INTO', { durationSec: 3 });
+    expect(noAspect!.map((s) => s.position)).toEqual(direct.map((s) => s.position));
+
+    const noHero = resolveBeatCameraStops(beat({ movePreset: 'PUSH_INTO' }), 16 / 9);
+    const directNoHero = compileInkCameraPreset('PUSH_INTO', { durationSec: 2.4 });
+    expect(noHero!.map((s) => s.position)).toEqual(directNoHero.map((s) => s.position));
+  });
+
+  it('splineStops still wins verbatim when aspect + hero are present', () => {
+    const authored = [
+      { atPct: 0, position: { x: 0, y: 1, z: 5 }, lookAt: { x: 0, y: 0, z: 0 } },
+      { atPct: 1, position: { x: 0, y: 1, z: 3 }, lookAt: { x: 0, y: 0, z: 0 } },
+    ];
+    const stops = resolveBeatCameraStops(
+      heroBeat({ movePreset: 'FACE_PUSH_TO_EXTREME', splineStops: authored }),
+      9 / 16,
+    );
+    expect(stops).toHaveLength(2);
+    expect(stops![0].position.z).toBe(5);
+    expect(stops![1].lookAt!.x).toBe(0);
   });
 });

@@ -6,10 +6,12 @@ import { describe, expect, it } from 'vitest';
 import {
   addInkOutlines,
   BLUE_MOON_LOOK,
+  DARK_RIFT_LOOK,
   GOLDEN_SUN_LOOK,
   isInkOutlineSkipped,
   resolveInkLookPalette,
 } from '../stage/three/inkLookPresets';
+import type { InkShortProfile } from '../types/motionDoc';
 
 describe('resolveInkLookPalette', () => {
   it('defaults to GOLDEN_SUN when the profile is absent', () => {
@@ -85,5 +87,20 @@ describe('addInkOutlines skip policy', () => {
     expect(isInkOutlineSkipped(toonMesh('cutout-head'))).toBe(true);
     expect(isInkOutlineSkipped(toonMesh('shadowFloor'))).toBe(true);
     expect(isInkOutlineSkipped(toonMesh('tower'))).toBe(false);
+  });
+
+  it('resolves DARK_RIFT (v0.14.19 Layer 2 cinematic recipe)', () => {
+    const p = resolveInkLookPalette({ palette: 'DARK_RIFT' } as InkShortProfile);
+    expect(p.palette).toBe('DARK_RIFT');
+    expect(p.accentHex).toBe('#22D3EE');
+    expect(p.rimHex).toBe('#22D3EE');
+    expect(p.inkHex).toBe('#05070D');
+    expect(p.shadowHex).toBe('#0B1120');
+    expect(p.disc).toBe('none');
+    expect(DARK_RIFT_LOOK.palette).toBe('DARK_RIFT');
+    // CUSTOM still starts from GOLDEN_SUN and applies authored overrides
+    const custom = resolveInkLookPalette({ palette: 'CUSTOM', skyHex: '#101010' } as InkShortProfile);
+    expect(custom.palette).toBe('CUSTOM');
+    expect(custom.skyHexes).toEqual(['#101010', '#101010', '#101010']);
   });
 });

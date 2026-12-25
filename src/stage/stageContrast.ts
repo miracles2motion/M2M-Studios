@@ -89,6 +89,11 @@ export function readableInkPair(surface: string): string {
 /** Local ink is shared by Stage, Canvas and the auto-fix; explicit paints remain exact when already readable. */
 export function resolveLayerTextInk(layer: StageLayer, palette: AccessibleStagePalette, siblings: readonly StageLayer[], doc: MotionDoc, beat?: BeatNode | null): string {
   const base = layer.kind === 'metric' && layer.colorTone === 'primary' ? palette.fgAccent : resolveTextLayerColor(layer, palette);
+  // v0.14.19 (Part 0.2): an outlined caption's authored fill (e.g. gold
+  // `customColor` under a black `textStrokeHex`) is the design — the glyph
+  // outline carries legibility, so the contrast auto-swap must never
+  // repaint the fill to near-black ink.
+  if (layer.kind === 'text' && layer.textRole === 'caption' && layer.textStrokeHex) return base;
   const backing = resolveLayerBackingFill(layer, siblings, palette.bgBaseHex, doc, beat);
   return /^#[0-9a-f]{3,8}$/i.test(base) && contrastRatio(base, backing) < 4.5 ? readableInkPair(backing) : base;
 }

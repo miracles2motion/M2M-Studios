@@ -56,6 +56,7 @@ import {
 } from '../stage/stageContrast';
 import { repairBrokenWordSlash, splitStyledTextLines, sliceStyledTextMarkup, tokenizeStyledTextLine, stripStyledTextMarkup, encodeStyledCharLines, scrambleDecodeLines, styledCharLines, SELECTION_EDGE, SELECTION_FILL } from '../text/styledTextMarkup';
 import { addLetterSpacingEm, evaluateTextRange, groupRangeTokensByWord, resolveTextRangeParams } from '../text/textRangeAnimator';
+import { inkCaptionFontFloorPx, inkCaptionSafeMaxWidthPx, resolveInkCaptionStroke } from '../text/inkCaptionPreset';
 import { globalLayersForBeat } from '../stage/globalLayers';
 import { clipMediaShapeCanvas, resolveMediaAspectRatio } from '../stage/mediaShapeUtils';
 import {
@@ -100,6 +101,7 @@ import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploa
 import { preloadParametricScripts } from '../parametric/sceneBridge';
 import { buildRigGroup3d, isCutoutRigLayer, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
 import { computeCutoutRigScale, createCutoutRig3d, cutoutLayerSignature, cutoutWalkPhaseAt, getCutoutFaceState, type CutoutRig3dHandle } from '../stage/three/cutoutRig3d';
+import { resolveInkLookPalette } from '../stage/three/inkLookPresets';
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
 import { applyEnvironmentToGroup, envIntensityValue, layerReflectionPreset, reflectionEnvKey, resolveEnvBounce, resolveReflectionEnv, resolveSilhouetteState, syncPhysicalSkyScenes } from '../stage/three/materials3d';
@@ -712,6 +714,11 @@ export class OffscreenThreeExportRig {
       silState === 'normal';
     (this.shadowFloor.material as THREE.ShadowMaterial).opacity =
       floorMode === 'reflectiveStudio' ? (palette.isDarkStage ? 0.22 : 0.18) : palette.isDarkStage ? 0.16 : 0.13;
+    // v0.14.19 (Part 0.4): ink palette shadow tint, identical to the live
+    // Stage; absent profile → untouched legacy floor.
+    if (doc.inkShortProfile) {
+      (this.shadowFloor.material as THREE.ShadowMaterial).color.set(resolveInkLookPalette(doc.inkShortProfile).shadowHex);
+    }
     let minShadowBaseY = Infinity;
     let sumShadowX = 0;
     let shadowCount = 0;
@@ -894,7 +901,9 @@ export class OffscreenThreeExportRig {
       const spec = layer.cutoutRig ?? rawLayer.cutoutRig;
       if (!spec) continue;
       const faceRig = layer.faceRig ?? rawLayer.faceRig;
-      const sig = cutoutLayerSignature(layer, doc.inkShortProfile);
+      // v0.14.19 (Part 0.3): signature from the RAW layer — frame-stable, so
+      // animated opacity/fades reuse the cached rig (opacity rides update()).
+      const sig = cutoutLayerSignature(rawLayer, doc.inkShortProfile);
       let entry = this.layerCache.get(layer.id);
       if (!entry || entry.sig !== sig) {
         if (entry) {
@@ -927,6 +936,7 @@ export class OffscreenThreeExportRig {
         blink: face.blink,
         walkPhase: cutoutWalkPhaseAt(spec, localSec),
         facing: spec.facing ? new THREE.Vector3(spec.facing[0], spec.facing[1], spec.facing[2]) : undefined,
+        opacity: layer.opacity,
       });
     }
     if (rigLayers.length && floorMode !== 'none') this.shadowFloor.visible = shadowCount > 0;
@@ -3565,7 +3575,7 @@ export function renderMotionDocSubframeToCtx(params: {
           roleKind,
           passDoc.brandKit.customFontName
         );
-        const fontPx = effectiveLayer.fontSizeMu * mu;
+        let fontPx = effectiveLayer.fontSizeMu * mu;
         const effFontFamily = effectiveLayer.fontFamilyOverride ?? stack.fontFamily;
         // Phase A (A1): variable font axes. Weight rides the shorthand (variable faces
         // interpolate it); stretch is a separate context property. Both mirror the CSS
@@ -3587,13 +3597,16 @@ export function renderMotionDocSubframeToCtx(params: {
 
         // Ink-Story-Shorts captions: optional glyph outline (authored at the
         // 1080 master, scaled by mu — the Stage paints the same stroke via CSS).
-        const inkStrokePx = (effectiveLayer.textStrokePx ?? 0) > 0 && effectiveLayer.textStrokeHex
-          ? Math.max(0.5, effectiveLayer.textStrokePx! * (mu / 10.8))
-          : 0;
-        if (inkStrokePx > 0) {
+        // v0.14.19 (Part 0.2): shared resolver — round joins, miter-clamped
+        // corners, and lineWidth at 2× the authored size so the visible outer
+        // stroke (fill paints over the inner half) matches the design.
+        const inkCaptionStroke = resolveInkCaptionStroke(effectiveLayer, mu);
+        const inkStrokePx = inkCaptionStroke ? inkCaptionStroke.canvasWidthPx : 0;
+        if (inkCaptionStroke) {
           dst.strokeStyle = effectiveLayer.textStrokeHex!;
-          dst.lineWidth = inkStrokePx;
-          dst.lineJoin = 'round';
+          dst.lineWidth = inkCaptionStroke.canvasWidthPx;
+          dst.lineJoin = inkCaptionStroke.lineJoin;
+          dst.miterLimit = inkCaptionStroke.miterLimit;
         }
 
         // Phase B (R2.4): text on a path. Same layout function as Stage, so the
@@ -3741,7 +3754,31 @@ export function renderMotionDocSubframeToCtx(params: {
           const padX = boxCfg ? (boxCfg.paddingXMu ?? 1.8) * mu : 0;
           const padY = boxCfg ? (boxCfg.paddingYMu ?? 0.9) * mu : 0;
           const textBw = Math.max(1, bw - padX * 2);
-          const lines = wrapRichLines(dst, displayRaw, textBw, effectiveLayer.lineHeight !== undefined);
+          // v0.14.19 (Part 0.2): native captions get safe horizontal bounds —
+          // wrap width capped at 920 master px, balanced two-line wrapping,
+          // and the font shrunk (never below the 44px/3.2mu floor) until the
+          // chunk fits two lines, so longer captions never clip at the edges.
+          // Authored size/colour otherwise honoured exactly; layers with
+          // authored explicit line breaks keep their authored layout.
+          let captionWrapW: number | null = null;
+          if (effectiveLayer.textRole === 'caption' && splitStyledTextLines(displayRaw).filter((s) => s.trim()).length <= 2) {
+            const floorPx = inkCaptionFontFloorPx(mu);
+            const safeMaxW = inkCaptionSafeMaxWidthPx(textBw, dst.canvas?.width ?? 0);
+            fontPx = Math.max(fontPx, floorPx);
+            let wrapW = safeMaxW;
+            for (let attempt = 0; attempt < 28; attempt++) {
+              dst.font = canvasFontShorthand(axes, effFontFamily, fontPx, effectiveLayer.fontStyleOverride);
+              const flat = stripStyledTextMarkup(displayRaw).replace(/\s*\n\s*/g, ' ');
+              const totalW = dst.measureText(flat).width;
+              wrapW = totalW <= safeMaxW ? safeMaxW : Math.min(safeMaxW, (totalW / 2) * 1.1);
+              const trial = wrapRichLines(dst, displayRaw, wrapW, effectiveLayer.lineHeight !== undefined);
+              if (trial.length <= 2 || fontPx <= floorPx) break;
+              fontPx = Math.max(floorPx, fontPx * 0.92);
+            }
+            dst.font = canvasFontShorthand(axes, effFontFamily, fontPx, effectiveLayer.fontStyleOverride);
+            captionWrapW = wrapW;
+          }
+          const lines = wrapRichLines(dst, displayRaw, captionWrapW ?? textBw, effectiveLayer.lineHeight !== undefined);
           const lineH = fontPx * resolveTextLineHeight(effectiveLayer, stack.lineHeight);
           const totalTextH = lines.length * lineH;
           let startY = -totalTextH * 0.5 + lineH * 0.5;

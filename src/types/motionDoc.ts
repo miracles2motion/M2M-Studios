@@ -452,10 +452,19 @@ export const wordTimingEntrySchema = z.object({
 });
 export type WordTimingEntry = z.infer<typeof wordTimingEntrySchema>;
 
+// v0.14.19 · Layer 2: face3d expression track (additive; absent = neutral drive).
+export const faceExpressionSchema = z.enum(['neutral', 'smirk', 'focused', 'glow']);
+export type FaceExpression = z.infer<typeof faceExpressionSchema>;
+
 export const mouthTrackCueSchema = z.object({
   start: z.number().min(0),
   end: z.number().min(0),
   shape: visemeShapeSchema,
+  // v0.14.19 · optional face3d expression/gaze cues riding the same window.
+  expression: faceExpressionSchema.optional(),
+  blink: z.boolean().optional(),
+  lookX: z.number().min(-1).max(1).optional(),
+  lookY: z.number().min(-1).max(1).optional(),
 });
 export type MouthTrackCue = z.infer<typeof mouthTrackCueSchema>;
 
@@ -470,6 +479,18 @@ export const rigFaceSchema = z.object({
   wordTimings: z.array(wordTimingEntrySchema).max(2000).optional(),
   mouthCues: z.array(mouthTrackCueSchema).max(4000).optional(),
   blinkSeed: z.number().int().min(0).max(999999).optional(),
+  // v0.14.19 · Layer 2 face3d styling: painter style + authored paint + toggles.
+  // Absent = the rig's legacy part-swap face path drives colour, untouched.
+  style: z.enum(['animeSharp', 'ligneClaire']).optional(),
+  skinColor: hexColorSchema.optional(),
+  skinShadow: hexColorSchema.optional(),
+  eyeColor: hexColorSchema.optional(),
+  browColor: hexColorSchema.optional(),
+  scleraColor: hexColorSchema.optional(),
+  blush: z.boolean().optional(),
+  freckles: z.boolean().optional(),
+  hatching: z.boolean().optional(),
+  defaultExpression: faceExpressionSchema.optional(),
 });
 export type RigFaceConfig = z.infer<typeof rigFaceSchema>;
 
@@ -523,6 +544,33 @@ export const cutoutPartMapSchema = z.object({
   overheadCard: z.string().max(512).optional(),
 });
 export type CutoutPartMap = z.infer<typeof cutoutPartMapSchema>;
+
+// v0.14.19 · Layer 2 canonical rig bones (shared by the procedural char3d rig
+// and GLB boneMap bindings) + distance-locked actor locomotion. Pure data:
+// rigMath.ts turns (spec, t) into a deterministic pose.
+export const canonicalBoneNameSchema = z.enum([
+  'root', 'pelvis', 'spine', 'chest', 'neck', 'head', 'hat',
+  'leftShoulder', 'leftUpperArm', 'leftElbow', 'leftForearm', 'leftWrist', 'leftHand',
+  'rightShoulder', 'rightUpperArm', 'rightElbow', 'rightForearm', 'rightWrist', 'rightHand',
+  'leftHip', 'leftThigh', 'leftKnee', 'leftShin', 'leftAnkle', 'leftFoot',
+  'rightHip', 'rightThigh', 'rightKnee', 'rightShin', 'rightAnkle', 'rightFoot',
+  'coatTailBack', 'coatTailL', 'coatTailR',
+]);
+export type CanonicalBoneName = z.infer<typeof canonicalBoneNameSchema>;
+
+export const actorLocomotionSchema = z.object({
+  startPos: z.tuple([z.number(), z.number(), z.number()]).default([0, 0, 0]),
+  endPos: z.tuple([z.number(), z.number(), z.number()]).default([0, 0, 0]),
+  speedMps: z.number().min(0).max(10).default(0.7),
+  walkUntilSec: z.number().min(0).max(600).optional(),
+  facing: z.tuple([z.number(), z.number(), z.number()]).default([1, 0, 0]),
+  strideLengthRatio: z.number().min(0.2).max(1.2).default(0.58),
+  pelvisBobAmp: z.number().min(0).max(0.08).default(0.034),
+  headLagRad: z.number().min(-2).max(2).default(-0.55),
+  coatBillowGain: z.number().min(0).max(3).default(1.0),
+  idleBreathHz: z.number().min(0.1).max(2).default(0.25),
+});
+export type ActorLocomotion = z.infer<typeof actorLocomotionSchema>;
 
 export const cutoutRigSpecSchema = z.object({
   manifestUrl: z.string().max(512).optional(),
@@ -2568,8 +2616,54 @@ export const globalLayerSchema = stageLayerSchema.extend(globalLayerMetadataSche
 });
 
 // ---- Ink-Story-Shorts (v0.14.16) · optional document-wide style profile ----
-export const inkShortPaletteSchema = z.enum(['GOLDEN_SUN', 'BLUE_MOON', 'CUSTOM']);
+export const inkShortPaletteSchema = z.enum(['GOLDEN_SUN', 'BLUE_MOON', 'DARK_RIFT', 'CUSTOM']);
 export type InkShortPalette = z.infer<typeof inkShortPaletteSchema>;
+
+// v0.14.19 · Layer 2 deterministic atmosphere fields (seeded, scrub-exact).
+// Every block is opt-in; an absent block (or `enabled: false`) draws nothing.
+export const inkAtmosphereFxSchema = z.object({
+  rain: z.object({
+    enabled: z.boolean().default(false),
+    count: z.number().int().min(10).max(2000).default(420),
+    speed: z.number().min(1).max(40).default(16),
+    slantX: z.number().min(-0.6).max(0.6).default(-0.14),
+    colorHex: hexColorSchema.default('#BAE6FD'),
+    opacity: z.number().min(0).max(1).default(0.35),
+    seed: z.number().int().min(0).max(2_147_483_647).default(101),
+  }).optional(),
+  motes: z.object({
+    enabled: z.boolean().default(false),
+    count: z.number().int().min(10).max(800).default(140),
+    driftSpeed: z.number().min(0.05).max(4).default(0.65),
+    colorHex: hexColorSchema.default('#22D3EE'),
+    opacity: z.number().min(0).max(1).default(0.65),
+    seed: z.number().int().min(0).max(2_147_483_647).default(202),
+  }).optional(),
+  lightShafts: z.object({
+    enabled: z.boolean().default(false),
+    count: z.number().int().min(1).max(16).default(5),
+    colorHex: hexColorSchema.default('#38BDF8'),
+    opacity: z.number().min(0).max(1).default(0.18),
+    seed: z.number().int().min(0).max(2_147_483_647).default(303),
+  }).optional(),
+  portalDisc: z.object({
+    enabled: z.boolean().default(false),
+    pos: z.tuple([z.number(), z.number(), z.number()]).default([-24, 5.5, 0]),
+    radius: z.number().min(0.5).max(30).default(6.2),
+    accentHex: hexColorSchema.default('#22D3EE'),
+    secondaryHex: hexColorSchema.default('#6366F1'),
+    shards: z.number().int().min(0).max(32).default(12),
+    seed: z.number().int().min(0).max(2_147_483_647).default(404),
+  }).optional(),
+  puddles: z.object({
+    enabled: z.boolean().default(false),
+    count: z.number().int().min(0).max(48).default(10),
+    reflectTintHex: hexColorSchema.default('#0EA5E9'),
+    opacity: z.number().min(0).max(1).default(0.45),
+    seed: z.number().int().min(0).max(2_147_483_647).default(505),
+  }).optional(),
+});
+export type InkAtmosphereFx = z.infer<typeof inkAtmosphereFxSchema>;
 
 export const inkShortProfileSchema = z.object({
   palette: inkShortPaletteSchema.default('GOLDEN_SUN'),
@@ -2579,6 +2673,16 @@ export const inkShortProfileSchema = z.object({
   outlineInkHex: z.string().max(16).default('#0B0B0B'),
   outlineThickness: z.number().min(0.001).max(0.05).default(0.006),
   preserveFlatColor: z.boolean().default(true),
+  // v0.14.19 · Fresnel silhouette rim for styled toon materials (toon3d.ts).
+  rimColorHex: hexColorSchema.optional(),
+  rimStrength: z.number().min(0).max(2).default(0.35),
+  rimPower: z.number().min(0.5).max(8).default(3.8),
+  edgeLow: z.number().min(0).max(1).default(0.68),
+  edgeHigh: z.number().min(0).max(1).default(0.84),
+  darkScale: z.number().min(0.1).max(1).default(0.68),
+  toonSteps: z.number().int().min(2).max(5).default(3),
+  // v0.14.19 · seeded atmosphere VFX blocks (inkAtmosphere3d.ts, PR B).
+  atmosphere: inkAtmosphereFxSchema.optional(),
   captionStyle: z.object({
     fontFamily: z.string().max(64).default('Poppins'),
     fontWeight: z.number().int().default(700),

@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   computeCutoutRigScale,
   createCutoutRig3d,
+  cutoutLayerSignature,
   cutoutWalkPhaseAt,
   getCutoutFaceState,
   resolveTurnaroundView,
@@ -310,5 +311,38 @@ describe('Stage ↔ Export parity (source gate)', () => {
     expect(rig).toContain('export function poseRigGroup3d');
     expect(rig).toContain('export function isCutoutRigLayer');
     expect(isRig3dLayer).toBeTypeOf('function');
+  });
+});
+
+describe('v0.14.19 Part 0.3 — GPU leak fixes (signature, ride-along opacity, disposal)', () => {
+  const layerWith = (patch: Record<string, unknown>) =>
+    stageLayerSchema.parse({ id: 'actor', kind: 'rig_anchor', cutoutRig: { height: 1.75 }, ...patch });
+
+  it('signature ignores (evaluated) opacity so fades reuse the cached rig', () => {
+    expect(cutoutLayerSignature(layerWith({ opacity: 0.2 }))).toBe(cutoutLayerSignature(layerWith({ opacity: 0.95 })));
+  });
+
+  it('signature still changes when the authored spec changes', () => {
+    expect(cutoutLayerSignature(layerWith({ cutoutRig: { height: 1.9 } })))
+      .not.toBe(cutoutLayerSignature(layerWith({})));
+  });
+
+  it('update rides opacity on the existing materials; dispose is idempotent and final', () => {
+    const handle = createCutoutRig3d({ height: 1.75 } as CutoutRigSpec, {});
+    const cam = new THREE.PerspectiveCamera();
+    cam.position.set(0, 1, 8);
+    handle.update(0, cam, { mouthShape: 'rest', blink: false, walkPhase: 0, opacity: 0.5 });
+    const cardMats: THREE.MeshBasicMaterial[] = [];
+    handle.group.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (m instanceof THREE.MeshBasicMaterial && m.alphaTest > 0) cardMats.push(m);
+    });
+    expect(cardMats.length).toBeGreaterThan(0);
+    expect(cardMats.every((m) => m.opacity === 0.5 && m.transparent)).toBe(true);
+    handle.update(0, cam, { mouthShape: 'rest', blink: false, walkPhase: 0, opacity: 1 });
+    expect(cardMats.every((m) => m.opacity === 1 && !m.transparent)).toBe(true);
+    expect(() => handle.dispose()).not.toThrow();
+    expect(() => handle.dispose()).not.toThrow();
+    expect(() => handle.update(0, cam, { mouthShape: 'open', blink: true, walkPhase: 0.3, opacity: 0.2 })).not.toThrow();
   });
 });
