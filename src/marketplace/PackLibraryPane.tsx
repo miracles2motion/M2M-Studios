@@ -5,11 +5,12 @@
  * `<packId>/<kind>/<assetId>`; this pane is where authors look them up.
  */
 import React, { useState } from 'react';
-import { Check, Copy, Download, Package, Trash2 } from 'lucide-react';
+import { Check, Copy, Download, Package, Pencil, Trash2 } from 'lucide-react';
 import type { PackManifest } from '../types/packSchema';
 import { packAssetRef } from '../types/packSchema';
 import { buildPackZip } from '../packs/packImport';
 import { getPackBinaries } from '../packs/packStore';
+import { requestEditAsset } from '../packs/editAssetEvents';
 
 export interface PackLibraryPaneProps {
   packs: PackManifest[];
@@ -154,15 +155,27 @@ export const PackLibraryPane: React.FC<PackLibraryPaneProps> = ({ packs, onRemov
                         </div>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      className={`m2m-btn ${copied ? 'm2m-btn-primary' : ''}`}
-                      style={{ fontSize: '11px', flexShrink: 0 }}
-                      onClick={() => void handleCopyRef(ref)}
-                      title="Copy an assetRef JSON snippet for a film layer"
-                    >
-                      {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? 'Copied' : 'Copy assetRef'}
-                    </button>
+                    <span style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="m2m-btn"
+                        data-testid={`pack-asset-edit-${asset.id}`}
+                        style={{ fontSize: '11px' }}
+                        onClick={() => requestEditAsset(ref)}
+                        title="Open the visual Edit Asset Canvas for this asset"
+                      >
+                        <Pencil size={12} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className={`m2m-btn ${copied ? 'm2m-btn-primary' : ''}`}
+                        style={{ fontSize: '11px' }}
+                        onClick={() => void handleCopyRef(ref)}
+                        title="Copy an assetRef JSON snippet for a film layer"
+                      >
+                        {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? 'Copied' : 'Copy assetRef'}
+                      </button>
+                    </span>
                   </li>
                 );
               })}
