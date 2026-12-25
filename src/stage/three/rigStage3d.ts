@@ -171,3 +171,15 @@ export function isRig3dLayer(layer: StageLayer): boolean {
 export function isCutoutRigLayer(layer: StageLayer): boolean {
   return layer.kind === 'rig_anchor' && Boolean(layer.cutoutRig);
 }
+
+/**
+ * Layer 2 (v0.14.20): opt-in parametric 3D character rig (`char3d.ts`).
+ * Gated purely by `layer.char3dRig` and — like the cut-out rig — takes
+ * precedence over the procedural 3D rig for that layer (hosts exclude
+ * char3d layers from both the `isRig3dLayer` and `isCutoutRigLayer` loops
+ * so a layer is never built twice into the single layer-cache slot).
+ * `buildRigGroup3d`/`poseRigGroup3d` remain untouched.
+ */
+export function isChar3dRigLayer(layer: StageLayer): boolean {
+  return layer.kind === 'rig_anchor' && Boolean(layer.char3dRig);
+}

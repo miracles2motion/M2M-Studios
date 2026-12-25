@@ -9,8 +9,10 @@ import type { AccessibleStagePalette } from '../stageContrast';
 import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploadedGlbState } from './uploadedGlb';
 import { evaluateMotionLayer } from '../motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../layerTiming';
-import { buildRigGroup3d, isCutoutRigLayer, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from './rigStage3d';
+import { buildRigGroup3d, isChar3dRigLayer, isCutoutRigLayer, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from './rigStage3d';
 import { computeCutoutRigScale, createCutoutRig3d, cutoutLayerSignature, cutoutWalkPhaseAt, getCutoutFaceState, type CutoutRig3dHandle } from './cutoutRig3d';
+import { char3dLayerSignature, char3dRigWidthMeters, computeChar3dRigScale, createChar3dRig3d, type Char3dHandle } from './char3d';
+import { createInkAtmosphere3d, hasInkAtmosphere, type InkAtmosphere3dHandle } from './inkAtmosphere3d';
 import { resolveInkLookPalette } from './inkLookPresets';
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
@@ -174,6 +176,18 @@ function flushPendingRetention(
       layerCache.delete(id);
       continue;
     }
+    // v0.14.20: parametric 3D characters are disposed on park for the same
+    // reason (canvas faces + sculpted geometry per beat must not accumulate
+    // dormant across cuts); a rebuild on return re-rasters in one frame.
+    if (eng.char3dHandles.has(id)) {
+      layersGroup.remove(entry.group);
+      dormantGroup.remove(entry.group);
+      eng.char3dHandles.get(id)?.dispose();
+      eng.char3dHandles.delete(id);
+      disposeObject3dResources(entry.group);
+      layerCache.delete(id);
+      continue;
+    }
     if (entry.group.parent !== dormantGroup) {
       layersGroup.remove(entry.group);
       entry.group.visible = false;
@@ -190,6 +204,11 @@ function flushPendingRetention(
     if (cutoutHandle) {
       cutoutHandle.dispose();
       eng.cutoutHandles.delete(id);
+    }
+    const char3dHandle = eng.char3dHandles.get(id);
+    if (char3dHandle) {
+      char3dHandle.dispose();
+      eng.char3dHandles.delete(id);
     }
     disposeObject3dResources(entry.group);
     layerCache.delete(id);
@@ -221,6 +240,11 @@ interface StageEngine {
     layerCache: Map<string, { sig: string; group: THREE.Group }>;
     /** Ink-Story-Shorts cut-out rig handles by layer id (retained with their cache entries). */
     cutoutHandles: Map<string, CutoutRig3dHandle>;
+    /** v0.14.20 Layer 2 parametric 3D character handles by layer id. */
+    char3dHandles: Map<string, Char3dHandle>;
+    /** v0.14.20 seeded ink atmosphere (rain/motes/shafts/portal/puddles), keyed by profile JSON. */
+    inkAtmosphere?: InkAtmosphere3dHandle;
+    inkAtmosphereKey?: string;
     /**
      * v0.14.9 (Fix 1): outgoing beat groups live HERE instead of being
      * `.dispose()`d on every cut. The group is detached from the scene (so it
@@ -775,6 +799,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       fillLight,
       layerCache,
       cutoutHandles: new Map<string, CutoutRig3dHandle>(),
+      char3dHandles: new Map<string, Char3dHandle>(),
       dormantGroup,
       prewarmCache: new Map<string, { sig: string; group: THREE.Group }>(),
       frameStalls: 0,
@@ -807,6 +832,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       layerCache.clear();
       for (const handle of engineRef.current?.cutoutHandles.values() ?? []) handle.dispose();
       engineRef.current?.cutoutHandles.clear();
+      for (const handle of engineRef.current?.char3dHandles.values() ?? []) handle.dispose();
+      engineRef.current?.char3dHandles.clear();
+      engineRef.current?.inkAtmosphere?.dispose();
+      if (engineRef.current) engineRef.current.inkAtmosphere = undefined;
       // v0.14.9 (Fix 1): retained (dormant) groups are released with the stage.
       for (const child of [...dormantGroup.children]) {
         dormantGroup.remove(child);
@@ -873,6 +902,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       eng.layerCache.clear();
       for (const handle of eng.cutoutHandles.values()) handle.dispose();
       eng.cutoutHandles.clear();
+      for (const handle of eng.char3dHandles.values()) handle.dispose();
+      eng.char3dHandles.clear();
+      eng.inkAtmosphere?.dispose();
+      eng.inkAtmosphere = undefined;
+      eng.inkAtmosphereKey = undefined;
       for (const child of [...eng.dormantGroup.children]) {
         eng.dormantGroup.remove(child);
         disposeObject3dResources(child);
@@ -1298,9 +1332,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     // Phase 8: procedural rig instances share this stage (same evaluator as export).
     // Ink-Story-Shorts: a layer carrying `cutoutRig` renders as the 2D billboard
     // rig instead, so it is excluded here (one cache slot per layer id).
-    const cutoutLayers = beat.layers.filter(isCutoutRigLayer);
-    const rigLayers = beat.layers.filter((l) => isRig3dLayer(l) && !isCutoutRigLayer(l));
-    const activeIds = new Set([...active3DLayers.map((l) => l.id), ...rigLayers.map((l) => l.id), ...cutoutLayers.map((l) => l.id)]);
+    // v0.14.20: precedence char3d > cutout > procedural rig (one cache slot
+    // per layer id — a layer is never built twice), exactly as in export.
+    const char3dLayers = beat.layers.filter(isChar3dRigLayer);
+    const cutoutLayers = beat.layers.filter((l) => isCutoutRigLayer(l) && !isChar3dRigLayer(l));
+    const rigLayers = beat.layers.filter((l) => isRig3dLayer(l) && !isCutoutRigLayer(l) && !isChar3dRigLayer(l));
+    const activeIds = new Set([...active3DLayers.map((l) => l.id), ...rigLayers.map((l) => l.id), ...cutoutLayers.map((l) => l.id), ...char3dLayers.map((l) => l.id)]);
 
     // v0.14.4 (G7): effective physical-sky env at document or layer level.
     let physicalSkyNeeded = reflectionEnv === 'physicalSky';
@@ -1324,7 +1361,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const floorMode = resolveEffectiveFloorMode(doc.background);
     shadowFloor.visible =
       floorMode !== 'none' &&
-      [...active3DLayers.filter((l) => !split || !aboveIds.has(l.id)), ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
+      [...active3DLayers.filter((l) => !split || !aboveIds.has(l.id)), ...rigLayers, ...char3dLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
       silState === 'normal';
     (shadowFloor.material as THREE.ShadowMaterial).opacity =
       floorMode === 'reflectiveStudio' ? (palette.isDarkStage ? 0.22 : 0.18) : palette.isDarkStage ? 0.16 : 0.13;
@@ -1599,6 +1636,89 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       });
     }
 
+    // Layer 2 (v0.14.20): parametric 3D characters (`char3d.ts`) — the
+    // identical pure builder/pose module as the export rig; lip-sync rides
+    // the shared viseme evaluator, locomotion is closed-form in (spec, t).
+    for (const rawLayer of char3dLayers) {
+      const audioLevel = resolveAudioLevelForLayer(doc, timeSec, rawLayer);
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), audioLevel);
+      const spec = layer.char3dRig ?? rawLayer.char3dRig;
+      if (!spec) continue;
+      const faceRig = layer.faceRig ?? rawLayer.faceRig;
+      const sig = char3dLayerSignature(rawLayer, doc.inkShortProfile);
+      let entry = layerCache.get(layer.id);
+      if (entry && entry.sig === sig && entry.group.parent !== layersGroup) {
+        eng.dormantGroup.remove(entry.group);
+        layersGroup.add(entry.group);
+      }
+      if (!entry || entry.sig !== sig) {
+        if (entry) {
+          layersGroup.remove(entry.group);
+          eng.char3dHandles.get(layer.id)?.dispose();
+          eng.char3dHandles.delete(layer.id);
+          disposeObject3dResources(entry.group);
+        }
+        const char3dHandle = createChar3dRig3d(spec, {
+          faceRig,
+          inkShortProfile: doc.inkShortProfile,
+          opacity: layer.opacity,
+        });
+        eng.char3dHandles.set(layer.id, char3dHandle);
+        layersGroup.add(char3dHandle.group);
+        entry = { sig, group: char3dHandle.group };
+        layerCache.set(layer.id, entry);
+        eng.uncompiled.add(char3dHandle.group);
+        eng.compileQueue.push(char3dHandle.group);
+        scheduleCompileSlice(eng);
+      }
+      const handle = eng.char3dHandles.get(layer.id);
+      if (!handle) continue;
+      const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
+      const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
+      entry.group.visible = activeInWindow && !eng.uncompiled.has(entry.group);
+      if (!activeInWindow) continue;
+      const worldX = ((layer.x - 50) / 50) * frustumHalfW;
+      const worldY = ((50 - layer.y) / 50) * frustumHalfH;
+      entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
+      const baseScale = computeChar3dRigScale(layer.widthPct, layer.scale, frustumHalfW, char3dRigWidthMeters(spec));
+      entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
+      entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
+      const effEnv = layerReflectionPreset(layer, doc.background);
+      if (effEnv === 'physicalSky') physicalSkyNeeded = true;
+      applyEnvironmentToGroup(entry.group, effEnv, doc.background.envIntensity, resolveEnvBounce(doc.background));
+      const face = getCutoutFaceState(faceRig, localSec, audioLevel);
+      handle.update(localSec, { mouthShape: face.mouthShape, blink: face.blink, opacity: layer.opacity });
+      if (layer.castShadow3d && layer.opacity > 0.001 && (!split || !aboveIds.has(layer.id))) {
+        minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
+        sumShadowX += worldX;
+        shadowCount += 1;
+      }
+    }
+
+    // Layer 2 (v0.14.20): seeded ink atmosphere tied to the profile JSON —
+    // rebuilt only when the profile changes, updated closed-form per frame.
+    const inkProfile = doc.inkShortProfile;
+    if (inkProfile && hasInkAtmosphere(inkProfile)) {
+      const atmKey = JSON.stringify(inkProfile);
+      if (!eng.inkAtmosphere || eng.inkAtmosphereKey !== atmKey) {
+        eng.inkAtmosphere?.dispose();
+        eng.inkAtmosphere?.group.removeFromParent();
+        const atm = createInkAtmosphere3d(inkProfile, resolveInkLookPalette(inkProfile), {
+          stageWidth: frustumHalfW * 2,
+          stageHeight: frustumHalfH * 2,
+        });
+        layersGroup.add(atm.group);
+        eng.inkAtmosphere = atm;
+        eng.inkAtmosphereKey = atmKey;
+      }
+      eng.inkAtmosphere.update(localSec);
+    } else if (eng.inkAtmosphere) {
+      eng.inkAtmosphere.dispose();
+      eng.inkAtmosphere.group.removeFromParent();
+      eng.inkAtmosphere = undefined;
+      eng.inkAtmosphereKey = undefined;
+    }
+
     if (shadowCount > 0 && Number.isFinite(minShadowBaseY)) {
       shadowFloor.position.set(sumShadowX / shadowCount, minShadowBaseY, 0);
     } else {
@@ -1616,7 +1736,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       if (split) for (const [id, entry] of layerCache) {
         visibility.set(id, entry.group.visible);
         if (active3DLayers.some((l) => l.id === id)) entry.group.visible = entry.group.visible && (above ? aboveIds.has(id) && (!onlyIds || onlyIds.has(id)) : !aboveIds.has(id));
-        else if (above && (rigLayers.some((l) => l.id === id) || cutoutLayers.some((l) => l.id === id))) entry.group.visible = false;
+        else if (above && (rigLayers.some((l) => l.id === id) || cutoutLayers.some((l) => l.id === id) || char3dLayers.some((l) => l.id === id))) entry.group.visible = false;
       }
       const floorVisible = shadowFloor.visible;
       if (above) shadowFloor.visible = false;

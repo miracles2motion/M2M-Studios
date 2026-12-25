@@ -99,8 +99,10 @@ import { duplicatorPathContext, evaluateMotionLayer } from '../stage/motionEvalu
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../stage/layerTiming';
 import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploadedGlbState } from '../stage/three/uploadedGlb';
 import { preloadParametricScripts } from '../parametric/sceneBridge';
-import { buildRigGroup3d, isCutoutRigLayer, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
+import { buildRigGroup3d, isChar3dRigLayer, isCutoutRigLayer, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
 import { computeCutoutRigScale, createCutoutRig3d, cutoutLayerSignature, cutoutWalkPhaseAt, getCutoutFaceState, type CutoutRig3dHandle } from '../stage/three/cutoutRig3d';
+import { char3dLayerSignature, char3dRigWidthMeters, computeChar3dRigScale, createChar3dRig3d, type Char3dHandle } from '../stage/three/char3d';
+import { createInkAtmosphere3d, hasInkAtmosphere, type InkAtmosphere3dHandle } from '../stage/three/inkAtmosphere3d';
 import { resolveInkLookPalette } from '../stage/three/inkLookPresets';
 import { resolveRigDefinition, withRigColors } from '../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from '../stage/three/instancedWorlds3d';
@@ -388,6 +390,9 @@ export class OffscreenThreeExportRig {
   private layerCache = new Map<string, { sig: string; group: THREE.Group }>();
   /** Ink-Story-Shorts Phase 2: cut-out billboard handles by layer id. */
   private cutoutHandles = new Map<string, CutoutRig3dHandle>();
+  private char3dHandles = new Map<string, Char3dHandle>();
+  private inkAtmosphereHandle: InkAtmosphere3dHandle | null = null;
+  private inkAtmosphereKey = '';
 
   /** v0.12.12 Part 2.8: restart the frame-accumulated WebGL render stats. */
   resetInfoStats(): void {
@@ -440,6 +445,41 @@ export class OffscreenThreeExportRig {
           opacity: layer.opacity,
         });
         this.cutoutHandles.set(layer.id, handle);
+        this.layersGroup.add(handle.group);
+        this.layerCache.set(layer.id, { sig, group: handle.group });
+        pending.push(handle.ready);
+      }
+    }
+    await Promise.all(pending);
+  }
+
+  /** Layer 2 (v0.14.20): pre-build every parametric 3D character before
+   * Frame 0 (identical module as the live Stage; build is synchronous). */
+  async prepareChar3dRigs(doc: MotionDoc): Promise<void> {
+    if (!this.layersGroup || !this.available) return;
+    const pending: Promise<void>[] = [];
+    for (const beat of doc.beats) {
+      for (const layer of beat.layers) {
+        if (!isChar3dRigLayer(layer) || !layer.char3dRig) continue;
+        const sig = char3dLayerSignature(layer, doc.inkShortProfile);
+        const existing = this.layerCache.get(layer.id);
+        if (existing && existing.sig === sig && this.char3dHandles.has(layer.id)) {
+          pending.push(this.char3dHandles.get(layer.id)!.ready);
+          continue;
+        }
+        if (existing) {
+          this.layersGroup.remove(existing.group);
+          this.char3dHandles.get(layer.id)?.dispose();
+          this.char3dHandles.delete(layer.id);
+          disposeObject3dResources(existing.group);
+          this.layerCache.delete(layer.id);
+        }
+        const handle = createChar3dRig3d(layer.char3dRig, {
+          faceRig: layer.faceRig,
+          inkShortProfile: doc.inkShortProfile,
+          opacity: layer.opacity,
+        });
+        this.char3dHandles.set(layer.id, handle);
         this.layersGroup.add(handle.group);
         this.layerCache.set(layer.id, { sig, group: handle.group });
         pending.push(handle.ready);
@@ -700,17 +740,20 @@ export class OffscreenThreeExportRig {
     // Phase 8: procedural rig instances render through the same builder as Stage.
     // Ink-Story-Shorts: `cutoutRig` layers render as billboards instead (one
     // cache slot per layer id), exactly as in the live Stage.
-    const cutoutLayers = plane === 'above2d' ? [] : beat.layers.filter(isCutoutRigLayer);
-    const rigLayers = plane === 'above2d' ? [] : beat.layers.filter((l) => isRig3dLayer(l) && !isCutoutRigLayer(l));
+    // v0.14.20: precedence char3d > cutout > procedural rig (Stage parity).
+    const char3dLayers = plane === 'above2d' ? [] : beat.layers.filter(isChar3dRigLayer);
+    const cutoutLayers = plane === 'above2d' ? [] : beat.layers.filter((l) => isCutoutRigLayer(l) && !isChar3dRigLayer(l));
+    const rigLayers = plane === 'above2d' ? [] : beat.layers.filter((l) => isRig3dLayer(l) && !isCutoutRigLayer(l) && !isChar3dRigLayer(l));
     for (const layer of rigLayers) activeIds.add(layer.id);
     for (const layer of cutoutLayers) activeIds.add(layer.id);
+    for (const layer of char3dLayers) activeIds.add(layer.id);
     const frustumHalfH = Math.tan(THREE.MathUtils.degToRad(fov * 0.5)) * ORBIT_RADIUS;
     const frustumHalfW = frustumHalfH * aspect;
 
     const floorMode = resolveEffectiveFloorMode(doc.background);
     this.shadowFloor.visible =
       plane !== 'above2d' && floorMode !== 'none' &&
-      [...passModels, ...rigLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
+      [...passModels, ...rigLayers, ...char3dLayers].some((l) => l.castShadow3d && l.opacity > 0.001) &&
       silState === 'normal';
     (this.shadowFloor.material as THREE.ShadowMaterial).opacity =
       floorMode === 'reflectiveStudio' ? (palette.isDarkStage ? 0.22 : 0.18) : palette.isDarkStage ? 0.16 : 0.13;
@@ -939,7 +982,79 @@ export class OffscreenThreeExportRig {
         opacity: layer.opacity,
       });
     }
-    if (rigLayers.length && floorMode !== 'none') this.shadowFloor.visible = shadowCount > 0;
+
+    // Layer 2 (v0.14.20): parametric 3D characters — identical builder/pose
+    // module as the live Stage (`char3d.ts`); readiness awaited in
+    // `prepareChar3dRigs` before Frame 0.
+    for (const rawLayer of char3dLayers) {
+      const audioLevel = resolveAudioLevelForLayer(doc, timeSec, rawLayer);
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), audioLevel);
+      const spec = layer.char3dRig ?? rawLayer.char3dRig;
+      if (!spec) continue;
+      const faceRig = layer.faceRig ?? rawLayer.faceRig;
+      const sig = char3dLayerSignature(rawLayer, doc.inkShortProfile);
+      let entry = this.layerCache.get(layer.id);
+      if (!entry || entry.sig !== sig) {
+        if (entry) {
+          this.layersGroup.remove(entry.group);
+          this.char3dHandles.get(layer.id)?.dispose();
+          this.char3dHandles.delete(layer.id);
+          disposeObject3dResources(entry.group);
+        }
+        const handle = createChar3dRig3d(spec, { faceRig, inkShortProfile: doc.inkShortProfile, opacity: layer.opacity });
+        this.char3dHandles.set(layer.id, handle);
+        this.layersGroup.add(handle.group);
+        entry = { sig, group: handle.group };
+        this.layerCache.set(layer.id, entry);
+      }
+      const handle = this.char3dHandles.get(layer.id);
+      if (!handle) continue;
+      const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
+      const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
+      entry.group.visible = activeInWindow;
+      if (!activeInWindow) continue;
+      const worldX = ((layer.x - 50) / 50) * frustumHalfW;
+      const worldY = ((50 - layer.y) / 50) * frustumHalfH;
+      entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
+      const baseScale = computeChar3dRigScale(layer.widthPct, layer.scale, frustumHalfW, char3dRigWidthMeters(spec));
+      entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
+      entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
+      const effEnv = layerReflectionPreset(layer, doc.background);
+      if (effEnv === 'physicalSky') physicalSkyNeeded = true;
+      applyEnvironmentToGroup(entry.group, effEnv, doc.background.envIntensity, resolveEnvBounce(doc.background));
+      const face = getCutoutFaceState(faceRig, localSec, audioLevel);
+      handle.update(localSec, { mouthShape: face.mouthShape, blink: face.blink, opacity: layer.opacity });
+      if (layer.castShadow3d && layer.opacity > 0.001) {
+        minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
+        sumShadowX += worldX;
+        shadowCount += 1;
+      }
+    }
+
+    // Layer 2 (v0.14.20): seeded ink atmosphere — same profile-keyed
+    // lifecycle as the live Stage (closed-form update per frame).
+    if (plane !== 'above2d' && doc.inkShortProfile && hasInkAtmosphere(doc.inkShortProfile)) {
+      const atmKey = JSON.stringify(doc.inkShortProfile);
+      if (!this.inkAtmosphereHandle || this.inkAtmosphereKey !== atmKey) {
+        this.inkAtmosphereHandle?.dispose();
+        this.inkAtmosphereHandle?.group.removeFromParent();
+        const atm = createInkAtmosphere3d(doc.inkShortProfile, resolveInkLookPalette(doc.inkShortProfile), {
+          stageWidth: frustumHalfW * 2,
+          stageHeight: frustumHalfH * 2,
+        });
+        this.layersGroup.add(atm.group);
+        this.inkAtmosphereHandle = atm;
+        this.inkAtmosphereKey = atmKey;
+      }
+      this.inkAtmosphereHandle.update(localSec);
+    } else if (this.inkAtmosphereHandle) {
+      this.inkAtmosphereHandle.dispose();
+      this.inkAtmosphereHandle.group.removeFromParent();
+      this.inkAtmosphereHandle = null;
+      this.inkAtmosphereKey = '';
+    }
+
+    if ((rigLayers.length || char3dLayers.length) && floorMode !== 'none') this.shadowFloor.visible = shadowCount > 0;
 
     if (shadowCount > 0 && Number.isFinite(minShadowBaseY)) {
       this.shadowFloor.position.set(sumShadowX / shadowCount, minShadowBaseY, 0);
@@ -949,11 +1064,13 @@ export class OffscreenThreeExportRig {
 
     for (const [id, entry] of this.layerCache.entries()) {
       if (!activeIds.has(id)) {
-        if (plane !== 'all' && (model3dLayers.some((l) => l.id === id) || beat.layers.some((l) => l.id === id && (isRig3dLayer(l) || isCutoutRigLayer(l))))) entry.group.visible = false;
+        if (plane !== 'all' && (model3dLayers.some((l) => l.id === id) || beat.layers.some((l) => l.id === id && (isRig3dLayer(l) || isCutoutRigLayer(l) || isChar3dRigLayer(l))))) entry.group.visible = false;
         else {
           this.layersGroup.remove(entry.group);
           this.cutoutHandles.get(id)?.dispose();
           this.cutoutHandles.delete(id);
+          this.char3dHandles.get(id)?.dispose();
+          this.char3dHandles.delete(id);
           disposeObject3dResources(entry.group);
           this.layerCache.delete(id);
         }
@@ -992,6 +1109,11 @@ export class OffscreenThreeExportRig {
   dispose(): void {
     for (const handle of this.cutoutHandles.values()) handle.dispose();
     this.cutoutHandles.clear();
+    for (const handle of this.char3dHandles.values()) handle.dispose();
+    this.char3dHandles.clear();
+    this.inkAtmosphereHandle?.dispose();
+    this.inkAtmosphereHandle = null;
+    this.inkAtmosphereKey = '';
     for (const entry of this.layerCache.values()) {
       disposeObject3dResources(entry.group);
     }
@@ -5209,6 +5331,7 @@ export async function exportStudioDeliverable(
       any3D && typeof document !== 'undefined' ? new OffscreenThreeExportRig(width, height) : null;
     if (threeRig) await threeRig.attachSplatBackground(doc);
     if (threeRig) await threeRig.prepareCutoutRigs(doc);
+    if (threeRig) await threeRig.prepareChar3dRigs(doc);
     // v0.12.12 Part 1.1: fold any non-fatal WASM fallback (splat/physics) into the
     // outcome diagnostics so `renderDiagnostics` carries the flight-recorder record.
     warnings.push(...takeWasmFallbackWarnings(), ...takeShaderFailureWarnings());
