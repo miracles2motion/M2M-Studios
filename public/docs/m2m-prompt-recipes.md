@@ -1,6 +1,6 @@
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -126,6 +126,68 @@ Batch variants (aspect/finish/parameter swaps) with the MCP generateVariants too
 in ONE call instead of N edits; hand vision critics shrinkPreviewImage output
 (<=700 KB, alpha-safe) rather than full-res frames.
 ```
+
+## Recipe 11 — Ink-Story-Short: 9:16 ligne-claire cut-out short (v0.14.16)
+
+Ask for a flat 2D *ligne-claire* short with word-timed lip-sync and travelling
+camera moves, then return ONE MotionDoc JSON. Every key below is optional and
+additive — omit what you do not need and the project still imports cleanly.
+
+```json
+{
+  "title": "Fresh Bread",
+  "format": { "aspectRatio": "9:16", "fps": 24 },
+  "inkShortProfile": {
+    "palette": "GOLDEN_SUN",
+    "outlineInkHex": "#0B0B0B",
+    "outlineThickness": 0.006,
+    "preserveFlatColor": true,
+    "targetLufs": -16,
+    "captionStyle": { "fontFamily": "Poppins", "fontWeight": 700, "fontSizePx": 80, "fillHex": "#DCA906", "strokeHex": "#0B0B0B", "strokePx": 6, "yPct": 0.8, "maxWordsPerChunk": 4 }
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "durationSec": 2.4,
+      "camera": { "movePreset": "LOW_HERO_SYMMETRIC" },
+      "layers": [
+        {
+          "id": "b1-actor",
+          "kind": "rig_anchor",
+          "x": 50, "y": 55, "z": 10, "widthPct": 42,
+          "cutoutRig": {
+            "manifestUrl": "/assets/character/manifest.json",
+            "height": 1.75,
+            "facing": [1, 0, 0],
+            "overheadSwapDeg": 52,
+            "tiltStartDeg": 28,
+            "shadowColorHex": "#263A7A",
+            "svgRasterSizePx": 512,
+            "proceduralFallback": true
+          },
+          "faceRig": {
+            "visemeMode": "wordTimed",
+            "blinkSeed": 42,
+            "wordTimings": [
+              { "word": "Fresh", "start": 0.1, "end": 0.45 },
+              { "word": "bread", "start": 0.48, "end": 0.85 }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Rules that keep this valid**
+
+- `camera.splineStops` **always wins** over `camera.movePreset`; author stops only when you need a bespoke path. The 11 preset names are `ORBIT`, `WHIP`, `PUSH_INTO`, `LOW_HERO_SYMMETRIC`, `POINT_PULLBACK_WHIP`, `SMEAR_WHIP_REVEAL`, `TOPDOWN_SPIN_ROLL`, `TOPDOWN_GRAPHIC`, `CORRIDOR_PUSH_INTO`, `CRANE_OVER_FOLLOW`, `FACE_PUSH_TO_EXTREME`.
+- Mouth shapes are exactly `rest`, `closed`, `open`, `wide`, `round`. With `visemeMode: "wordTimed"`, `wordTimings` (max 2000) drive the mouth; `mouthCues` (max 4000) let you hand-author an override. Silence between words reads as `rest`.
+- `blinkSeed` 0–999999 makes blinks deterministic — the same seed blinks identically in Stage and in the exported MP4.
+- `views` on `cutoutRig` accepts any subset of `front`, `threeQuarter`, `profile`; each part value is a 0–512 char asset URL (`/assets/…`, `blob:` or `data:`). **Never invent a `manifestUrl`** — leave it out and `proceduralFallback: true` draws crisp Canvas2D *ligne-claire* parts instead.
+- `overheadSwapDeg` (30–85, default 52) swaps the billboard to a flat overhead card so `TOPDOWN_GRAPHIC` never collapses it into a sliver; `svgRasterSizePx` (128–1024, default 512) keeps SVG parts sharp instead of Chromium's 300×150 default decode.
+- `preserveFlatColor: true` keeps authored hex out of ACES tone mapping, and `targetLufs: -16` is the loudness target for `npm run render -- --lufs -16`.
 
 ## Tips that measurably improve results
 

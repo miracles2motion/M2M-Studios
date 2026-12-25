@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.14.15 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.14.16 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -10,7 +10,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -139,7 +139,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -303,6 +303,7 @@ Studio's Plan / Agreements labels are assigned from beat order, starting at 1 (m
 - `preset`: `frontClean` `gentleDrift` `isometricLeft` `isometricRight` `heroTiltReveal` `dutchEditorial` `macroCursorZoom` `topDownTabletop` `orbitSweep`
 - **`move` (one per beat)**: `static` `pushIn` `pullOut` `panLeft` `panRight` `tiltUp` `tiltDown` `orbitLeft` `orbitRight` `handheld` `dollyZoom`
 - `moveAmount` 0–1 (0.35–0.6 reads well).
+- **`movePreset` (optional, v0.14.16)**: one of `ORBIT` `WHIP` `PUSH_INTO` `LOW_HERO_SYMMETRIC` `POINT_PULLBACK_WHIP` `SMEAR_WHIP_REVEAL` `TOPDOWN_SPIN_ROLL` `TOPDOWN_GRAPHIC` `CORRIDOR_PUSH_INTO` `CRANE_OVER_FOLLOW` `FACE_PUSH_TO_EXTREME`. It compiles deterministically into the SAME `camera.splineStops` list the unified sampler already consumes — there is no second camera system. **Precedence: `camera.splineStops` always wins**; `movePreset` is only compiled when `splineStops` is absent. An unknown name warns once and falls back to the beat's default pose instead of throwing. See §13.4.
 - Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target. Macro fields (v0.13.5): `nearPlane` 0.002–1 and `farPlane` 5–500 (omitted → legacy 0.1/60; macro shots with `focusTarget` or a stop list auto-tighten to `0.005` and `near × 8000`), `splineStops` (2–16 per-beat macro stops), `focusTarget`/`lookAtTarget` as `{ "layerId": …, "partId"?, "lagSec"? }` (live-tracked layer/part frames — `partId` is a Group3D part id or a CustomGlb node name; `lagSec` 0–0.5 smooths the rack; for a static world aim use stop-level `lookAt: [x, y, z]`), and `cameraSpace`/`spaceLayerId`/`spaceInheritRotation` as on `camera3dPath`. Studio UI + agent parity below (v0.13.7).
 - **Rack focus**: set `focusAnchorA` and `focusAnchorB` to two layer ids in the same beat plus `focusRackSec` (seconds) — focus travels from layer A's depth to layer B's across that window. Powerful on foreground/background pairs; use at most once per beat.
 - **Cursor follow-zoom**: `cursorFollowZoom: { enabled, amount 0–0.6 [0.18], focusRadiusPct 4–40 }` — off by default. When enabled, the camera eases toward each zoom-enabled cursor click and relaxes after ~0.9 s. Per-waypoint `zoom` overrides choreography `autoZoom`, which overrides this beat flag. Bounded and subtle by design; Stage and MP4 export evaluate the same frame.
@@ -988,6 +989,54 @@ These are Studio controls, not MotionDoc JSON fields.
 
 ---
 
+## 13. Ink-Story-Shorts — cut-out rig, word-timed lip-sync, travelling camera (optional, v0.14.16)
+
+Every field in this section is **optional and additive**: a project that omits all of them parses and renders byte-identically to before (zero migrations).
+
+### 13.1 Top-level `inkShortProfile`
+
+```json
+{ "inkShortProfile": { "palette": "GOLDEN_SUN", "outlineInkHex": "#0B0B0B", "outlineThickness": 0.006, "preserveFlatColor": true, "targetLufs": -16 } }
+```
+
+- `palette`: `GOLDEN_SUN` (default) | `BLUE_MOON` | `CUSTOM`.
+- `skyHex`?, `shadowHex`?, `accentHex`? — custom palette overrides when `palette` is `CUSTOM`.
+- `outlineInkHex` string [ `#0B0B0B` ], `outlineThickness` 0.001–0.05 [ `0.006` ], `preserveFlatColor` bool [ `true` ] — keeps authored hex out of ACES tone mapping so flat *ligne-claire* colours never wash out.
+- `targetLufs` −24…−10 [ `-16` ] — broadcast loudness target for `npm run render -- --lufs -16`.
+- `captionStyle`? — `{ "fontFamily" ["Poppins"], "fontWeight" [700], "fontSizePx" 24–160 [80], "fillHex" ["#DCA906"], "strokeHex" ["#0B0B0B"], "strokePx" 0–20 [6], "yPct" 0.5–0.95 [0.80], "maxWordsPerChunk" 1–6 [4] }`. Absent = the caption builder uses its own defaults; authored (even `captionStyle: {}`) fills every inner default.
+
+### 13.2 `layer.cutoutRig` — 2D cut-out billboard rig (opt-in, `kind: "rig_anchor"`)
+
+```json
+{ "id": "b1-actor", "kind": "rig_anchor", "x": 50, "y": 55, "z": 10, "widthPct": 42,
+  "cutoutRig": { "manifestUrl": "/assets/character/manifest.json", "height": 1.75, "facing": [1, 0, 0],
+    "overheadSwapDeg": 52, "tiltStartDeg": 28, "shadowColorHex": "#263A7A",
+    "svgRasterSizePx": 512, "proceduralFallback": true } }
+```
+
+- `manifestUrl`? 0–512 chars — relative (`/assets/…`), `blob:` or `data:` URL of the multi-view part manifest.
+- `height` 0.2–10 [ `1.75` ], `facing` `[x,y,z]` [ `[1,0,0]` ], `proceduralFallback` bool [ `true` ].
+- `walkRange`? `{ "startPos": [x,y,z], "endPos": [x,y,z], "speedMps" 0–10 [0.75] }`.
+- `overheadSwapDeg` 30–85 [ `52` ] — at/above this camera elevation the rig swaps to the flat `overheadCard` so a top-down shot never collapses a vertical billboard into a sliver.
+- `tiltStartDeg` 10–70 [ `28` ] — pitch-tilt begins here and eases to the card by the swap angle.
+- `shadowColorHex` [ `#263A7A` ], `rimTintHex` [ `#F5D0B5` ] — flat cobalt cast shadow (no gradient blur) and rim tint.
+- `svgRasterSizePx` 128–1024 [ `512` ] — fixed raster size for `.svg` parts, so Chromium never falls back to its blurry 300×150 decode.
+- `views`? `{ "front" | "threeQuarter" | "profile": { "torso"?, "head"?, "eyesOpen"?, "eyesBlink"?, "mouthRest"?, "mouthClosed"?, "mouthOpen"?, "mouthWide"?, "mouthRound"?, "armLeft"?, "armRight"?, "legLeft"?, "legRight"?, "overheadCard"? } }` — any subset of the three view names; each value is a 0–512 char asset URL.
+
+### 13.3 `rigFace` word-timed lip-sync (on `rigDefinitions[].faceRig` **or** a layer's `faceRig`)
+
+- `visemeMode`: `amplitude` | `wordTimed` (optional; absent = legacy audio-envelope drive).
+- `wordTimings`? `[{ "word": 1–64 chars, "start": ≥0, "end": ≥0 }]`, max **2000**.
+- `mouthCues`? `[{ "start": ≥0, "end": ≥0, "shape": "rest" | "closed" | "open" | "wide" | "round" }]`, max **4000**.
+- `blinkSeed`? integer **0–999999** — seeds the deterministic blink schedule (no RNG, so Stage and export blink identically).
+- Legacy fields keep their defaults: `eyePartId` `"eyesPart"`, `mouthPartId` `"mouthPart"`, `blinkIntervalSec` 1–10 [ `2.6` ], `audioLipSync` [ `true` ].
+
+### 13.4 `beat.camera.movePreset`
+
+See §2.2. The 11 names compile into standard `Camera3dStop`/`camera.splineStops` entries; **`splineStops` always wins** when both are present, and a `doc.camera3dPath.stops` film path still outranks both.
+
+---
+
 <!-- GENERATED by scripts/build-llm-pack.mjs from src/types/motionDoc.ts - do not hand-edit. CI (docs:check) fails if this index lags the validator. -->
 ## Appendix A. Generated enum index (validator truth)
 
@@ -1019,6 +1068,10 @@ Every value below is accepted by the live validator. If a value you need is abse
 - material3d (16): `pixarSoftClay` `glossyVinylToy` `brushedMetal` `frostedGlass` `fresnelGlass` `mattePaperCraft` `foliageSSS` `toonCel` `toonInk` `anime` `marble` `woodGrain` `concrete` `wovenFabric` `frostedCeramic` `anodizedNoise`
 - glbClipMode (4): `keyframed` `playOnce` `loop` `pingPong`
 - cameraMove (11): `static` `pushIn` `pullOut` `panLeft` `panRight` `tiltUp` `tiltDown` `orbitLeft` `orbitRight` `handheld` `dollyZoom`
+- visemeShape (5): `rest` `closed` `open` `wide` `round`
+- cutoutViewName (3): `front` `threeQuarter` `profile`
+- cameraMovePreset (11): `ORBIT` `WHIP` `PUSH_INTO` `LOW_HERO_SYMMETRIC` `POINT_PULLBACK_WHIP` `SMEAR_WHIP_REVEAL` `TOPDOWN_SPIN_ROLL` `TOPDOWN_GRAPHIC` `CORRIDOR_PUSH_INTO` `CRANE_OVER_FOLLOW` `FACE_PUSH_TO_EXTREME`
+- inkShortPalette (3): `GOLDEN_SUN` `BLUE_MOON` `CUSTOM`
 - layerEasing (15): `auto` `expoOut` `expoInOut` `quintOut` `quintInOut` `linear` `easeIn` `easeOut` `easeInOut` `springGentle` `springBouncy` `overshootSnap` `elasticBounce` `step` `stepEnd`
 - assembly3d (14): `CustomGlb` `Primitive3D` `VoxelSwarm3D` `Extrude3D` `Sheet3D` `Lathe3D` `Tube3D` `CSG3D` `Text3D` `Asset3D` `Scene3D` `Group3D` `ShaderStage3D` `ParametricScript3D`
 - proceduralPatternKind (9): `veins` `stripes` `scales` `cells` `brushedLinear` `brushedRadial` `wovenCarbon` `knurledDiamond` `machinedStripes`
@@ -1031,7 +1084,7 @@ PART 3 — DESIGN RULES (QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of
@@ -1267,7 +1320,7 @@ PART 4 — ART DIRECTOR, ANTI-SLOP LAWS & SKILL V2 CONTRACT
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -1382,7 +1435,7 @@ PART 5 — PROMPT RECIPES (FOR HUMANS)
 
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -1509,6 +1562,68 @@ in ONE call instead of N edits; hand vision critics shrinkPreviewImage output
 (<=700 KB, alpha-safe) rather than full-res frames.
 ```
 
+## Recipe 11 — Ink-Story-Short: 9:16 ligne-claire cut-out short (v0.14.16)
+
+Ask for a flat 2D *ligne-claire* short with word-timed lip-sync and travelling
+camera moves, then return ONE MotionDoc JSON. Every key below is optional and
+additive — omit what you do not need and the project still imports cleanly.
+
+```json
+{
+  "title": "Fresh Bread",
+  "format": { "aspectRatio": "9:16", "fps": 24 },
+  "inkShortProfile": {
+    "palette": "GOLDEN_SUN",
+    "outlineInkHex": "#0B0B0B",
+    "outlineThickness": 0.006,
+    "preserveFlatColor": true,
+    "targetLufs": -16,
+    "captionStyle": { "fontFamily": "Poppins", "fontWeight": 700, "fontSizePx": 80, "fillHex": "#DCA906", "strokeHex": "#0B0B0B", "strokePx": 6, "yPct": 0.8, "maxWordsPerChunk": 4 }
+  },
+  "beats": [
+    {
+      "id": "beat-1",
+      "durationSec": 2.4,
+      "camera": { "movePreset": "LOW_HERO_SYMMETRIC" },
+      "layers": [
+        {
+          "id": "b1-actor",
+          "kind": "rig_anchor",
+          "x": 50, "y": 55, "z": 10, "widthPct": 42,
+          "cutoutRig": {
+            "manifestUrl": "/assets/character/manifest.json",
+            "height": 1.75,
+            "facing": [1, 0, 0],
+            "overheadSwapDeg": 52,
+            "tiltStartDeg": 28,
+            "shadowColorHex": "#263A7A",
+            "svgRasterSizePx": 512,
+            "proceduralFallback": true
+          },
+          "faceRig": {
+            "visemeMode": "wordTimed",
+            "blinkSeed": 42,
+            "wordTimings": [
+              { "word": "Fresh", "start": 0.1, "end": 0.45 },
+              { "word": "bread", "start": 0.48, "end": 0.85 }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Rules that keep this valid**
+
+- `camera.splineStops` **always wins** over `camera.movePreset`; author stops only when you need a bespoke path. The 11 preset names are `ORBIT`, `WHIP`, `PUSH_INTO`, `LOW_HERO_SYMMETRIC`, `POINT_PULLBACK_WHIP`, `SMEAR_WHIP_REVEAL`, `TOPDOWN_SPIN_ROLL`, `TOPDOWN_GRAPHIC`, `CORRIDOR_PUSH_INTO`, `CRANE_OVER_FOLLOW`, `FACE_PUSH_TO_EXTREME`.
+- Mouth shapes are exactly `rest`, `closed`, `open`, `wide`, `round`. With `visemeMode: "wordTimed"`, `wordTimings` (max 2000) drive the mouth; `mouthCues` (max 4000) let you hand-author an override. Silence between words reads as `rest`.
+- `blinkSeed` 0–999999 makes blinks deterministic — the same seed blinks identically in Stage and in the exported MP4.
+- `views` on `cutoutRig` accepts any subset of `front`, `threeQuarter`, `profile`; each part value is a 0–512 char asset URL (`/assets/…`, `blob:` or `data:`). **Never invent a `manifestUrl`** — leave it out and `proceduralFallback: true` draws crisp Canvas2D *ligne-claire* parts instead.
+- `overheadSwapDeg` (30–85, default 52) swaps the billboard to a flat overhead card so `TOPDOWN_GRAPHIC` never collapses it into a sliver; `svgRasterSizePx` (128–1024, default 512) keeps SVG parts sharp instead of Chromium's 300×150 default decode.
+- `preserveFlatColor: true` keeps authored hex out of ACES tone mapping, and `targetLufs: -16` is the loudness target for `npm run render -- --lufs -16`.
+
 ## Tips that measurably improve results
 
 - **Attach the sample project** (`m2m-sample-project.txt`) — AIs imitate
@@ -1528,7 +1643,7 @@ PART 6 — IMPORT GUIDE (FOR HUMANS)
 
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -2033,7 +2148,7 @@ PART 8 — CAPABILITY MAP (every app tab vs AI access)
 
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:

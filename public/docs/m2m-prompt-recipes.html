@@ -4,17 +4,17 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>M2M Studio — Prompt Recipes (for humans working with any AI) — M2M Studio</title>
-<meta name="description" content="M2M Studio — Prompt Recipes (for humans working with any AI) — part of the M2M Studio guide for AI assistants (Guide v0.14.15). Index: https://m2m-studios.vercel.app/llms.txt" />
-<meta name="guide-version" content="v0.14.15" />
+<meta name="description" content="M2M Studio — Prompt Recipes (for humans working with any AI) — part of the M2M Studio guide for AI assistants (Guide v0.14.16). Index: https://m2m-studios.vercel.app/llms.txt" />
+<meta name="guide-version" content="v0.14.16" />
 <link rel="canonical" href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.html" />
 </head>
 <body>
 <main>
 <h1>M2M Studio — Prompt Recipes (for humans working with any AI)</h1>
-<p><strong>M2M AI Guide v0.14.15</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt">/docs/m2m-prompt-recipes.txt</a></p>
+<p><strong>M2M AI Guide v0.14.16</strong> · Part of the <a href="https://m2m-studios.vercel.app/llms.txt">M2M Studio guide for AI assistants</a> · Optional version/hash manifest (not an AI source): <a href="https://m2m-studios.vercel.app/version.json">version.json</a> · Plain-text twin: <a href="https://m2m-studios.vercel.app/docs/m2m-prompt-recipes.txt">/docs/m2m-prompt-recipes.txt</a></p>
 <pre style="white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, monospace;"># M2M Studio — Prompt Recipes (for humans working with any AI)
 
-&gt; **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
+&gt; **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask &quot;what guide version are you using?&quot;).
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -140,6 +140,68 @@ Batch variants (aspect/finish/parameter swaps) with the MCP generateVariants too
 in ONE call instead of N edits; hand vision critics shrinkPreviewImage output
 (&lt;=700 KB, alpha-safe) rather than full-res frames.
 ```
+
+## Recipe 11 — Ink-Story-Short: 9:16 ligne-claire cut-out short (v0.14.16)
+
+Ask for a flat 2D *ligne-claire* short with word-timed lip-sync and travelling
+camera moves, then return ONE MotionDoc JSON. Every key below is optional and
+additive — omit what you do not need and the project still imports cleanly.
+
+```json
+{
+  &quot;title&quot;: &quot;Fresh Bread&quot;,
+  &quot;format&quot;: { &quot;aspectRatio&quot;: &quot;9:16&quot;, &quot;fps&quot;: 24 },
+  &quot;inkShortProfile&quot;: {
+    &quot;palette&quot;: &quot;GOLDEN_SUN&quot;,
+    &quot;outlineInkHex&quot;: &quot;#0B0B0B&quot;,
+    &quot;outlineThickness&quot;: 0.006,
+    &quot;preserveFlatColor&quot;: true,
+    &quot;targetLufs&quot;: -16,
+    &quot;captionStyle&quot;: { &quot;fontFamily&quot;: &quot;Poppins&quot;, &quot;fontWeight&quot;: 700, &quot;fontSizePx&quot;: 80, &quot;fillHex&quot;: &quot;#DCA906&quot;, &quot;strokeHex&quot;: &quot;#0B0B0B&quot;, &quot;strokePx&quot;: 6, &quot;yPct&quot;: 0.8, &quot;maxWordsPerChunk&quot;: 4 }
+  },
+  &quot;beats&quot;: [
+    {
+      &quot;id&quot;: &quot;beat-1&quot;,
+      &quot;durationSec&quot;: 2.4,
+      &quot;camera&quot;: { &quot;movePreset&quot;: &quot;LOW_HERO_SYMMETRIC&quot; },
+      &quot;layers&quot;: [
+        {
+          &quot;id&quot;: &quot;b1-actor&quot;,
+          &quot;kind&quot;: &quot;rig_anchor&quot;,
+          &quot;x&quot;: 50, &quot;y&quot;: 55, &quot;z&quot;: 10, &quot;widthPct&quot;: 42,
+          &quot;cutoutRig&quot;: {
+            &quot;manifestUrl&quot;: &quot;/assets/character/manifest.json&quot;,
+            &quot;height&quot;: 1.75,
+            &quot;facing&quot;: [1, 0, 0],
+            &quot;overheadSwapDeg&quot;: 52,
+            &quot;tiltStartDeg&quot;: 28,
+            &quot;shadowColorHex&quot;: &quot;#263A7A&quot;,
+            &quot;svgRasterSizePx&quot;: 512,
+            &quot;proceduralFallback&quot;: true
+          },
+          &quot;faceRig&quot;: {
+            &quot;visemeMode&quot;: &quot;wordTimed&quot;,
+            &quot;blinkSeed&quot;: 42,
+            &quot;wordTimings&quot;: [
+              { &quot;word&quot;: &quot;Fresh&quot;, &quot;start&quot;: 0.1, &quot;end&quot;: 0.45 },
+              { &quot;word&quot;: &quot;bread&quot;, &quot;start&quot;: 0.48, &quot;end&quot;: 0.85 }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Rules that keep this valid**
+
+- `camera.splineStops` **always wins** over `camera.movePreset`; author stops only when you need a bespoke path. The 11 preset names are `ORBIT`, `WHIP`, `PUSH_INTO`, `LOW_HERO_SYMMETRIC`, `POINT_PULLBACK_WHIP`, `SMEAR_WHIP_REVEAL`, `TOPDOWN_SPIN_ROLL`, `TOPDOWN_GRAPHIC`, `CORRIDOR_PUSH_INTO`, `CRANE_OVER_FOLLOW`, `FACE_PUSH_TO_EXTREME`.
+- Mouth shapes are exactly `rest`, `closed`, `open`, `wide`, `round`. With `visemeMode: &quot;wordTimed&quot;`, `wordTimings` (max 2000) drive the mouth; `mouthCues` (max 4000) let you hand-author an override. Silence between words reads as `rest`.
+- `blinkSeed` 0–999999 makes blinks deterministic — the same seed blinks identically in Stage and in the exported MP4.
+- `views` on `cutoutRig` accepts any subset of `front`, `threeQuarter`, `profile`; each part value is a 0–512 char asset URL (`/assets/…`, `blob:` or `data:`). **Never invent a `manifestUrl`** — leave it out and `proceduralFallback: true` draws crisp Canvas2D *ligne-claire* parts instead.
+- `overheadSwapDeg` (30–85, default 52) swaps the billboard to a flat overhead card so `TOPDOWN_GRAPHIC` never collapses it into a sliver; `svgRasterSizePx` (128–1024, default 512) keeps SVG parts sharp instead of Chromium's 300×150 default decode.
+- `preserveFlatColor: true` keeps authored hex out of ACES tone mapping, and `targetLufs: -16` is the loudness target for `npm run render -- --lufs -16`.
 
 ## Tips that measurably improve results
 

@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -164,6 +164,7 @@ Studio's Plan / Agreements labels are assigned from beat order, starting at 1 (m
 - `preset`: `frontClean` `gentleDrift` `isometricLeft` `isometricRight` `heroTiltReveal` `dutchEditorial` `macroCursorZoom` `topDownTabletop` `orbitSweep`
 - **`move` (one per beat)**: `static` `pushIn` `pullOut` `panLeft` `panRight` `tiltUp` `tiltDown` `orbitLeft` `orbitRight` `handheld` `dollyZoom`
 - `moveAmount` 0–1 (0.35–0.6 reads well).
+- **`movePreset` (optional, v0.14.16)**: one of `ORBIT` `WHIP` `PUSH_INTO` `LOW_HERO_SYMMETRIC` `POINT_PULLBACK_WHIP` `SMEAR_WHIP_REVEAL` `TOPDOWN_SPIN_ROLL` `TOPDOWN_GRAPHIC` `CORRIDOR_PUSH_INTO` `CRANE_OVER_FOLLOW` `FACE_PUSH_TO_EXTREME`. It compiles deterministically into the SAME `camera.splineStops` list the unified sampler already consumes — there is no second camera system. **Precedence: `camera.splineStops` always wins**; `movePreset` is only compiled when `splineStops` is absent. An unknown name warns once and falls back to the beat's default pose instead of throwing. See §13.4.
 - Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target. Macro fields (v0.13.5): `nearPlane` 0.002–1 and `farPlane` 5–500 (omitted → legacy 0.1/60; macro shots with `focusTarget` or a stop list auto-tighten to `0.005` and `near × 8000`), `splineStops` (2–16 per-beat macro stops), `focusTarget`/`lookAtTarget` as `{ "layerId": …, "partId"?, "lagSec"? }` (live-tracked layer/part frames — `partId` is a Group3D part id or a CustomGlb node name; `lagSec` 0–0.5 smooths the rack; for a static world aim use stop-level `lookAt: [x, y, z]`), and `cameraSpace`/`spaceLayerId`/`spaceInheritRotation` as on `camera3dPath`. Studio UI + agent parity below (v0.13.7).
 - **Rack focus**: set `focusAnchorA` and `focusAnchorB` to two layer ids in the same beat plus `focusRackSec` (seconds) — focus travels from layer A's depth to layer B's across that window. Powerful on foreground/background pairs; use at most once per beat.
 - **Cursor follow-zoom**: `cursorFollowZoom: { enabled, amount 0–0.6 [0.18], focusRadiusPct 4–40 }` — off by default. When enabled, the camera eases toward each zoom-enabled cursor click and relaxes after ~0.9 s. Per-waypoint `zoom` overrides choreography `autoZoom`, which overrides this beat flag. Bounded and subtle by design; Stage and MP4 export evaluate the same frame.
@@ -846,3 +847,51 @@ These are Studio controls, not MotionDoc JSON fields.
 - BYOK Vault shows an eye beside context for image-capable models. `Auto` follows model evidence; `Text only` disables images for that provider. A muted eye means the model is capable but image input is disabled; a model that explicitly rejects image input loses its eye until Refresh.
 - Existing saved catalogs are versioned. Click **Refresh** in BYOK Vault to republish provider metadata; the selected model, context, and key are retained. New keys/endpoints do not reuse a private provider’s old catalog.
 - **Clone a video** checks vision in chat before opening the native gallery. Unknown, disabled, or explicitly text-only models are blocked; **Analyze pacing only** is a separate local option that creates no visual plan. Reference frames can inform an editable approximation, not a verified visual clone; source audio is not copied. A provider that rejects image input or reports it cannot see the attachment stops without a text-only fallback.
+
+---
+
+## 13. Ink-Story-Shorts — cut-out rig, word-timed lip-sync, travelling camera (optional, v0.14.16)
+
+Every field in this section is **optional and additive**: a project that omits all of them parses and renders byte-identically to before (zero migrations).
+
+### 13.1 Top-level `inkShortProfile`
+
+```json
+{ "inkShortProfile": { "palette": "GOLDEN_SUN", "outlineInkHex": "#0B0B0B", "outlineThickness": 0.006, "preserveFlatColor": true, "targetLufs": -16 } }
+```
+
+- `palette`: `GOLDEN_SUN` (default) | `BLUE_MOON` | `CUSTOM`.
+- `skyHex`?, `shadowHex`?, `accentHex`? — custom palette overrides when `palette` is `CUSTOM`.
+- `outlineInkHex` string [ `#0B0B0B` ], `outlineThickness` 0.001–0.05 [ `0.006` ], `preserveFlatColor` bool [ `true` ] — keeps authored hex out of ACES tone mapping so flat *ligne-claire* colours never wash out.
+- `targetLufs` −24…−10 [ `-16` ] — broadcast loudness target for `npm run render -- --lufs -16`.
+- `captionStyle`? — `{ "fontFamily" ["Poppins"], "fontWeight" [700], "fontSizePx" 24–160 [80], "fillHex" ["#DCA906"], "strokeHex" ["#0B0B0B"], "strokePx" 0–20 [6], "yPct" 0.5–0.95 [0.80], "maxWordsPerChunk" 1–6 [4] }`. Absent = the caption builder uses its own defaults; authored (even `captionStyle: {}`) fills every inner default.
+
+### 13.2 `layer.cutoutRig` — 2D cut-out billboard rig (opt-in, `kind: "rig_anchor"`)
+
+```json
+{ "id": "b1-actor", "kind": "rig_anchor", "x": 50, "y": 55, "z": 10, "widthPct": 42,
+  "cutoutRig": { "manifestUrl": "/assets/character/manifest.json", "height": 1.75, "facing": [1, 0, 0],
+    "overheadSwapDeg": 52, "tiltStartDeg": 28, "shadowColorHex": "#263A7A",
+    "svgRasterSizePx": 512, "proceduralFallback": true } }
+```
+
+- `manifestUrl`? 0–512 chars — relative (`/assets/…`), `blob:` or `data:` URL of the multi-view part manifest.
+- `height` 0.2–10 [ `1.75` ], `facing` `[x,y,z]` [ `[1,0,0]` ], `proceduralFallback` bool [ `true` ].
+- `walkRange`? `{ "startPos": [x,y,z], "endPos": [x,y,z], "speedMps" 0–10 [0.75] }`.
+- `overheadSwapDeg` 30–85 [ `52` ] — at/above this camera elevation the rig swaps to the flat `overheadCard` so a top-down shot never collapses a vertical billboard into a sliver.
+- `tiltStartDeg` 10–70 [ `28` ] — pitch-tilt begins here and eases to the card by the swap angle.
+- `shadowColorHex` [ `#263A7A` ], `rimTintHex` [ `#F5D0B5` ] — flat cobalt cast shadow (no gradient blur) and rim tint.
+- `svgRasterSizePx` 128–1024 [ `512` ] — fixed raster size for `.svg` parts, so Chromium never falls back to its blurry 300×150 decode.
+- `views`? `{ "front" | "threeQuarter" | "profile": { "torso"?, "head"?, "eyesOpen"?, "eyesBlink"?, "mouthRest"?, "mouthClosed"?, "mouthOpen"?, "mouthWide"?, "mouthRound"?, "armLeft"?, "armRight"?, "legLeft"?, "legRight"?, "overheadCard"? } }` — any subset of the three view names; each value is a 0–512 char asset URL.
+
+### 13.3 `rigFace` word-timed lip-sync (on `rigDefinitions[].faceRig` **or** a layer's `faceRig`)
+
+- `visemeMode`: `amplitude` | `wordTimed` (optional; absent = legacy audio-envelope drive).
+- `wordTimings`? `[{ "word": 1–64 chars, "start": ≥0, "end": ≥0 }]`, max **2000**.
+- `mouthCues`? `[{ "start": ≥0, "end": ≥0, "shape": "rest" | "closed" | "open" | "wide" | "round" }]`, max **4000**.
+- `blinkSeed`? integer **0–999999** — seeds the deterministic blink schedule (no RNG, so Stage and export blink identically).
+- Legacy fields keep their defaults: `eyePartId` `"eyesPart"`, `mouthPartId` `"mouthPart"`, `blinkIntervalSec` 1–10 [ `2.6` ], `audioLipSync` [ `true` ].
+
+### 13.4 `beat.camera.movePreset`
+
+See §2.2. The 11 names compile into standard `Camera3dStop`/`camera.splineStops` entries; **`splineStops` always wins** when both are present, and a `doc.camera3dPath.stops` film path still outranks both.

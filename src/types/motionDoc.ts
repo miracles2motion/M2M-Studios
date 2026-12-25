@@ -440,11 +440,36 @@ export const rigSpringBoneSchema = z.object({
   ampDeg: z.number().min(1).max(45).default(14),
 });
 
+// ---- Ink-Story-Shorts (v0.14.16) · word-timed lip-sync & blink ----
+// Additive + optional: every pre-existing MotionDoc parses byte-identically.
+export const visemeShapeSchema = z.enum(['rest', 'closed', 'open', 'wide', 'round']);
+export type VisemeShape = z.infer<typeof visemeShapeSchema>;
+
+export const wordTimingEntrySchema = z.object({
+  word: z.string().min(1).max(64),
+  start: z.number().min(0),
+  end: z.number().min(0),
+});
+export type WordTimingEntry = z.infer<typeof wordTimingEntrySchema>;
+
+export const mouthTrackCueSchema = z.object({
+  start: z.number().min(0),
+  end: z.number().min(0),
+  shape: visemeShapeSchema,
+});
+export type MouthTrackCue = z.infer<typeof mouthTrackCueSchema>;
+
 export const rigFaceSchema = z.object({
   eyePartId: z.string().max(40).default('eyesPart'),
   mouthPartId: z.string().max(40).default('mouthPart'),
   blinkIntervalSec: z.number().min(1).max(10).default(2.6),
   audioLipSync: z.boolean().default(true),
+  // v0.14.16 · Ink-Story-Shorts: deterministic word-timed mouth/blink tracks.
+  // `amplitude` (default when absent) keeps the legacy audio-envelope drive.
+  visemeMode: z.enum(['amplitude', 'wordTimed']).optional(),
+  wordTimings: z.array(wordTimingEntrySchema).max(2000).optional(),
+  mouthCues: z.array(mouthTrackCueSchema).max(4000).optional(),
+  blinkSeed: z.number().int().min(0).max(999999).optional(),
 });
 
 export const rigSquashStretchSchema = z.object({
@@ -475,6 +500,47 @@ export const rigDefinitionSchema = z.object({
   defaultWidthPct: z.number().min(0.5).max(96).optional(),
 });
 export type RigDefinition = z.infer<typeof rigDefinitionSchema>;
+
+// ---- Ink-Story-Shorts (v0.14.16) · 2D cut-out billboard rig (opt-in) ----
+export const cutoutViewNameSchema = z.enum(['front', 'threeQuarter', 'profile']);
+export type CutoutViewName = z.infer<typeof cutoutViewNameSchema>;
+
+export const cutoutPartMapSchema = z.object({
+  torso: z.string().max(512).optional(),
+  head: z.string().max(512).optional(),
+  eyesOpen: z.string().max(512).optional(),
+  eyesBlink: z.string().max(512).optional(),
+  mouthRest: z.string().max(512).optional(),
+  mouthClosed: z.string().max(512).optional(),
+  mouthOpen: z.string().max(512).optional(),
+  mouthWide: z.string().max(512).optional(),
+  mouthRound: z.string().max(512).optional(),
+  armLeft: z.string().max(512).optional(),
+  armRight: z.string().max(512).optional(),
+  legLeft: z.string().max(512).optional(),
+  legRight: z.string().max(512).optional(),
+  overheadCard: z.string().max(512).optional(),
+});
+export type CutoutPartMap = z.infer<typeof cutoutPartMapSchema>;
+
+export const cutoutRigSpecSchema = z.object({
+  manifestUrl: z.string().max(512).optional(),
+  height: z.number().min(0.2).max(10).default(1.75),
+  facing: z.tuple([z.number(), z.number(), z.number()]).default([1, 0, 0]),
+  walkRange: z.object({
+    startPos: z.tuple([z.number(), z.number(), z.number()]),
+    endPos: z.tuple([z.number(), z.number(), z.number()]),
+    speedMps: z.number().min(0).max(10).default(0.75),
+  }).optional(),
+  overheadSwapDeg: z.number().min(30).max(85).default(52),
+  tiltStartDeg: z.number().min(10).max(70).default(28),
+  shadowColorHex: z.string().max(16).default('#263A7A'),
+  rimTintHex: z.string().max(16).default('#F5D0B5'),
+  svgRasterSizePx: z.number().int().min(128).max(1024).default(512),
+  views: z.record(cutoutViewNameSchema, cutoutPartMapSchema.optional()).optional(),
+  proceduralFallback: z.boolean().default(true),
+});
+export type CutoutRigSpec = z.infer<typeof cutoutRigSpecSchema>;
 
 /** Per-layer rig instance: which rig, which dimension, pose/clip, joint overrides. */
 export const rigInstanceSchema = z.object({
@@ -1478,6 +1544,10 @@ export const stageLayerSchema = z.object({
   rigJointId: z.string().max(60).optional(),
   rigPartId: z.string().max(60).optional(),
   rigClipTimeSec: z.number().min(0).max(30).optional(),
+  // v0.14.16 · Ink-Story-Shorts: opt-in 2D cut-out billboard rig + per-layer
+  // face track. Absent on every existing rig/3D layer => legacy path untouched.
+  cutoutRig: cutoutRigSpecSchema.optional(),
+  faceRig: rigFaceSchema.optional(),
   // Phase 10: component instance membership (definition id + source layer id).
   componentId: z.string().max(60).optional(),
   componentSourceId: z.string().max(120).optional(),
@@ -1988,6 +2058,24 @@ export function cameraStopListIssue(stops: ReadonlyArray<{ atPct: number }>): st
 export const cameraMoveSchema = z.enum(['static', 'pushIn', 'pullOut', 'panLeft', 'panRight', 'tiltUp', 'tiltDown', 'orbitLeft', 'orbitRight', 'handheld', 'dollyZoom']);
 export type CameraMove = z.infer<typeof cameraMoveSchema>;
 
+// Ink-Story-Shorts (v0.14.16): named travelling moves compiled into the SAME
+// CameraStop[] list the unified sampleCameraStops pipeline already consumes —
+// never a second camera system. `beat.camera.splineStops` always wins over this.
+export const cameraMovePresetSchema = z.enum([
+  'ORBIT',
+  'WHIP',
+  'PUSH_INTO',
+  'LOW_HERO_SYMMETRIC',
+  'POINT_PULLBACK_WHIP',
+  'SMEAR_WHIP_REVEAL',
+  'TOPDOWN_SPIN_ROLL',
+  'TOPDOWN_GRAPHIC',
+  'CORRIDOR_PUSH_INTO',
+  'CRANE_OVER_FOLLOW',
+  'FACE_PUSH_TO_EXTREME',
+]);
+export type CameraMovePreset = z.infer<typeof cameraMovePresetSchema>;
+
 export const cameraRigSchema = z.object({
   preset: cameraAnglePresetSchema.default('gentleDrift'),
   // Alien-3D Phase 5: optional spline camera path (2–8 world-space points). When set, the camera
@@ -2088,6 +2176,9 @@ export const cameraRigSchema = z.object({
   handheldRig: handheldRigSchema.optional(),
   // Extensions §3.5: camera-vs-mesh clearance guard behaviour.
   collisionAvoidance: z.enum(['off', 'pushOut']).optional(),
+  // Ink-Story-Shorts (v0.14.16): compiled into splineStops ONLY when
+  // splineStops is absent (splineStops always wins).
+  movePreset: cameraMovePresetSchema.optional(),
 });
 export type CameraRig = z.infer<typeof cameraRigSchema>;
 
@@ -2470,6 +2561,32 @@ export const globalLayerSchema = stageLayerSchema.extend(globalLayerMetadataSche
   });
 });
 
+// ---- Ink-Story-Shorts (v0.14.16) · optional document-wide style profile ----
+export const inkShortPaletteSchema = z.enum(['GOLDEN_SUN', 'BLUE_MOON', 'CUSTOM']);
+export type InkShortPalette = z.infer<typeof inkShortPaletteSchema>;
+
+export const inkShortProfileSchema = z.object({
+  palette: inkShortPaletteSchema.default('GOLDEN_SUN'),
+  skyHex: z.string().max(16).optional(),
+  shadowHex: z.string().max(16).optional(),
+  accentHex: z.string().max(16).optional(),
+  outlineInkHex: z.string().max(16).default('#0B0B0B'),
+  outlineThickness: z.number().min(0.001).max(0.05).default(0.006),
+  preserveFlatColor: z.boolean().default(true),
+  captionStyle: z.object({
+    fontFamily: z.string().max(64).default('Poppins'),
+    fontWeight: z.number().int().default(700),
+    fontSizePx: z.number().min(24).max(160).default(80),
+    fillHex: z.string().max(16).default('#DCA906'),
+    strokeHex: z.string().max(16).default('#0B0B0B'),
+    strokePx: z.number().min(0).max(20).default(6),
+    yPct: z.number().min(0.5).max(0.95).default(0.80),
+    maxWordsPerChunk: z.number().int().min(1).max(6).default(4),
+  }).optional(),
+  targetLufs: z.number().min(-24).max(-10).default(-16),
+});
+export type InkShortProfile = z.infer<typeof inkShortProfileSchema>;
+
 export const motionDocSchema = z.object({
   constraints: z.object({ durationSec: z.number().positive(), toleranceSec: z.number().min(0).max(5).default(0.5) }).optional(),
   title: z.string().min(1).max(90).default('Untitled Motion Film'),
@@ -2519,6 +2636,8 @@ export const motionDocSchema = z.object({
   }).optional(),
   // Phase 8: project-authored rig definitions (built-ins live in code; custom
   // rigs authored by owner/agent via defineRig persist here).
+  // Ink-Story-Shorts (v0.14.16): optional ligne-claire style + mastering profile.
+  inkShortProfile: inkShortProfileSchema.optional(),
   rigDefinitions: z.array(rigDefinitionSchema).max(32).default([]),
   thingDefinitions: z.array(thingDefinitionSchema).max(32).default([]),
   componentDefinitions: z.array(componentDefinitionSchema).max(32).default([]),
