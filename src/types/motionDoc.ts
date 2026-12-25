@@ -471,6 +471,7 @@ export const rigFaceSchema = z.object({
   mouthCues: z.array(mouthTrackCueSchema).max(4000).optional(),
   blinkSeed: z.number().int().min(0).max(999999).optional(),
 });
+export type RigFaceConfig = z.infer<typeof rigFaceSchema>;
 
 export const rigSquashStretchSchema = z.object({
   enabled: z.boolean().default(false),

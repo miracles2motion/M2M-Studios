@@ -9,7 +9,8 @@ import type { AccessibleStagePalette } from '../stageContrast';
 import { buildUploadedGlbGroup, evaluateUploadedGlbMotion, preloadUserGlb, uploadedGlbState } from './uploadedGlb';
 import { evaluateMotionLayer } from '../motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from '../layerTiming';
-import { buildRigGroup3d, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from './rigStage3d';
+import { buildRigGroup3d, isCutoutRigLayer, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from './rigStage3d';
+import { computeCutoutRigScale, createCutoutRig3d, cutoutLayerSignature, cutoutWalkPhaseAt, getCutoutFaceState, type CutoutRig3dHandle } from './cutoutRig3d';
 import { resolveRigDefinition, withRigColors } from '../../ai/rigLibrary';
 import { buildAndUpdateInstancedWorld } from './instancedWorlds3d';
 import { isSettleSwarmLayer, prepareSettleBake } from './physicsSettle3d';
@@ -170,6 +171,11 @@ function flushPendingRetention(
     if (!entry) continue;
     layersGroup.remove(entry.group);
     dormantGroup.remove(entry.group);
+    const cutoutHandle = eng.cutoutHandles.get(id);
+    if (cutoutHandle) {
+      cutoutHandle.dispose();
+      eng.cutoutHandles.delete(id);
+    }
     disposeObject3dResources(entry.group);
     layerCache.delete(id);
   }
@@ -198,6 +204,8 @@ interface StageEngine {
     rimLight: THREE.DirectionalLight;
     fillLight: THREE.HemisphereLight;
     layerCache: Map<string, { sig: string; group: THREE.Group }>;
+    /** Ink-Story-Shorts cut-out rig handles by layer id (retained with their cache entries). */
+    cutoutHandles: Map<string, CutoutRig3dHandle>;
     /**
      * v0.14.9 (Fix 1): outgoing beat groups live HERE instead of being
      * `.dispose()`d on every cut. The group is detached from the scene (so it
@@ -751,6 +759,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       rimLight,
       fillLight,
       layerCache,
+      cutoutHandles: new Map<string, CutoutRig3dHandle>(),
       dormantGroup,
       prewarmCache: new Map<string, { sig: string; group: THREE.Group }>(),
       frameStalls: 0,
@@ -781,6 +790,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         disposeObject3dResources(entry.group);
       }
       layerCache.clear();
+      for (const handle of engineRef.current?.cutoutHandles.values() ?? []) handle.dispose();
+      engineRef.current?.cutoutHandles.clear();
       // v0.14.9 (Fix 1): retained (dormant) groups are released with the stage.
       for (const child of [...dormantGroup.children]) {
         dormantGroup.remove(child);
@@ -845,6 +856,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     if (eng) {
       for (const { group } of eng.layerCache.values()) disposeObject3dResources(group);
       eng.layerCache.clear();
+      for (const handle of eng.cutoutHandles.values()) handle.dispose();
+      eng.cutoutHandles.clear();
       for (const child of [...eng.dormantGroup.children]) {
         eng.dormantGroup.remove(child);
         disposeObject3dResources(child);
@@ -1268,8 +1281,11 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const split = hasAbove3dLayers(doc, beat);
     const aboveIds = new Set(active3DLayers.filter((l) => !layerIn3dPass(l, 'behind2d', splitZ)).map((l) => l.id));
     // Phase 8: procedural rig instances share this stage (same evaluator as export).
-    const rigLayers = beat.layers.filter(isRig3dLayer);
-    const activeIds = new Set([...active3DLayers.map((l) => l.id), ...rigLayers.map((l) => l.id)]);
+    // Ink-Story-Shorts: a layer carrying `cutoutRig` renders as the 2D billboard
+    // rig instead, so it is excluded here (one cache slot per layer id).
+    const cutoutLayers = beat.layers.filter(isCutoutRigLayer);
+    const rigLayers = beat.layers.filter((l) => isRig3dLayer(l) && !isCutoutRigLayer(l));
+    const activeIds = new Set([...active3DLayers.map((l) => l.id), ...rigLayers.map((l) => l.id), ...cutoutLayers.map((l) => l.id)]);
 
     // v0.14.4 (G7): effective physical-sky env at document or layer level.
     let physicalSkyNeeded = reflectionEnv === 'physicalSky';
@@ -1500,6 +1516,64 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       }
     }
 
+    // Ink-Story-Shorts Phase 2: 2D cut-out billboard rigs. Same single module
+    // as the export rig (`cutoutRig3d.ts`): build/cache here, pose per frame
+    // with the Phase-1 viseme evaluator. Procedural ligne-claire parts draw
+    // instantly; authored SVG/PNG parts swap in as `ready` settles. The cards
+    // are unlit flat colour, so no environment is applied to them.
+    for (const rawLayer of cutoutLayers) {
+      const audioLevel = resolveAudioLevelForLayer(doc, timeSec, rawLayer);
+      const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), audioLevel);
+      const spec = layer.cutoutRig ?? rawLayer.cutoutRig;
+      if (!spec) continue;
+      const faceRig = layer.faceRig ?? rawLayer.faceRig;
+      const sig = cutoutLayerSignature(layer, doc.inkShortProfile);
+      let entry = layerCache.get(layer.id);
+      if (entry && entry.sig === sig && entry.group.parent !== layersGroup) {
+        eng.dormantGroup.remove(entry.group);
+        layersGroup.add(entry.group);
+      }
+      if (!entry || entry.sig !== sig) {
+        if (entry) {
+          layersGroup.remove(entry.group);
+          eng.cutoutHandles.get(layer.id)?.dispose();
+          eng.cutoutHandles.delete(layer.id);
+          disposeObject3dResources(entry.group);
+        }
+        const cutoutHandle = createCutoutRig3d(spec, {
+          faceRig,
+          inkShortProfile: doc.inkShortProfile,
+          opacity: layer.opacity,
+        });
+        eng.cutoutHandles.set(layer.id, cutoutHandle);
+        layersGroup.add(cutoutHandle.group);
+        entry = { sig, group: cutoutHandle.group };
+        layerCache.set(layer.id, entry);
+        eng.uncompiled.add(cutoutHandle.group);
+        eng.compileQueue.push(cutoutHandle.group);
+        scheduleCompileSlice(eng);
+      }
+      const handle = eng.cutoutHandles.get(layer.id);
+      if (!handle) continue;
+      const hasExplicitLifetime = layer.inSec !== undefined || layer.outSec !== undefined;
+      const activeInWindow = !hasExplicitLifetime || isLayerActiveAt(layer, localSec, beat.durationSec);
+      entry.group.visible = activeInWindow && !eng.uncompiled.has(entry.group);
+      if (!activeInWindow) continue;
+      const worldX = ((layer.x - 50) / 50) * frustumHalfW;
+      const worldY = ((50 - layer.y) / 50) * frustumHalfH;
+      entry.group.position.set(worldX, worldY, (layer.z / 140) * 0.8);
+      const baseScale = computeCutoutRigScale(layer.widthPct, layer.scale, frustumHalfW, spec.height ?? 1.75);
+      entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
+      entry.group.rotation.set(THREE.MathUtils.degToRad(layer.rot3dX), THREE.MathUtils.degToRad(layer.rot3dY), THREE.MathUtils.degToRad(-layer.rotationDeg));
+      const face = getCutoutFaceState(faceRig, localSec, audioLevel);
+      handle.update(localSec, fgCamera, {
+        mouthShape: face.mouthShape,
+        blink: face.blink,
+        walkPhase: cutoutWalkPhaseAt(spec, localSec),
+        facing: spec.facing ? new THREE.Vector3(spec.facing[0], spec.facing[1], spec.facing[2]) : undefined,
+      });
+    }
+
     if (shadowCount > 0 && Number.isFinite(minShadowBaseY)) {
       shadowFloor.position.set(sumShadowX / shadowCount, minShadowBaseY, 0);
     } else {
@@ -1517,7 +1591,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       if (split) for (const [id, entry] of layerCache) {
         visibility.set(id, entry.group.visible);
         if (active3DLayers.some((l) => l.id === id)) entry.group.visible = entry.group.visible && (above ? aboveIds.has(id) && (!onlyIds || onlyIds.has(id)) : !aboveIds.has(id));
-        else if (above && rigLayers.some((l) => l.id === id)) entry.group.visible = false;
+        else if (above && (rigLayers.some((l) => l.id === id) || cutoutLayers.some((l) => l.id === id))) entry.group.visible = false;
       }
       const floorVisible = shadowFloor.visible;
       if (above) shadowFloor.visible = false;
