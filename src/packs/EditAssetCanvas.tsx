@@ -24,22 +24,52 @@ import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { Download, FileDown, Redo2, Save, Undo2, X } from 'lucide-react';
 import { createBlankProjectRecord } from '../data/blankProject';
 import { resolveAccessibleStagePalette } from '../stage/stageContrast';
-import { stageLayerSchema, type BeatNode, type MotionDoc } from '../types/motionDoc';
-import type { AssetDefinition, Group3dAsset, PackManifest } from '../types/packSchema';
+import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
+import { compileParametric } from '../parametric/sceneBridge';
+import {
+  material3dPresetSchema,
+  stageLayerSchema,
+  type BeatNode,
+  type MotionDoc,
+} from '../types/motionDoc';
+import type {
+  AssetDefinition,
+  Char3dAsset,
+  CutoutAsset,
+  EnvironmentAsset,
+  Group3dAsset,
+  PackManifest,
+  Prop3dAsset,
+  VectorAsset,
+} from '../types/packSchema';
 import {
   createPackRegistry,
   hydrateAssetRef,
+  substitutePropScript,
 } from './hydrateAssetRef';
 import { brandKitPaletteTokens } from './hydrateDocument';
 import {
   replaceAssetInPack,
   updateAccessoryDefault,
+  updateAssetFace,
+  updateChar3dHair,
+  updateChar3dLocomotion,
+  updateChar3dOutfit,
+  updateChar3dProportions,
+  updateChar3dSeed,
+  updateCutoutWalkSpeed,
   updateColorSlot,
+  updateCutoutRig,
+  updateEnvironmentAtmosphere,
   updateGroup3dPart,
   updatePosePivot,
+  updatePropMaterial,
   updateSurfaceVariantSvg,
+  updateVectorPart,
+  type AtmosphereFxKind,
   type EditResult,
   type SurfaceVariantChannel,
+  type VectorAnimatableChannel,
 } from './assetEditing';
 import { exportPackMarkdown } from './packMarkdownIO';
 import { buildPackZip } from './packImport';
@@ -98,6 +128,10 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
   const [future, setFuture] = useState<AssetDefinition[]>([]);
   const [issues, setIssues] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  // Phase 2 PR 2 (v0.14.25): Prop Pre-Flight + 2D preview mode + env notes.
+  const [preflight, setPreflight] = useState<string[]>([]);
+  const [envMessage, setEnvMessage] = useState('');
+  const [twoDMode, setTwoDMode] = useState<'dark' | 'light'>('dark');
 
   const [camera, setCamera] = useState<{ pitch: number; yaw: number; zoom: number }>({ pitch: 12, yaw: 32, zoom: 1 });
   const [freeOrbit, setFreeOrbit] = useState(false);
@@ -113,6 +147,12 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
   const [svgDraft, setSvgDraft] = useState('');
 
   const group = draft?.kind === 'group3d' ? (draft as Group3dAsset) : null;
+  const char3d = draft?.kind === 'char3d' ? (draft as Char3dAsset) : null;
+  const cutout = draft?.kind === 'cutout' ? (draft as CutoutAsset) : null;
+  const vector = draft?.kind === 'vector' ? (draft as VectorAsset) : null;
+  const prop3d = draft?.kind === 'prop3d' ? (draft as Prop3dAsset) : null;
+  const environment = draft?.kind === 'environment' ? (draft as EnvironmentAsset) : null;
+  const materialOptions = useMemo(() => material3dPresetSchema.options, []);
   const activePartId = selectedPartId && group?.parts3d.some((p) => p.id === selectedPartId)
     ? selectedPartId
     : group?.parts3d[0]?.id ?? null;
@@ -211,6 +251,44 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
     [preview],
   );
 
+  // ── Phase 2 PR 2: Prop Studio Pre-Flight (compiles the exact string the
+  // renderer will compile, via the shared `substitutePropScript`). ────────
+  const runPropPreflight = async () => {
+    if (!prop3d) return;
+    const skill = (pack.skill ?? {}) as Record<string, unknown>;
+    const skillPalette = (skill.palette ?? {}) as Record<string, unknown>;
+    const paletteEntries = Object.fromEntries(Object.entries(skillPalette).filter(([, v]) => typeof v === 'string'));
+    const script = substitutePropScript(prop3d, { paramValues: previewParams } as never, {
+      paletteTokens: { ...brandKitPaletteTokens(createBlankProjectRecord().doc), ...paletteEntries } as Record<string, string>,
+    });
+    const result = await compileParametric(script);
+    const lines: string[] = [];
+    if (result.ok) lines.push(`Pre-Flight OK — ${result.parts.length} part(s) compiled.`);
+    for (const error of result.errors ?? []) lines.push(`Error: ${error}`);
+    for (const warning of result.warnings ?? []) lines.push(`Warning: ${warning}`);
+    for (const issue of result.issues ?? []) lines.push(`Issue: ${issue}`);
+    if (!result.ok && lines.length === 0) lines.push('Pre-Flight failed (no diagnostics returned).');
+    setPreflight(lines);
+  };
+
+  // ── Phase 2 PR 2: Dark/Light 2D preview doc for vector/component/environment.
+  const twoDPreviewDoc = useMemo<MotionDoc | null>(() => {
+    if (!preview) return null;
+    const doc = clone(preview.doc) as MotionDoc;
+    const beat = doc.beats[0];
+    if (!beat) return doc;
+    if (twoDMode === 'light') {
+      beat.backgroundOverride = {
+        ...(beat.backgroundOverride ?? {}),
+        enabled: true,
+        customBgColor: '#F2EFE6',
+      } as BeatNode['backgroundOverride'];
+    } else if (beat.backgroundOverride?.customBgColor === '#F2EFE6') {
+      beat.backgroundOverride = { ...beat.backgroundOverride, customBgColor: undefined } as BeatNode['backgroundOverride'];
+    }
+    return doc;
+  }, [preview, twoDMode]);
+
   if (!draft || !initialAsset) {
     return (
       <div className="m2m-card" style={{ padding: '18px' }} data-testid="edit-asset-canvas">
@@ -269,6 +347,84 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
     applyResult(result);
     if (result.ok) setNotice(`Saved pivot rotations into pose "${previewPose}".`);
   };
+
+  // Phase 2 PR 2 shared studio controls (all writes go through validated ops).
+  const sliderRow = (
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    step: number,
+    decimals: number,
+    onValue: (v: number) => void,
+  ) => (
+    <div key={label} style={{ display: 'grid', gridTemplateColumns: '130px 1fr 64px', gap: '8px', alignItems: 'center', marginBottom: '5px' }}>
+      <span style={{ fontSize: '12px' }}>{label}</span>
+      <input
+        type="range" min={min} max={max} step={step}
+        aria-label={label}
+        value={value}
+        onChange={(e) => onValue(Number(e.target.value))}
+      />
+      <span className="m2m-mono" style={{ fontSize: '11px' }}>{value.toFixed(decimals)}</span>
+    </div>
+  );
+
+  const hexField = (label: string, value: string | undefined, fallback: string, onHex: (v: string) => void) => (
+    <div key={label} style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '5px' }}>
+      <span style={{ fontSize: '12px', minWidth: '120px' }}>{label}</span>
+      <input
+        type="color"
+        aria-label={`${label} picker`}
+        value={/^#[0-9a-fA-F]{6}$/.test(value ?? '') ? (value as string) : fallback}
+        onChange={(e) => onHex(e.target.value.toUpperCase())}
+      />
+      <input
+        type="text"
+        aria-label={`${label} hex`}
+        style={{ ...inputStyle, width: '110px' }}
+        value={value ?? ''}
+        placeholder={fallback}
+        onChange={(e) => {
+          const v = e.target.value.trim().toUpperCase();
+          if (/^#[0-9A-F]{6}$/.test(v)) onHex(v);
+        }}
+      />
+    </div>
+  );
+
+  const faceSection = (char3d || cutout) && (
+    <section data-testid="edit-asset-face">
+      <div style={sectionTitle}>Face</div>
+      {hexField('Skin colour', ((char3d ?? cutout)?.face?.skinColor as string | undefined), '#F6C79A', (v) => applyResult(updateAssetFace(draft, { skinColor: v })))}
+      {hexField('Eye colour', ((char3d ?? cutout)?.face?.eyeColor as string | undefined), '#2B3A67', (v) => applyResult(updateAssetFace(draft, { eyeColor: v })))}
+      {hexField('Brow colour', ((char3d ?? cutout)?.face?.browColor as string | undefined), '#2A2118', (v) => applyResult(updateAssetFace(draft, { browColor: v })))}
+      <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: '8px', alignItems: 'center', marginBottom: '6px' }}>
+        <span style={{ fontSize: '12px' }}>Default expression</span>
+        <select
+          aria-label="Default expression"
+          style={inputStyle}
+          value={((char3d ?? cutout)?.face?.defaultExpression as string | undefined) ?? 'neutral'}
+          onChange={(e) => applyResult(updateAssetFace(draft, { defaultExpression: e.target.value as 'neutral' | 'focused' | 'smirk' | 'glow' }))}
+        >
+          <option value="neutral">neutral</option>
+          <option value="focused">focused</option>
+          <option value="smirk">smirk</option>
+          <option value="glow">glow</option>
+        </select>
+      </div>
+      {(['blush', 'freckles', 'hatching'] as const).map((flag) => (
+        <label key={flag} style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12.5px', marginBottom: '5px' }}>
+          <input
+            type="checkbox"
+            checked={Boolean(((char3d ?? cutout)?.face?.[flag] as boolean | undefined))}
+            onChange={(e) => applyResult(updateAssetFace(draft, { [flag]: e.target.checked }))}
+          />
+          <span>{flag}</span>
+        </label>
+      ))}
+    </section>
+  );
 
   const is3dPreviewable = draft.kind !== 'vector' && draft.kind !== 'component';
 
@@ -371,6 +527,10 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
                     projectKey={`edit-asset:${assetRef}`}
                   />
                 </Suspense>
+              ) : twoDPreviewDoc && (draft.kind === 'vector' || draft.kind === 'component') ? (
+                <div data-testid="edit-asset-2d-preview" style={{ width: '100%', height: '100%' }}>
+                  <MiniStageThumbnail doc={twoDPreviewDoc} heightPx={360} />
+                </div>
               ) : (
                 <div style={{ padding: '18px', fontSize: '13px', color: 'var(--m2m-text-secondary)', lineHeight: 1.55 }}>
                   {draft.kind === 'vector' || draft.kind === 'component'
@@ -382,6 +542,22 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
                 </div>
               )}
             </div>
+            {(draft.kind === 'vector' || draft.kind === 'component' || draft.kind === 'environment') && (
+              <div data-testid="edit-asset-2d-mode" style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '8px' }}>
+                <span style={{ fontSize: '12px', color: 'var(--m2m-text-muted)' }}>2D preview ground:</span>
+                {(['dark', 'light'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`m2m-btn ${twoDMode === mode ? 'm2m-btn-primary' : ''}`}
+                    style={{ fontSize: '11px', height: '26px', padding: '0 9px' }}
+                    onClick={() => setTwoDMode(mode)}
+                  >
+                    {mode === 'dark' ? 'Dark' : 'Light'}
+                  </button>
+                ))}
+              </div>
+            )}
             {(pack.skill as Record<string, unknown> | undefined)?.lookDev3d ? (
               <div style={{ fontSize: '11px', color: 'var(--m2m-text-muted)', marginTop: '6px' }}>
                 Turntable uses this Pack&apos;s Skill v3 <span className="m2m-mono">lookDev3d</span> lighting/tone mapping.
@@ -705,7 +881,7 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
                   ))}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--m2m-text-muted)', marginTop: '5px' }}>
-                  Full Character Studio (walk cycle, proportions/hair/outfit sliders) lands in Phase 2 PR 2.
+                  Proportions, hair, outfit, face paint and locomotion edit in the Character/Cutout + Face studios below.
                 </div>
               </section>
             )}
@@ -734,6 +910,230 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
               </section>
             )}
 
+            {char3d && (
+              <section data-testid="edit-asset-character-studio">
+                <div style={sectionTitle}>Character Studio</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
+                  <span style={{ fontSize: '12px' }}>Rig seed</span>
+                  <input
+                    type="number" min={0} max={2147483647} step={1}
+                    aria-label="Rig seed"
+                    style={inputStyle}
+                    value={char3d.rig.seed}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isInteger(v) && v >= 0 && v <= 2147483647) applyResult(updateChar3dSeed(draft, v));
+                    }}
+                  />
+                </div>
+                <div style={{ fontSize: '12px', fontWeight: 700, margin: '6px 0 4px' }}>Proportions</div>
+                {sliderRow('Heights (m)', char3d.rig.proportions.height, 0.6, 3.5, 0.01, 2, (v) => applyResult(updateChar3dProportions(draft, { height: v })))}
+                {sliderRow('Heads tall', char3d.rig.proportions.heads, 2.5, 9.5, 0.1, 1, (v) => applyResult(updateChar3dProportions(draft, { heads: v })))}
+                {sliderRow('Shoulder width', char3d.rig.proportions.shoulderWidth, 0.15, 1.2, 0.01, 2, (v) => applyResult(updateChar3dProportions(draft, { shoulderWidth: v })))}
+                {sliderRow('Chest depth', char3d.rig.proportions.chestDepth, 0.1, 0.8, 0.01, 2, (v) => applyResult(updateChar3dProportions(draft, { chestDepth: v })))}
+                {sliderRow('Waist width', char3d.rig.proportions.waistWidth, 0.15, 1.2, 0.01, 2, (v) => applyResult(updateChar3dProportions(draft, { waistWidth: v })))}
+                {sliderRow('Hip width', char3d.rig.proportions.hipWidth, 0.15, 1.2, 0.01, 2, (v) => applyResult(updateChar3dProportions(draft, { hipWidth: v })))}
+                {sliderRow('Torso length', char3d.rig.proportions.torsoLen, 0.2, 1.5, 0.01, 2, (v) => applyResult(updateChar3dProportions(draft, { torsoLen: v })))}
+                {sliderRow('Leg length', char3d.rig.proportions.legLen, 0.2, 1.8, 0.01, 2, (v) => applyResult(updateChar3dProportions(draft, { legLen: v })))}
+                {sliderRow('Arm length', char3d.rig.proportions.armLen, 0.2, 1.5, 0.01, 2, (v) => applyResult(updateChar3dProportions(draft, { armLen: v })))}
+                {sliderRow('Head size', char3d.rig.proportions.headSize, 0.12, 0.7, 0.01, 2, (v) => applyResult(updateChar3dProportions(draft, { headSize: v })))}
+                <div style={{ fontSize: '12px', fontWeight: 700, margin: '10px 0 4px' }}>Hair &amp; outfit</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: '8px', alignItems: 'center', marginBottom: '6px' }}>
+                  <span style={{ fontSize: '12px' }}>Hair style</span>
+                  <select aria-label="Hair style" style={inputStyle} value={char3d.rig.hair.style}
+                    onChange={(e) => applyResult(updateChar3dHair(draft, { style: e.target.value as 'spikyAnime' | 'brimmedCap' | 'bob' | 'shortCrop' | 'bald' }))}>
+                    <option value="spikyAnime">spikyAnime</option>
+                    <option value="brimmedCap">brimmedCap</option>
+                    <option value="bob">bob</option>
+                    <option value="shortCrop">shortCrop</option>
+                    <option value="bald">bald</option>
+                  </select>
+                </div>
+                {hexField('Hair colour', char3d.rig.hair.colorHex, '#151A26', (v) => applyResult(updateChar3dHair(draft, { colorHex: v })))}
+                {char3d.rig.hair.style === 'spikyAnime' && sliderRow('Hair spikes', char3d.rig.hair.spikes, 4, 36, 1, 0, (v) => applyResult(updateChar3dHair(draft, { spikes: Math.round(v) })))}
+                <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: '8px', alignItems: 'center', marginBottom: '6px', marginTop: '6px' }}>
+                  <span style={{ fontSize: '12px' }}>Outfit style</span>
+                  <select aria-label="Outfit style" style={inputStyle} value={char3d.rig.outfit.style}
+                    onChange={(e) => applyResult(updateChar3dOutfit(draft, { style: e.target.value as 'trenchCoat' | 'apronShirt' | 'jacket' | 'tunic' }))}>
+                    <option value="trenchCoat">trenchCoat</option>
+                    <option value="apronShirt">apronShirt</option>
+                    <option value="jacket">jacket</option>
+                    <option value="tunic">tunic</option>
+                  </select>
+                </div>
+                {hexField('Coat colour', char3d.rig.outfit.coatColorHex, '#3B4252', (v) => applyResult(updateChar3dOutfit(draft, { coatColorHex: v })))}
+                {hexField('Shirt colour', char3d.rig.outfit.shirtColorHex, '#F5E6D3', (v) => applyResult(updateChar3dOutfit(draft, { shirtColorHex: v })))}
+                {hexField('Pants colour', char3d.rig.outfit.pantsColorHex, '#1A1F2B', (v) => applyResult(updateChar3dOutfit(draft, { pantsColorHex: v })))}
+                {hexField('Boot colour', char3d.rig.outfit.bootColorHex, '#0C0F14', (v) => applyResult(updateChar3dOutfit(draft, { bootColorHex: v })))}
+                {hexField('Trim colour', char3d.rig.outfit.trimColorHex, '#22D3EE', (v) => applyResult(updateChar3dOutfit(draft, { trimColorHex: v })))}
+                {(['highCollar', 'coatTails'] as const).map((flag) => (
+                  <label key={flag} style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12.5px', marginBottom: '5px' }}>
+                    <input type="checkbox" checked={char3d.rig.outfit[flag]}
+                      onChange={(e) => applyResult(updateChar3dOutfit(draft, { [flag]: e.target.checked }))} />
+                    <span>{flag === 'highCollar' ? 'High collar' : 'Coat tails'}</span>
+                  </label>
+                ))}
+                <div style={{ fontSize: '12px', fontWeight: 700, margin: '10px 0 4px' }}>Locomotion</div>
+                {sliderRow('Walk speed (m/s)', char3d.rig.locomotion?.speedMps ?? 0.7, 0, 10, 0.05, 2, (v) => applyResult(updateChar3dLocomotion(draft, { speedMps: v })))}
+                {sliderRow('Stride ratio', char3d.rig.locomotion?.strideLengthRatio ?? 0.58, 0.2, 1.2, 0.01, 2, (v) => applyResult(updateChar3dLocomotion(draft, { strideLengthRatio: v })))}
+                {sliderRow('Pelvis bob', char3d.rig.locomotion?.pelvisBobAmp ?? 0.034, 0, 0.08, 0.001, 3, (v) => applyResult(updateChar3dLocomotion(draft, { pelvisBobAmp: v })))}
+                {sliderRow('Breath (Hz)', char3d.rig.locomotion?.idleBreathHz ?? 0.25, 0.1, 2, 0.01, 2, (v) => applyResult(updateChar3dLocomotion(draft, { idleBreathHz: v })))}
+              </section>
+            )}
+
+            {cutout && (
+              <section data-testid="edit-asset-cutout-studio">
+                <div style={sectionTitle}>Cutout Studio</div>
+                {sliderRow('Height (m)', cutout.rig.height, 0.2, 10, 0.05, 2, (v) => applyResult(updateCutoutRig(draft, { height: v })))}
+                {sliderRow('Walk speed (m/s)', cutout.rig.walkRange?.speedMps ?? 0.75, 0, 10, 0.05, 2, (v) => applyResult(updateCutoutWalkSpeed(draft, v)))}
+                {sliderRow('Overhead swap (°)', cutout.rig.overheadSwapDeg, 30, 85, 1, 0, (v) => applyResult(updateCutoutRig(draft, { overheadSwapDeg: v })))}
+                {sliderRow('Tilt start (°)', cutout.rig.tiltStartDeg, 10, 70, 1, 0, (v) => applyResult(updateCutoutRig(draft, { tiltStartDeg: v })))}
+                {hexField('Shadow colour', cutout.rig.shadowColorHex, '#263A7A', (v) => applyResult(updateCutoutRig(draft, { shadowColorHex: v })))}
+                {hexField('Rim tint', cutout.rig.rimTintHex, '#F5D0B5', (v) => applyResult(updateCutoutRig(draft, { rimTintHex: v })))}
+                <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12.5px', marginBottom: '5px' }}>
+                  <input type="checkbox" checked={cutout.rig.proceduralFallback}
+                    onChange={(e) => applyResult(updateCutoutRig(draft, { proceduralFallback: e.target.checked }))} />
+                  <span>Procedural fallback shapes</span>
+                </label>
+              </section>
+            )}
+
+            {faceSection}
+
+            {vector && vector.animatableParts.length > 0 && (
+              <section data-testid="edit-asset-vector-parts">
+                <div style={sectionTitle}>Animatable parts</div>
+                {vector.animatableParts.map((part) => (
+                  <div key={part.partId} style={{ marginBottom: '8px' }}>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '4px' }}>
+                      <span className="m2m-mono" style={{ fontSize: '11px', minWidth: '110px' }}>{part.partId}</span>
+                      <input
+                        type="text"
+                        aria-label={`Label for ${part.partId}`}
+                        style={{ ...inputStyle, width: '150px' }}
+                        value={part.label}
+                        onChange={(e) => applyResult(updateVectorPart(draft, part.partId, { label: e.target.value }))}
+                      />
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', paddingLeft: '118px' }}>
+                      {(['x', 'y', 'scale', 'rotationDeg', 'opacity', 'vectorTrimEnd', 'fill'] as VectorAnimatableChannel[]).map((channel) => {
+                        const checked = part.animatableChannels.includes(channel);
+                        return (
+                          <label key={channel} style={{ display: 'inline-flex', gap: '4px', alignItems: 'center', fontSize: '11.5px' }}>
+                            <input
+                              type="checkbox"
+                              aria-label={`${part.partId} channel ${channel}`}
+                              checked={checked}
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? [...part.animatableChannels, channel]
+                                  : part.animatableChannels.filter((c) => c !== channel);
+                                applyResult(updateVectorPart(draft, part.partId, { animatableChannels: next }));
+                              }}
+                            />
+                            {channel}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </section>
+            )}
+
+            {(group || prop3d) && (
+              <section data-testid="edit-asset-material">
+                <div style={sectionTitle}>Material preset</div>
+                <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                  {materialOptions.map((preset) => {
+                    const active = (group?.defaultMaterial3d ?? prop3d?.material3d ?? 'pixarSoftClay') === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        data-testid={`edit-asset-material-${preset}`}
+                        className={`m2m-btn ${active ? 'm2m-btn-primary' : ''}`}
+                        style={{ fontSize: '11px', height: '26px', padding: '0 9px' }}
+                        onClick={() => applyResult(updatePropMaterial(draft, preset))}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize: '11px', color: 'var(--m2m-text-muted)', marginTop: '5px' }}>
+                  {prop3d
+                    ? 'Applied at hydration when a film layer does not pin its own material.'
+                    : 'Default material for parts that do not pin their own.'}
+                </div>
+              </section>
+            )}
+
+            {prop3d && (
+              <section data-testid="edit-asset-preflight-section">
+                <div style={sectionTitle}>Pre-Flight</div>
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  data-testid="edit-asset-preflight"
+                  style={{ fontSize: '12px' }}
+                  onClick={() => { void runPropPreflight(); }}
+                >
+                  Compile parametric script
+                </button>
+                {preflight.length > 0 && (
+                  <ul data-testid="edit-asset-preflight-results" style={{ margin: '6px 0 0', paddingLeft: '18px', fontSize: '12px' }}>
+                    {preflight.map((line, i) => <li key={i}>{line}</li>)}
+                  </ul>
+                )}
+              </section>
+            )}
+
+            {environment && (
+              <>
+                <section data-testid="edit-asset-atmosphere">
+                  <div style={sectionTitle}>Atmosphere FX</div>
+                  {(['rain', 'motes', 'lightShafts', 'portalDisc', 'puddles'] as AtmosphereFxKind[]).map((fx) => {
+                    const block = ((environment.inkShortProfile?.atmosphere ?? {}) as Record<string, { enabled?: boolean; opacity?: number } | undefined>)[fx];
+                    return (
+                      <div key={fx} style={{ display: 'grid', gridTemplateColumns: '150px 1fr 56px', gap: '8px', alignItems: 'center', marginBottom: '5px' }}>
+                        <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '12.5px' }}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Atmosphere ${fx}`}
+                            checked={Boolean(block?.enabled)}
+                            onChange={(e) => {
+                              applyResult(updateEnvironmentAtmosphere(draft, fx, { enabled: e.target.checked }));
+                              setEnvMessage(`Atmosphere “${fx}” ${e.target.checked ? 'on' : 'off'}.`);
+                            }}
+                          />
+                          <span>{fx}</span>
+                        </label>
+                        {fx !== 'portalDisc' ? (
+                          <input
+                            type="range" min={0} max={1} step={0.01}
+                            aria-label={`${fx} opacity`}
+                            value={block?.opacity ?? 0.35}
+                            onChange={(e) => applyResult(updateEnvironmentAtmosphere(draft, fx, { opacity: Number(e.target.value) }))}
+                          />
+                        ) : (
+                          <span style={{ fontSize: '11px', color: 'var(--m2m-text-muted)' }}>seeded disc</span>
+                        )}
+                        <span className="m2m-mono" style={{ fontSize: '11px' }}>{fx !== 'portalDisc' ? (block?.opacity ?? 0.35).toFixed(2) : ''}</span>
+                      </div>
+                    );
+                  })}
+                  {envMessage && <div style={{ fontSize: '11.5px', color: 'var(--m2m-text-secondary)' }} role="status">{envMessage}</div>}
+                </section>
+                {twoDPreviewDoc && (
+                  <section data-testid="edit-asset-env-2d">
+                    <div style={sectionTitle}>Environment 2D preview</div>
+                    <MiniStageThumbnail doc={twoDPreviewDoc} heightPx={200} />
+                  </section>
+                )}
+              </>
+            )}
+
             {issues.length > 0 && (
               <div data-testid="edit-asset-issues" style={{ fontSize: '12.5px', color: 'var(--m2m-danger-text)' }}>
                 <strong>Edit rejected:</strong>
@@ -750,10 +1150,10 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
             {!group && draft.kind !== 'char3d' && draft.kind !== 'cutout' && draft.kind !== 'prop3d' && (
               <div style={{ fontSize: '12.5px', color: 'var(--m2m-text-secondary)', lineHeight: 1.55 }}>
                 {draft.kind === 'vector'
-                  ? 'Vector part/colour bindings edit here now; the full VectorWorkbench canvas lands in Phase 2 PR 2.'
+                  ? 'Vector part labels and animatable channels edit above; the 2D preview (Dark/Light) renders the hydrated layers.'
                   : draft.kind === 'environment'
-                    ? 'Environment backdrops preview in the turntable when they carry 3D set parts. The Dark/Light + atmosphere studio lands in Phase 2 PR 2.'
-                    : 'Component Dark/Light preview arrives in Phase 2 PR 2; slot bindings above already edit the stored definition.'}
+                    ? 'Environment backdrops preview in the turntable when they carry 3D set parts, and as a 2D still below.'
+                    : 'Component slot bindings edit above; use the Dark/Light toggle to preview the component on both grounds.'}
               </div>
             )}
           </div>

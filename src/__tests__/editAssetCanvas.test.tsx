@@ -13,6 +13,12 @@ vi.mock('../stage/three/ThreeVolumetricStage', () => ({
   ThreeVolumetricStage: () => <div data-testid="turntable-stub" />,
 }));
 
+// Phase 2 PR 2: Pre-Flight compiles through the shared bridge — stub it so
+// the jsdom suite never spins a Worker.
+vi.mock('../parametric/sceneBridge', () => ({
+  compileParametric: async () => ({ ok: true, errors: [], warnings: [], issues: [], parts: [{ id: 'p1' }], logs: [] }),
+}));
+
 const REF = 'deskbot-studio/group3d/deskbot_mk1';
 
 const makePack = (): PackManifest =>
@@ -114,5 +120,91 @@ describe('EditAssetCanvas · group3d studio', () => {
     fireEvent.click(screen.getByTestId('edit-asset-save'));
     const variants = storedAsset()?.surfaceVariants as Array<{ variants: Record<string, { albedoSvg?: string }> }>;
     expect(variants[0].variants.calm.albedoSvg).toBe('<svg>new grin</svg>');
+  });
+});
+
+// ── Phase 2 PR 2 (v0.14.25): Character / Vector / Prop / Environment ────────
+
+const makeCharPack = (): PackManifest =>
+  packManifestSchema.parse({
+    id: 'hero-pack', name: 'Hero Pack', description: 'Heroes.', revision: 1,
+    assets: [{ id: 'hero', kind: 'char3d', name: 'Hero', description: 'Hero.', revision: 1, rig: {} }],
+  });
+
+const makeVectorPack = (): PackManifest =>
+  packManifestSchema.parse({
+    id: 'v-pack', name: 'V Pack', description: 'Vectors.', revision: 1,
+    assets: [{
+      id: 'logo', kind: 'vector', name: 'Logo', description: 'Logo.', revision: 1,
+      layers: [{ id: 'l1', kind: 'shape' }],
+      animatableParts: [{ partId: 'mark', label: 'Mark', animatableChannels: ['opacity'] }],
+    }],
+  });
+
+const makePropPack = (): PackManifest =>
+  packManifestSchema.parse({
+    id: 'p-pack', name: 'Prop Pack', description: 'Props.', revision: 1,
+    assets: [{
+      id: 'lamp', kind: 'prop3d', name: 'Lamp', description: 'Lamp.', revision: 1,
+      sourceKind: 'parametricScript', parametricScript: 'return { parts: [] };',
+      exposedParams: [{ name: 'glow', label: 'Glow', defaultValue: 0.5, min: 0, max: 1, step: 0.05 }],
+    }],
+  });
+
+const makeEnvPack = (): PackManifest =>
+  packManifestSchema.parse({
+    id: 'e-pack', name: 'Env Pack', description: 'Environments.', revision: 1,
+    assets: [{ id: 'courtyard', kind: 'environment', name: 'Courtyard', description: 'Env.', revision: 1, inkShortProfile: { atmosphere: { rain: { enabled: false, opacity: 0.35 } } } }],
+  });
+
+describe('EditAssetCanvas · PR 2 studios', () => {
+  it('Character Studio: proportions slider saves through validated ops', async () => {
+    installPack(makeCharPack());
+    render(<EditAssetCanvas pack={makeCharPack()} assetRef="hero-pack/char3d/hero" onClose={() => undefined} />);
+    expect(screen.getByTestId('edit-asset-character-studio')).toBeTruthy();
+    expect(screen.getByTestId('edit-asset-face')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Heights (m)'), { target: { value: '2.4' } });
+    fireEvent.change(screen.getByLabelText('Hair style'), { target: { value: 'bob' } });
+    fireEvent.click(screen.getByTestId('edit-asset-save'));
+    const hero = getInstalledPack('hero-pack')?.assets.find((a) => a.id === 'hero') as unknown as { rig: { proportions: { height: number }; hair: { style: string } } };
+    expect(hero.rig.proportions.height).toBe(2.4);
+    expect(hero.rig.hair.style).toBe('bob');
+  });
+
+  it('Vector: 2D preview + Dark/Light toggle + channel toggles save', async () => {
+    installPack(makeVectorPack());
+    render(<EditAssetCanvas pack={makeVectorPack()} assetRef="v-pack/vector/logo" onClose={() => undefined} />);
+    expect(screen.getByTestId('edit-asset-vector-parts')).toBeTruthy();
+    expect(screen.getByTestId('edit-asset-2d-mode')).toBeTruthy();
+    expect(await screen.findByTestId('edit-asset-2d-preview')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('mark channel x'));
+    fireEvent.change(screen.getByLabelText('Label for mark'), { target: { value: 'Brand mark' } });
+    fireEvent.click(screen.getByTestId('edit-asset-save'));
+    const logo = getInstalledPack('v-pack')?.assets.find((a) => a.id === 'logo') as unknown as { animatableParts: Array<{ label: string; animatableChannels: string[] }> };
+    expect(logo.animatableParts[0].label).toBe('Brand mark');
+    expect(logo.animatableParts[0].animatableChannels).toContain('x');
+  });
+
+  it('Prop Studio: material swatches save and Pre-Flight reports compiled parts', async () => {
+    installPack(makePropPack());
+    render(<EditAssetCanvas pack={makePropPack()} assetRef="p-pack/prop3d/lamp" onClose={() => undefined} />);
+    expect(screen.getByTestId('edit-asset-material')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('edit-asset-material-frostedGlass'));
+    fireEvent.click(screen.getByTestId('edit-asset-preflight'));
+    expect(await screen.findByTestId('edit-asset-preflight-results')).toBeTruthy();
+    expect(screen.getByTestId('edit-asset-preflight-results').textContent).toContain('Pre-Flight OK');
+    fireEvent.click(screen.getByTestId('edit-asset-save'));
+    const lamp = getInstalledPack('p-pack')?.assets.find((a) => a.id === 'lamp') as unknown as { material3d?: string };
+    expect(lamp.material3d).toBe('frostedGlass');
+  });
+
+  it('Environment: atmosphere toggles + 2D preview save', async () => {
+    installPack(makeEnvPack());
+    render(<EditAssetCanvas pack={makeEnvPack()} assetRef="e-pack/environment/courtyard" onClose={() => undefined} />);
+    expect(screen.getByTestId('edit-asset-atmosphere')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Atmosphere rain'));
+    fireEvent.click(screen.getByTestId('edit-asset-save'));
+    const env = getInstalledPack('e-pack')?.assets.find((a) => a.id === 'courtyard') as unknown as { inkShortProfile?: { atmosphere?: { rain?: { enabled?: boolean } } } };
+    expect(env.inkShortProfile?.atmosphere?.rain?.enabled).toBe(true);
   });
 });

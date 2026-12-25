@@ -15,6 +15,7 @@ import {
   gltfHeroRigSchema,
   group3dPartSchema,
   inkShortProfileSchema,
+  material3dPresetSchema,
   rigFaceSchema,
 } from './motionDoc';
 
@@ -213,6 +214,8 @@ export const prop3dAssetSchema = assetMetaBaseSchema.extend({
   glbRelativePath: z.string().max(260).optional(),
   gltfHeroRig: gltfHeroRigSchema.optional(),
   exposedParams: z.array(prop3dParamSchema).max(16).default([]),
+  /** Phase 2 PR 2 (v0.14.25): authored material preset for the Prop Studio swatch picker. */
+  material3d: material3dPresetSchema.optional(),
 });
 export type Prop3dAsset = z.infer<typeof prop3dAssetSchema>;
 

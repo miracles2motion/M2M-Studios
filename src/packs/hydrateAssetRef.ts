@@ -314,6 +314,26 @@ function materializeCutoutCarrier(carrier: StageLayer, asset: CutoutAsset, overr
   return carrier;
 }
 
+/**
+ * Substitute a `prop3d` parametric script exactly as hydration does
+ * (`{{param}}` → number, `{{slotId}}` → resolved hex). Exported for the
+ * Phase 2 Prop Studio Pre-Flight indicator so the checked script is the
+ * same string the renderer will compile.
+ */
+export function substitutePropScript(asset: Prop3dAsset, overrides: StageLayer['assetOverrides'], ctx: HydrationContext): string {
+  let script = asset.parametricScript ?? '';
+  const values = overrides?.paramValues ?? {};
+  for (const param of asset.exposedParams ?? []) {
+    const value = values[param.name] ?? param.defaultValue;
+    script = script.split(`{{${param.name}}}`).join(String(value));
+  }
+  for (const slot of asset.colorSlots ?? []) {
+    const hex = resolveSlotValue(slot, overrides?.colorSlots?.[slot.slotId], ctx);
+    if (hex) script = script.split(`{{${slot.slotId}}}`).join(hex);
+  }
+  return script;
+}
+
 function materializeExtraLayers(carrier: StageLayer, rawLayers: unknown[], overrides: StageLayer['assetOverrides']): StageLayer[] {
   const out: StageLayer[] = [];
   rawLayers.forEach((raw, index) => {
@@ -373,24 +393,16 @@ export function hydrateAssetRef(layer: StageLayer, registry: PackRegistry, ctx: 
       carrier.kind = 'model3d';
       if (asset.sourceKind === 'parametricScript') {
         carrier.assembly3d = 'ParametricScript3D';
-        let script = asset.parametricScript ?? '';
-        const values = overrides?.paramValues ?? {};
-        for (const param of asset.exposedParams ?? []) {
-          const value = values[param.name] ?? param.defaultValue;
-          script = script.split(`{{${param.name}}}`).join(String(value));
-        }
-        // Color slots as {{slotId}} script tokens resolve to hex when pinned/overridden.
-        for (const slot of asset.colorSlots ?? []) {
-          const hex = resolveSlotValue(slot, overrides?.colorSlots?.[slot.slotId], ctx);
-          if (hex) script = script.split(`{{${slot.slotId}}}`).join(hex);
-        }
-        carrier.parametricScript3d = script;
+        carrier.parametricScript3d = substitutePropScript(asset, overrides, ctx);
+        if (asset.material3d && !carrier.material3d) carrier.material3d = asset.material3d as StageLayer['material3d'];
       } else if (asset.sourceKind === 'group3d') {
         carrier.assembly3d = 'Group3D';
         carrier.parts3d = materializeGroup3dParts(asset, overrides, ctx);
+        if (asset.material3d && !carrier.material3d) carrier.material3d = asset.material3d as StageLayer['material3d'];
         if (overrides?.explodeProgress !== undefined) carrier.explodeProgress = overrides.explodeProgress;
       } else {
         carrier.assembly3d = 'CustomGlb';
+        if (asset.material3d && !carrier.material3d) carrier.material3d = asset.material3d as StageLayer['material3d'];
         if (asset.gltfHeroRig) carrier.gltfHeroRig = clone(asset.gltfHeroRig);
         // glbDataUrl resolves from the Pack `.zip` binaries (v0.14.23);
         // without a payload the layer renders as an empty CustomGlb (placeholder-safe).
@@ -435,6 +447,36 @@ export function hydrateAssetRef(layer: StageLayer, registry: PackRegistry, ctx: 
     default:
       return null;
   }
+}
+
+export interface OutdatedPackPin {
+  packId: string;
+  packName?: string;
+  /** The pin currently declared by the project. */
+  minRevision: number;
+  /** The newer revision now installed in the library. */
+  installedRevision: number;
+}
+
+/**
+ * Phase 2 PR 2 (v0.14.25): declared `minRevision` pins that lag the
+ * installed pack revision. Non-destructive sync candidates — the editor
+ * offers to raise the pins; hydration itself never requires it (only
+ * missing/too-old installs fall back to placeholders).
+ */
+export function outdatedPackPins(
+  doc: { packDependencies?: PackDependency[] },
+  registry: PackRegistry,
+): OutdatedPackPin[] {
+  const pins: OutdatedPackPin[] = [];
+  for (const dep of doc.packDependencies ?? []) {
+    if (dep.minRevision === undefined) continue;
+    const installed = registry.get(dep.packId);
+    if (installed && installed.revision > dep.minRevision) {
+      pins.push({ packId: dep.packId, packName: dep.packName, minRevision: dep.minRevision, installedRevision: installed.revision });
+    }
+  }
+  return pins;
 }
 
 /** All layers in a doc that reference a given pack (for the sync banner). */
