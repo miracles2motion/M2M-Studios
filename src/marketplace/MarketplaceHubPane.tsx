@@ -1,16 +1,27 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
-import { compileOpenUiDesignSystem } from './openUiCompiler';
 import { M2M_CREATE_SKILL_GUIDE_MD } from './skillAuthoringGuide';
+import { M2M_CREATE_PACK_GUIDE_MD } from '../packs/packAuthoringGuide';
 import { SkillArtworkPreview } from './SkillArtworkPreview';
 import { SkillDetailSheet } from './SkillDetailSheet';
+import { PackImportReviewModal, type PackImportConfirmMode } from './PackImportReviewModal';
+import { PackLibraryPane } from './PackLibraryPane';
 import { pickReadableInk } from './wcagContrast';
 import type { SkillImportDiagnostics, TasteSkillSpec } from './tasteSkillTypes';
 import { availableSkillId, getLibrarySkillById, getSkillById, listMarketplaceSkills, listLibrarySkills, removeSkillFromLibrary, saveSkillToLibrary, toggleStarSkill, skillRevisionKey } from './tasteSkillsRegistry';
-import { isSkillPackageJson } from './skillImport';
-import { compileTasteSkillImport } from './skillImport';
 import { useSkillDeleteConfirmation } from './SkillDeleteConfirmation';
 import { CopyDiagnosticsButton } from '../shell/CopyDiagnosticsButton';
+import { importFilesUnified, readImportFiles } from '../packs/packImport';
+import { getInstalledPack, installPack, listInstalledPacks, PACKS_CHANGED_EVENT, removePack } from '../packs/packStore';
+import type { PackParseIssue } from '../packs/packMarkdownIO';
+import type { PackManifest } from '../types/packSchema';
+
+interface PendingPackImport {
+  manifest: PackManifest;
+  issues: PackParseIssue[];
+  binaries: Record<string, string>;
+  sourceLabel: string;
+}
 
 export type MarketplaceFilterId = 'all' | '2d-editorial-ui' | '2d-3d-hybrid' | 'os-design-systems';
 
@@ -20,18 +31,27 @@ export interface MarketplaceHubPaneProps {
 
 export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInNewFilm }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [subTab, setSubTab] = useState<'discover' | 'library'>('discover');
+  const [subTab, setSubTab] = useState<'discover' | 'library' | 'packs'>('discover');
   const [filter, setFilter] = useState<MarketplaceFilterId>('all');
   const [revision, setRevision] = useState(0);
   const [selectedSkill, setSelectedSkill] = useState<TasteSkillSpec | null>(null);
   const [importNotice, setImportNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [importDiagnostics, setImportDiagnostics] = useState<SkillImportDiagnostics | null>(null);
   const [pendingImport, setPendingImport] = useState<TasteSkillSpec | null>(null);
+  const [pendingPack, setPendingPack] = useState<PendingPackImport | null>(null);
   const [pendingTargetRevision, setPendingTargetRevision] = useState<string | undefined>();
   const importRequest = useRef(0);
 
+  // Pack library changes made elsewhere (missing-pack banner) refresh this pane live.
+  useEffect(() => {
+    const onPacksChanged = () => setRevision((r) => r + 1);
+    window.addEventListener(PACKS_CHANGED_EVENT, onPacksChanged);
+    return () => window.removeEventListener(PACKS_CHANGED_EVENT, onPacksChanged);
+  }, []);
+
   const marketplaceSkills = useMemo(() => listMarketplaceSkills(), [revision, subTab]);
   const librarySkills = useMemo(() => listLibrarySkills(), [revision, subTab]);
+  const installedPacks = useMemo(() => listInstalledPacks(), [revision, subTab]);
   const libraryIds = useMemo(() => new Set(librarySkills.map((s) => s.id)), [librarySkills]);
   const isCatalogEmpty = subTab === 'library' ? librarySkills.length === 0 : marketplaceSkills.length === 0;
 
@@ -86,31 +106,46 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
     setImportNotice({ kind: 'ok', text: `Imported "${saved.name}" (${saved.components.length} components) into My Library${saved.id !== compiled.id ? ` as ${saved.id}` : ''}.` });
   };
 
+  const confirmPackImport = (mode: PackImportConfirmMode) => {
+    if (!pendingPack) return;
+    const outcome = installPack(pendingPack.manifest, {
+      mode: mode === 'install' ? undefined : mode,
+      binaries: pendingPack.binaries,
+    });
+    setPendingPack(null);
+    refresh();
+    setSubTab('packs');
+    setImportNotice({
+      kind: 'ok',
+      text: `${outcome.mode === 'updated' ? 'Updated' : outcome.mode === 'copied' ? 'Imported as copy' : 'Installed'} pack "${outcome.saved.name}" (${outcome.saved.id} r${outcome.saved.revision}, ${outcome.saved.assets.length} assets) into the Pack Library. Films referencing it now hydrate live.`,
+    });
+  };
+
   const handleImportFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
+    const fileList = e.target.files;
     e.target.value = '';
-    if (files.length === 0) return;
+    if (!fileList || fileList.length === 0) return;
     const request = ++importRequest.current;
     try {
-      setImportNotice(null); setImportDiagnostics(null); setPendingImport(null);
-      const read = await Promise.all(files.map(async (file) => ({ file, text: await file.text() })));
+      setImportNotice(null); setImportDiagnostics(null); setPendingImport(null); setPendingPack(null);
+      const inputs = await readImportFiles(fileList);
       if (request !== importRequest.current) return;
-      const md = read.find(({ file }) => /\.(md|markdown|txt)$/i.test(file.name));
-      const json = read.filter(({ file }) => /\.json$/i.test(file.name)).map(({ file, text }) => ({ file, data: JSON.parse(text) as unknown }));
-      const isOpenUi = (entry: typeof json[number]) => Boolean(entry.data && typeof entry.data === 'object' && !Array.isArray(entry.data) && (entry.data as Record<string, unknown>).openuiTheme);
-      const isKit = (entry: typeof json[number]) => Array.isArray(entry.data) || /components\.json$/i.test(entry.file.name) && !isOpenUi(entry);
-      const kit = json.find(isKit);
-      const full = json.find((entry) => entry !== kit && isSkillPackageJson(entry.data));
-      const openUiEntry = json.find(isOpenUi);
-      let compiled: TasteSkillSpec;
-      if (md) compiled = compileTasteSkillImport({ markdown: md.text, filename: md.file.name, packageJson: full?.data, componentsJson: kit?.data }).skill;
-      else if (openUiEntry) { const openui = compileOpenUiDesignSystem(openUiEntry.data, json.find((entry) => entry !== openUiEntry)?.data); compiled = { ...openui, diagnostics: compileTasteSkillImport({ packageJson: openui }).diagnostics }; }
-      else if (full || kit) compiled = compileTasteSkillImport({ packageJson: full?.data ?? kit?.data, componentsJson: kit && kit !== full ? kit.data : undefined, filename: (full ?? kit)!.file.name }).skill;
-      else if (json.length) {
-        const openui = compileOpenUiDesignSystem(json[0].data, json[1]?.data);
-        compiled = { ...openui, diagnostics: compileTasteSkillImport({ packageJson: openui }).diagnostics };
-      } else compiled = compileTasteSkillImport({ markdown: read[0].text, filename: read[0].file.name }).skill;
-      setImportDiagnostics(compiled.diagnostics ?? null);
+      // Unified intake: .pack.md / .zip → pack review; .SKILL.md / skill.json pair /
+      // openui-1.0 JSON → the established Skill compile + collision flow.
+      const result = await importFilesUnified(inputs);
+      if (request !== importRequest.current) return;
+      if (result.kind === 'error') {
+        const detail = result.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message).join('\n');
+        setImportNotice({ kind: 'error', text: detail ? `${result.message}\n${detail}` : result.message });
+        return;
+      }
+      if (result.kind === 'pack') {
+        setPendingPack({ manifest: result.manifest, issues: result.issues, binaries: result.binaries, sourceLabel: result.sourceLabel });
+        setImportNotice({ kind: 'ok', text: `Pack "${result.manifest.name}" detected — review what's inside, then install, update, or copy.` });
+        return;
+      }
+      const compiled = result.skill;
+      setImportDiagnostics(result.diagnostics);
       if (compiled.diagnostics?.errors.length) {
         setPendingTargetRevision(skillRevisionKey(getSkillById(compiled.id)));
         setPendingImport(compiled);
@@ -122,7 +157,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
       } else finishImport(compiled);
     } catch (err) {
       if (request !== importRequest.current) return;
-      setImportNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to import Skill or OpenUI JSON.' });
+      setImportNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to import Skill, Pack, or OpenUI JSON.' });
     }
   };
 
@@ -140,10 +175,10 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
       <input
         ref={fileInputRef}
         data-testid="skill-import-input"
-        aria-label="Import Skill or Design System files"
+        aria-label="Import Skill, Pack, or Design System files (.pack.md, .zip, .SKILL.md, skill.json + components.json, openui-1.0 JSON)"
         type="file"
         multiple
-        accept=".md,.markdown,.txt,.json,application/json,text/markdown"
+        accept=".md,.markdown,.txt,.json,.zip,application/json,text/markdown,application/zip"
         style={{ display: 'none' }}
         onChange={(e) => void handleImportFiles(e)}
       />
@@ -207,6 +242,16 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
             >
               My Library ({librarySkills.length})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'packs'}
+              className={`m2m-btn ${subTab === 'packs' ? 'm2m-btn-primary' : 'm2m-btn-ghost'}`}
+              style={{ height: '28px', padding: '0 12px', fontSize: '12px' }}
+              onClick={() => setSubTab('packs')}
+            >
+              Packs ({installedPacks.length})
+            </button>
           </div>
 
           <button
@@ -233,15 +278,37 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
           <button
             type="button"
             className="m2m-btn"
+            data-testid="download-pack-authoring-guide"
+            style={{ height: '34px', padding: '0 12px', fontSize: '12px' }}
+            onClick={() => {
+              const blob = new Blob([M2M_CREATE_PACK_GUIDE_MD], { type: 'text/markdown;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'm2m-create-a-pack-guide.md';
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}
+            title="Download a self-contained guide you can paste into any LLM to design your own M2M Pack (.pack.md / .zip)"
+          >
+            <Download size={13} /> Pack Guide (.md)
+          </button>
+
+          <button
+            type="button"
+            className="m2m-btn"
             style={{ height: '34px', padding: '0 12px', fontSize: '12px' }}
             onClick={() => fileInputRef.current?.click()}
           >
-            <Upload size={13} /> + Import Skill / Design System JSON
+            <Upload size={13} /> + Import Skill / Pack
           </button>
         </div>
       </div>
 
       {/* Filter Pills */}
+      {subTab !== 'packs' && (
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
         {(
           [
@@ -271,6 +338,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
           </button>
         ))}
       </div>
+      )}
 
       {/* Import feedback banner */}
       {importNotice && (
@@ -336,8 +404,20 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
         </details>
       )}
 
-      {/* Skill Cards Grid */}
-      {visibleSkills.length === 0 ? (
+      {/* Packs Library */}
+      {subTab === 'packs' ? (
+        <PackLibraryPane
+          packs={installedPacks}
+          onRemovePack={(packId) => {
+            const removed = getInstalledPack(packId);
+            removePack(packId);
+            refresh();
+            setImportNotice({ kind: 'ok', text: `Removed pack "${removed?.name ?? packId}" from the Pack Library. Films referencing it now show Smart Placeholders.` });
+          }}
+          onImportClick={() => fileInputRef.current?.click()}
+          onNotice={(kind, text) => setImportNotice({ kind, text })}
+        />
+      ) : visibleSkills.length === 0 ? (
         <div
           className="m2m-card"
           style={{
@@ -367,7 +447,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
               className="m2m-btn m2m-btn-primary"
               onClick={() => fileInputRef.current?.click()}
             >
-              Import a Skill
+              + Import Skill / Pack
             </button>
           )}
         </div>
@@ -555,6 +635,18 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
             );
           })}
         </div>
+      )}
+
+      {pendingPack && (
+        <PackImportReviewModal
+          manifest={pendingPack.manifest}
+          issues={pendingPack.issues}
+          binariesCount={Object.keys(pendingPack.binaries).length}
+          existing={getInstalledPack(pendingPack.manifest.id) ?? null}
+          sourceLabel={pendingPack.sourceLabel}
+          onConfirm={confirmPackImport}
+          onCancel={() => setPendingPack(null)}
+        />
       )}
 
       {selectedSkill && (

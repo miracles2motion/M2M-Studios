@@ -2,7 +2,7 @@
  * @m2m-studio/mcp-server — official MCP surface for M2M Studio (proposal Part 3.2).
  *
  * Canonical catalog (1:1 parity with the in-app Co-Director tools):
- *   15 tools · 6 resources · 4 prompts
+ *   15 tools · 7 resources · 5 prompts
  * Dual transports: stdio (default) and Streamable HTTP (POST /mcp, session-aware).
  *
  * Zero dependencies beyond the official Model Context Protocol SDK: the server
@@ -512,7 +512,7 @@ export async function createM2MServer(): Promise<McpServer> {
     },
   );
 
-  // ── 6 canonical resources ────────────────────────────────────────────
+  // ── 7 canonical resources ────────────────────────────────────────────
   server.registerResource(
     'project-current',
     'm2m://project/current.json',
@@ -542,6 +542,13 @@ export async function createM2MServer(): Promise<McpServer> {
   );
 
   server.registerResource(
+    'docs-pack-guide',
+    'm2m://docs/create-a-pack-guide.md',
+    { title: 'Create-a-pack guide', description: 'The official Pack v1 + Skill v3 authoring guide: assetRef contracts, colour slots, .pack.md/.zip bundles (versioned with the release).', mimeType: 'text/markdown' },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: readWorkspaceFile('public/docs/m2m-create-a-pack-guide.md') }] }),
+  );
+
+  server.registerResource(
     'skills-index',
     'm2m://skills/index.json',
     { title: 'Skill index', description: 'All installed Taste Skills (id, name, version).', mimeType: 'application/json' },
@@ -568,7 +575,7 @@ export async function createM2MServer(): Promise<McpServer> {
     },
   );
 
-  // ── 4 canonical prompts ──────────────────────────────────────────────
+  // ── 5 canonical prompts ──────────────────────────────────────────────
   server.registerPrompt(
     'create-motion-film',
     { title: 'Create a motion film', description: 'Draft a full implementation plan for an object-agnostic motion film.', argsSchema: { brief: z.string().describe('Subject + visual thesis'), filmLength: z.string().default('30 seconds') } },
@@ -598,6 +605,17 @@ export async function createM2MServer(): Promise<McpServer> {
       messages: [{
         role: 'user' as const,
         content: { type: 'text' as const, text: `Reflow the current film to 9:16 using reflowFilmOrientation (single undo step, full recompile, clamp reports). Preserve every beat's meaning, narration and skill DNA.${note ? ` Owner note: ${note}` : ''}` },
+      }],
+    }),
+  );
+
+  server.registerPrompt(
+    'create-a-pack',
+    { title: 'Create a Pack (Pack v1)', description: 'Author a portable Pack bundle: 0..1 Skill (v3 look-dev/camera/audio) + reusable assets referenced by assetRef.', argsSchema: { packName: z.string().describe('Universe name, e.g. Deskbot Studio'), assets: z.string().default('').describe('Comma-separated asset ideas with kinds, e.g. "group3d hero robot, prop3d coffee mug"') } },
+    ({ packName, assets }) => ({
+      messages: [{
+        role: 'user' as const,
+        content: { type: 'text' as const, text: `Author Pack "${packName.trim() || '(unnamed pack)'}" at Pack v1${assets.trim() ? ` with assets: ${assets.trim()}` : ''}. Read m2m://docs/create-a-pack-guide.md first. Rules: one m2m-asset:<kind>:<id> fence per asset (kinds: group3d, char3d, vector, prop3d, component, cutout, environment); geometrySegments >= 8 on every 3D part; pinned identity hex vs {{palette.*}} tokens in colorSlots; films reference assets by assetRef (<packId>/<kind>/<assetId>) + assetOverrides only — never duplicate geometry; binaries travel in a .zip as relative paths, never base64 in Markdown; deterministic (no Math.random/Date.now).` },
       }],
     }),
   );

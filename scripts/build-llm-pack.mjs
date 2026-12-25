@@ -251,6 +251,9 @@ function buildGeneratedEnumIndex() {
   const schemaPath = path.resolve('src/types/motionDoc.ts');
   if (!fs.existsSync(schemaPath)) return null;
   const src = readLf(schemaPath);
+  // Pack v1 (v0.14.23): asset kinds/colour binding live in packSchema.ts.
+  const packSchemaPath = path.resolve('src/types/packSchema.ts');
+  const packSrc = fs.existsSync(packSchemaPath) ? readLf(packSchemaPath) : '';
   const fieldEnum = (field, scope = src) => {
     const m = scope.match(new RegExp(`${field}:\\s*z\\.enum\\(\\[([^\\]]+)\\]\\)`));
     return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : null;
@@ -313,6 +316,10 @@ function buildGeneratedEnumIndex() {
     // Layer 2 (v0.14.19+): face expressions + the 34 canonical rig bones.
     faceExpression: extractEnumValues(src, 'faceExpressionSchema'),
     canonicalBoneName: extractEnumValues(src, 'canonicalBoneNameSchema'),
+    // Pack v1 (v0.14.22+): asset kinds, colour binding mode, prop3d source kinds.
+    assetKind: extractEnumValues(packSrc, 'assetKindSchema'),
+    colorBindingMode: extractEnumValues(packSrc, 'colorBindingModeSchema'),
+    prop3dSourceKind: fieldEnum('sourceKind', packSrc),
     layerEasing: extractEnumValues(src, 'layerEasingSchema'),
     // v0.14.5: named schema (same lockstep idiom as envPreset) so Appendix A
     // follows assembly3dSchema wherever it lives in the validator file.
@@ -543,6 +550,7 @@ const manifestFiles = [
   'docs/m2m-sample-project.txt',
   'docs/m2m-schema-skeleton.txt',
   'docs/m2m-small-model-guide.txt',
+  'docs/m2m-create-a-pack-guide.md',
   'docs/examples/golden/index.txt',
   'docs/examples/point-cloud-storyboard.json',
   'docs/skills/index.json',

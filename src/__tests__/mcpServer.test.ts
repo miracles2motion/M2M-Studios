@@ -1,7 +1,7 @@
 /**
  * MCP Server G7 verification (proposal Part 3.2):
- *  - in-memory transport: canonical 15 tools (13 Co-Director parity + 2 Wave 2 infra) + 6 resources + 4 prompts
- *  - resources/read: current.json, storyboard.png, llms-full.txt, create-a-skill-guide.md
+ *  - in-memory transport: canonical 15 tools (13 Co-Director parity + 2 Wave 2 infra) + 7 resources + 5 prompts
+ *  - resources/read: current.json, storyboard.png, llms-full.txt, create-a-skill-guide.md, create-a-pack-guide.md
  *  - live round-trips: composeBeatsFromSceneTrees, reflowFilmOrientation, traceImageToVectors
  *  - LLM-backed tools return explicit requiresStudioSession envelopes
  *  - Streamable HTTP (POST /mcp) end-to-end with the official SDK client
@@ -34,7 +34,7 @@ const EXPECTED_TOOLS = [
   'shrinkPreviewImage',
 ].sort();
 
-const EXPECTED_PROMPTS = ['create-motion-film', 'create-taste-skill-v21', 'reflow-to-vertical-9x16', 'critique-storyboard'].sort();
+const EXPECTED_PROMPTS = ['create-motion-film', 'create-taste-skill-v21', 'reflow-to-vertical-9x16', 'critique-storyboard', 'create-a-pack'].sort();
 
 const MINIMAL_TREE = {
   node: 'StageRoot',
@@ -79,10 +79,11 @@ describe('MCP server (G7)', () => {
     expect(MCP_SERVER_VERSION).toBe(rootVersion);
   });
 
-  it('exposes 6 canonical resources and reads the four G7 documents', async () => {
+  it('exposes 7 canonical resources and reads the four G7 documents', async () => {
     const resources = await client.listResources();
     const uris = resources.resources.map((resource) => resource.uri);
     const statics = [
+      'm2m://docs/create-a-pack-guide.md',
       'm2m://docs/create-a-skill-guide.md',
       'm2m://docs/llms-full.txt',
       'm2m://project/current.json',
@@ -102,6 +103,9 @@ describe('MCP server (G7)', () => {
     expect(rtext(llmsFull).length).toBeGreaterThan(10_000);
     const guide = await client.readResource({ uri: 'm2m://docs/create-a-skill-guide.md' });
     expect(rtext(guide)).toContain('Skill');
+    const packGuide = await client.readResource({ uri: 'm2m://docs/create-a-pack-guide.md' });
+    expect(rtext(packGuide)).toContain('assetRef');
+    expect(rtext(packGuide)).toContain('Smart Placeholder');
     const index = await client.readResource({ uri: 'm2m://skills/index.json' });
     expect(JSON.parse(rtext(index)).skills.length).toBeGreaterThan(0);
     // templated skill package resource
@@ -111,12 +115,15 @@ describe('MCP server (G7)', () => {
     expect(JSON.parse(rtext(skillPkg)).id).toBe(firstId);
   });
 
-  it('exposes 4 canonical prompts and renders them', async () => {
+  it('exposes 5 canonical prompts and renders them', async () => {
     const prompts = await client.listPrompts();
     expect(prompts.prompts.map((prompt) => prompt.name).sort()).toEqual(EXPECTED_PROMPTS);
     const rendered = await client.getPrompt({ name: 'create-motion-film', arguments: { brief: 'A watch explainer' } });
     expect(rendered.messages[0]).toMatchObject({ role: 'user' });
     expect(JSON.stringify(rendered.messages[0])).toContain('A watch explainer');
+    const packPrompt = await client.getPrompt({ name: 'create-a-pack', arguments: { packName: 'Deskbot Studio', assets: 'group3d hero robot' } });
+    expect(JSON.stringify(packPrompt.messages[0])).toContain('Deskbot Studio');
+    expect(JSON.stringify(packPrompt.messages[0])).toContain('assetRef');
     const reflow = await client.getPrompt({ name: 'reflow-to-vertical-9x16', arguments: {} });
     expect(JSON.stringify(reflow.messages[0])).toContain('9:16');
   });

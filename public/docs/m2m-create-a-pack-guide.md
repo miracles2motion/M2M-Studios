@@ -1,0 +1,255 @@
+# M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
+
+Guide version: v0.14.23 · Pack v1 authoring · State this version first.
+
+> Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a `.pack.md` file (or `.zip` bundle) and click **`+ Import Skill / Pack`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
+
+---
+
+## 1. Skill vs Asset vs Pack — the three layers
+
+M2M separates a **Creative Universe System** into three layers that evolve independently:
+
+| Layer | What it is | Lives in |
+| --- | --- | --- |
+| **Skill** (rules) | Palette, typography, motion signature, look-dev, camera grammar, audio identity, anti-slop bans — the *taste* | `m2m-skill` fence (optional) |
+| **Asset** (geometry) | A character, prop, vector illustration, UI component, cut-out sheet, or environment set | one `m2m-asset:<kind>:<id>` fence per asset |
+| **Pack** (bundle) | 0..1 Skill + 0..N Assets + optional binary payloads, in one portable `.pack.md` / `.zip` | the whole file |
+
+- Start with a **Skill** when you only need look-dev rules (see the Create-a-Skill guide).
+- Graduate to a **Pack** the moment a film must *reference reusable geometry* — a hero robot, a mascot, a HUD kit — from many beats without copying its definition into every film.
+- Films never copy asset geometry. A layer stores only:
+  - `assetRef`: `"<packId>/<kind>/<assetId>"` — the address.
+  - `assetOverrides`: per-beat tweaks (pose, colour slots, expression…) — the *difference* from the asset's defaults.
+
+This is the golden rule of Packs: **reference, never duplicate.** The same installed asset hydrates identically in the live Stage, in video export, and in the CLI — 100% deterministic, object-agnostic, no clocks, no `Math.random`.
+
+## 2. Anatomy of a `.pack.md`
+
+A pack is ordinary Markdown a human (or LLM) can read and edit, with machine blocks sheathed in fenced JSON:
+
+```markdown
+---
+packVersion: "1.0"
+id: deskbot-studio
+name: Deskbot Studio
+revision: 3
+dimensionProfile: 2d+3d
+description: A friendly desk-robot universe with one hero, two props and a studio set.
+includes:
+  skill: true
+  assets:
+    - group3d/deskbot_mk1
+    - prop3d/coffee_mug
+    - environment/studio_desk
+---
+
+# M2M Pack: Deskbot Studio
+
+## 1. Director's Skill Rules & Look-Dev Lock
+- **3D Look-Dev:** toneMapping: "agx", lightingRig: "softboxCyclorama".
+- **Palette:** accent #6A3FD0, surface #F6F5F0.
+- **Anti-Slop Bans:** never duplicate asset geometry; pinned identity colours stay pinned.
+
+## 2. Asset Control Catalog (Use `assetRef` — Never Duplicate Geometry)
+- `deskbot-studio/group3d/deskbot_mk1` (**group3d**, 9 parts): ...
+  - `colorSlots`: `shell` (#FF8A3D pinned), `screen` ({{palette.accent}})
+  - `posePresets`: `idle`, `wave`
+  - `accessories`: `hat` (true)
+
+## 3. Film Usage (assetRef)
+​```json
+{ "packDependencies": [{ "packId": "deskbot-studio", "minRevision": 3 }],
+  "beats": [{ "id": "b1", "durationSec": 4, "layers": [
+    { "id": "hero", "kind": "model3d", "x": 50, "y": 55, "widthPct": 55,
+      "assetRef": "deskbot-studio/group3d/deskbot_mk1",
+      "assetOverrides": { "pose": "wave" } } ] } ] }
+​```
+
+<!-- ===== M2M MACHINE SOURCE OF TRUTH (STRIPPED IN LEAN DIRECTOR VIEW) ===== -->
+
+​```json m2m-skill
+{ ... Skill v3 payload ... }
+​```
+
+​```json m2m-asset:group3d:deskbot_mk1
+{ ... Group3D asset definition ... }
+​```
+```
+
+Rules:
+
+- Frontmatter is strict YAML. `packVersion` must be `"1.0"`. `id` is a kebab slug (`^[a-z0-9][a-z0-9-]*$`).
+- The `m2m-skill` fence (optional) holds the Skill payload as JSON.
+- Each asset fence is ` ```json m2m-asset:<kind>:<id> ` and its JSON `kind`/`id` **must match the fence header** — mismatches are reported and skipped.
+- **Never embed base64 in Markdown.** Binary payloads (GLB, textures) travel in a `.zip` bundle listed under frontmatter `binaryAssets` (relative paths only) or referenced by a `prop3d` asset's `glbRelativePath`.
+- The same pack exports in two views from one source: **Full** (everything above, lossless round-trip) and **Lean Director View** (frontmatter + §1 + §2 + §3 only, all fences stripped, token-budgeted under ~1,800 tokens — paste *that* into an LLM when directing a film).
+
+## 3. Skill v3 blocks (inside the `m2m-skill` fence)
+
+Skill v3 is purely additive — every Skill v2.0/v2.1 payload validates untouched. New optional blocks:
+
+- `lookDev3d`: `toneMapping` (`agx`|`aces`|`neutral`|`none`), `exposure` (0.2–3), `lightingRig` (free string, e.g. `macroKeyLight`), `envPreset` (e.g. `warmEditorial`), `floorMode` (`auto`|`none`|`shadowCatcher`|`reflectiveStudio`), `postFxDefaults` (`ssao`/`bloom`/`vignette`/`grain`, 0–1), optional `inkShortProfile`.
+- `cameraGrammar`: `allowedMovePresets`, `focalLengthRangeMm` `[min, max]`, `preferredSplineTiming`, `handheldIntensityMax`.
+- `audioIdentity`: `soundPack`, `musicBed`, `targetLufs` (default −16).
+
+Author them when the universe has a strong 3D/audio identity; omit them otherwise.
+
+## 4. The seven asset kinds
+
+Discriminated union on `kind`. Every asset shares `id`, `name`, `description`, `tags` (≤8), `revision`, and optional `colorSlots`.
+
+| Kind | Use for | Key fields |
+| --- | --- | --- |
+| `group3d` | Articulated 3D assemblies (robots, vehicles, furniture) | `parts3d` (validated parts, `geometrySegments >= 8` hard floor), `surfaceVariants`, `accessoryToggles`, `exposedPivots`, `posePresets`, `supportsExplode`, optional `walkJoints` |
+| `char3d` | Parametric procedural characters | `rig` (char3dRig), optional `face`, `exposedExpressions` |
+| `vector` | Multi-part vector graphics with animatable parts | `viewBox`, `aspectRatio`, `animatableParts`, full-fidelity `layers` |
+| `prop3d` | Parametric-script props, group payloads, GLB props | `sourceKind` (`parametricScript`\|`group3d`\|`customGlb`), `parametricScript` with `{{param}}` tokens, `exposedParams`, `glbRelativePath`, optional `gltfHeroRig` |
+| `component` | 2D/2.5D UI cards & HUDs (legacy Skill components land here) | `category`, `slots`, `layers` |
+| `cutout` | Hosted SVG/PNG billboard character sheets | `rig` (cutoutRigSpec), optional `face` |
+| `environment` | Background presets + optional 3D sets | `background` record, optional `inkShortProfile`, `backdropLayers`, `setGroup3dParts` |
+
+## 5. Colour discipline: pinned vs palette tokens
+
+`colorSlots` recolour an asset per beat without touching its geometry:
+
+```json
+"colorSlots": [
+  { "slotId": "shell", "label": "Shell paint", "mode": "pinned", "value": "#FF8A3D", "targetPartIds": ["torso"] },
+  { "slotId": "screen", "label": "Screen glow", "mode": "paletteToken", "value": "{{palette.accent}}", "targetPartIds": ["face_plate"] }
+]
+```
+
+- **Pinned** hex is the asset's identity colour — it *never* adapts to light/dark mode. Use it for brand marks, a character's signature jacket, a warning stripe.
+- **PaletteToken** (`{{palette.<token>}}`) resolves against the film's active palette at hydrate time, so the asset re-skins with the Skill/brand kit.
+- A beat may always override either with a literal hex in `assetOverrides.colorSlots`.
+
+## 6. `group3d` deep dive
+
+- `parts3d` are validated by the live Group3D part schema — including the `geometrySegments >= 8` floor. Cheap-looking low-segment tricks are rejected on purpose.
+- Parts form a hierarchy via `parentPartId`. A `Pivot3D` part is a joint; pose presets and beat pivots rotate joints.
+- `surfaceVariants`: per-part SVG texture channels (`albedoSvg`, `alphaSvg`, `roughnessSvg`, `bumpSvg`, `emissiveSvg`, ≤32,000 chars each) at `resolution` 256|512|1024. A beat selects one with `assetOverrides.surfaceVariants`.
+- `accessoryToggles`: hiding an accessory hides its root part **and its whole `parentPartId` sub-tree**.
+- `posePresets` name pivot maps; explicit beat `pivots` win over the preset.
+- `supportsExplode` + beat `explodeProgress` (0..1) drive exploded views.
+- `walkJoints` (forward hook): name the leg/arm/head parts for distance-locked locomotion.
+
+## 7. A full worked example
+
+---
+packVersion: "1.0"
+id: deskbot-studio
+name: Deskbot Studio
+revision: 1
+dimensionProfile: 2d+3d
+description: A friendly desk-robot universe.
+includes:
+  skill: false
+  assets:
+    - group3d/deskbot_mk1
+---
+
+# M2M Pack: Deskbot Studio
+
+## 1. Director's Skill Rules & Look-Dev Lock
+- **3D Look-Dev:** project defaults (no skill authored).
+
+## 2. Asset Control Catalog (Use `assetRef` — Never Duplicate Geometry)
+- `deskbot-studio/group3d/deskbot_mk1` (**group3d**, 3 parts): A round desk robot with a spinning gear backpack.
+  - `colorSlots`: `shell` (#FF8A3D)
+  - `posePresets`: `idle`
+
+## 3. Film Usage (assetRef)
+```json
+{ "packDependencies": [{ "packId": "deskbot-studio", "minRevision": 1, "packName": "Deskbot Studio" }],
+  "beats": [{ "id": "beat-1", "durationSec": 4, "layers": [
+    { "id": "hero", "kind": "model3d", "x": 50, "y": 55, "widthPct": 55,
+      "assetRef": "deskbot-studio/group3d/deskbot_mk1", "assetOverrides": { "pose": "idle" } } ] } ] }
+```
+
+<!-- ===== M2M MACHINE SOURCE OF TRUTH (STRIPPED IN LEAN DIRECTOR VIEW) ===== -->
+
+```json m2m-asset:group3d:deskbot_mk1
+{
+  "kind": "group3d",
+  "id": "deskbot_mk1",
+  "name": "Deskbot Mk1",
+  "description": "A round desk robot with a spinning gear backpack.",
+  "tags": ["robot", "mascot"],
+  "revision": 1,
+  "colorSlots": [
+    { "slotId": "shell", "label": "Shell paint", "mode": "pinned", "value": "#FF8A3D", "targetPartIds": ["torso"] }
+  ],
+  "parts3d": [
+    { "id": "torso", "kind": "Primitive3D", "primitiveShape": "sphere", "geometrySegments": 24, "primitiveColor": "#FF8A3D", "scale": [1, 1.1, 1] },
+    { "id": "gear", "kind": "Primitive3D", "primitiveShape": "torusKnot", "geometrySegments": 16, "primitiveColor": "#8A8F98", "position": [0, 0.3, -0.9] },
+    { "id": "antenna_pivot", "kind": "Pivot3D", "position": [0, 1.1, 0] }
+  ],
+  "posePresets": [
+    { "poseId": "idle", "label": "Idle", "pivots": { "antenna_pivot": { "rotation": [0, 0, 8] } } }
+  ]
+}
+```
+```
+
+Hydration is lossless and repeatable: Full `.pack.md` → import → export Full `.pack.md` yields the same manifest (ids, revisions, variant SVGs, slot values).
+
+## 8. Using assets in a film
+
+```json
+{
+  "packDependencies": [
+    { "packId": "deskbot-studio", "minRevision": 3, "packName": "Deskbot Studio" }
+  ],
+  "beats": [
+    { "id": "beat-1", "durationSec": 4, "layers": [
+      { "id": "hero", "kind": "model3d", "x": 50, "y": 55, "widthPct": 55,
+        "assetRef": "deskbot-studio/group3d/deskbot_mk1",
+        "assetOverrides": {
+          "pose": "wave",
+          "colorSlots": { "shell": "#3DA9FF" },
+          "accessories": { "hat": false },
+          "pivots": { "arm_l": [0, 0, -35] }
+        } }
+    ] }
+  ]
+}
+```
+
+Per-beat `assetOverrides` vocabulary: `colorMode`, `surfaceVariants`, `colorSlots`, `accessories`, `pose`, `pivots`, `explodeProgress`, `expression`, `locomotion`, `wordTimings`, `slots`, `paramValues`, `partOverrides`. Store *only* overrides next to a ref — if you find yourself pasting `parts3d` into a film, stop and reference the pack instead.
+
+## 9. Importing into M2M Studio
+
+One button does everything: **Marketplace → `+ Import Skill / Pack`**. It auto-detects `.pack.md`, `.SKILL.md`, `skill.json` + `components.json`, `.zip` bundles, and `openui-1.0` JSON.
+
+For packs you get a structured review first:
+
+- **What's inside** — pack id/name/revision, whether a Skill is bundled, every asset by kind with its control surface, binary payloads, and any skipped-block diagnostics (bad fences are listed field-by-field, the rest of the pack still imports where possible).
+- **What changed** — if the pack id is already installed, a field-level diff: added assets, edited assets (changed fields named), unchanged assets, Skill changed or not.
+- **Update existing** (same id, revision strictly increases) or **Import as copy** (fresh id, original untouched). Nothing is ever overwritten silently.
+
+Legacy Skills import unchanged and are adapted losslessly: each Skill component becomes a `component` asset in a generated Pack v1 manifest (`skillToPackManifest`), so old `.SKILL.md` files keep working inside the new system.
+
+## 10. Missing packs: Smart Placeholders, never broken films
+
+A film that references a pack you have not installed still imports, plays and exports. Each unresolved `assetRef` renders a **deterministic Smart Placeholder**: a hash-coloured box derived from the ref (FNV-1a — same pixels on Stage and Export, every run) plus a `[missing pack] <packId>/<kind>/<assetId>` label. The editor shows a one-click banner — **Import Pack to hydrate** — and the moment the pack lands, every placeholder swaps to the real asset live, with no re-import of the film.
+
+`packDependencies` also carry `minRevision`: an installed-but-older pack hydrates only when it meets the floor; otherwise the placeholder (and banner) stands.
+
+## 11. Determinism rules (non-negotiable)
+
+- No `Math.random`, no `Date.now`, no host-dependent ordering anywhere in a pack or its hydration. Seeds are integers authored in the pack.
+- Hydration deep-clones: editing a hydrated beat layer never mutates Pack storage, and one beat's overrides never leak into another beat.
+- Cross-beat GPU pooling keys on `(assetRef, revision, variantHash)` — identical variants share one GPU injection across beats.
+
+## 12. Authoring checklist
+
+1. Pick a kebab `id`; bump `revision` on every meaningful change.
+2. Write §1 rules and §2 catalog prose *first* (humans and LLMs direct from these); keep fences the machine truth.
+3. One fence per asset; fence header kind/id must match the JSON inside.
+4. `geometrySegments >= 8` on every 3D part. Test the pack by importing it.
+5. Pin identity colours; token everything that must follow the film palette (`{{palette.*}}`).
+6. Expose controls deliberately (`posePresets`, `exposedPivots`, `accessories`, `paramValues`, `slots`) — the catalog in §2 must name exactly what a beat may override.
+7. Binaries go in a `.zip` as relative paths — never base64 in Markdown.
+8. Round-trip check: import → Export Full `.pack.md` → import again; the diff must be empty.
+9. Directing with an LLM? Paste the **Lean Director View** (< ~1,800 tokens), never the Full fences.

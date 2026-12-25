@@ -41,6 +41,8 @@ export function createPackRegistry(packs: Iterable<PackManifest>): Map<string, P
 export interface HydrationContext {
   /** Resolved `{{palette.*}}` tokens for the active beat ground (key = token name without braces). */
   paletteTokens?: Record<string, string>;
+  /** `.zip` binary payloads for the resolved pack (relativePath → data URL). */
+  packBinaries?: Record<string, string>;
 }
 
 export interface HydrationResult {
@@ -390,8 +392,10 @@ export function hydrateAssetRef(layer: StageLayer, registry: PackRegistry, ctx: 
       } else {
         carrier.assembly3d = 'CustomGlb';
         if (asset.gltfHeroRig) carrier.gltfHeroRig = clone(asset.gltfHeroRig);
-        // glbDataUrl is resolved by the host from the Pack bundle (PR 2);
-        // without it the layer renders as an empty CustomGlb (placeholder-safe).
+        // glbDataUrl resolves from the Pack `.zip` binaries (v0.14.23);
+        // without a payload the layer renders as an empty CustomGlb (placeholder-safe).
+        const glbUrl = asset.glbRelativePath ? ctx.packBinaries?.[asset.glbRelativePath] : undefined;
+        if (glbUrl) carrier.glbDataUrl = glbUrl;
       }
       return { layer: carrier, extraLayers: [] };
     }
