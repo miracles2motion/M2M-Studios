@@ -1,5 +1,5 @@
 M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)
-Guide version: v0.14.15 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
+Guide version: v0.14.16 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
@@ -8,7 +8,7 @@ PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -135,7 +135,7 @@ PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -296,6 +296,7 @@ Studio's Plan / Agreements labels are assigned from beat order, starting at 1 (m
 - `preset`: `frontClean` `gentleDrift` `isometricLeft` `isometricRight` `heroTiltReveal` `dutchEditorial` `macroCursorZoom` `topDownTabletop` `orbitSweep`
 - **`move` (one per beat)**: `static` `pushIn` `pullOut` `panLeft` `panRight` `tiltUp` `tiltDown` `orbitLeft` `orbitRight` `handheld` `dollyZoom`
 - `moveAmount` 0–1 (0.35–0.6 reads well).
+- **`movePreset` (optional, v0.14.16)**: one of `ORBIT` `WHIP` `PUSH_INTO` `LOW_HERO_SYMMETRIC` `POINT_PULLBACK_WHIP` `SMEAR_WHIP_REVEAL` `TOPDOWN_SPIN_ROLL` `TOPDOWN_GRAPHIC` `CORRIDOR_PUSH_INTO` `CRANE_OVER_FOLLOW` `FACE_PUSH_TO_EXTREME`. It compiles deterministically into the SAME `camera.splineStops` list the unified sampler already consumes — there is no second camera system. **Precedence: `camera.splineStops` always wins**; `movePreset` is only compiled when `splineStops` is absent. An unknown name warns once and falls back to the beat's default pose instead of throwing. See §13.4.
 - Lens/focus: `zoom` 0.6–2.5, `pitchX` −85…85, `yawY` −360…360, `rollZ` −45…45, `focalLengthMm` 16–200 (35 default), `aperture` 1.2–16, `dof` 0–1 (depth-of-field strength), `focusDistance` 0–1, `shutterBlur` bool, `moveEasing` (layer easing enum), `lookAt` optional `[x, y, z]` 3D target. Macro fields (v0.13.5): `nearPlane` 0.002–1 and `farPlane` 5–500 (omitted → legacy 0.1/60; macro shots with `focusTarget` or a stop list auto-tighten to `0.005` and `near × 8000`), `splineStops` (2–16 per-beat macro stops), `focusTarget`/`lookAtTarget` as `{ "layerId": …, "partId"?, "lagSec"? }` (live-tracked layer/part frames — `partId` is a Group3D part id or a CustomGlb node name; `lagSec` 0–0.5 smooths the rack; for a static world aim use stop-level `lookAt: [x, y, z]`), and `cameraSpace`/`spaceLayerId`/`spaceInheritRotation` as on `camera3dPath`. Studio UI + agent parity below (v0.13.7).
 - **Rack focus**: set `focusAnchorA` and `focusAnchorB` to two layer ids in the same beat plus `focusRackSec` (seconds) — focus travels from layer A's depth to layer B's across that window. Powerful on foreground/background pairs; use at most once per beat.
 - **Cursor follow-zoom**: `cursorFollowZoom: { enabled, amount 0–0.6 [0.18], focusRadiusPct 4–40 }` — off by default. When enabled, the camera eases toward each zoom-enabled cursor click and relaxes after ~0.9 s. Per-waypoint `zoom` overrides choreography `autoZoom`, which overrides this beat flag. Bounded and subtle by design; Stage and MP4 export evaluate the same frame.
@@ -656,7 +657,7 @@ PART 4 — DESIGN RULES (2D QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.14.15** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.16** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of

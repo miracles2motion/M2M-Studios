@@ -22,6 +22,7 @@ import {
 } from '../macroCamera3d';
 import { evaluateFocusDistance } from '../cameraEvaluator';
 import { ORBIT_RADIUS, resolveCameraPose } from './sceneRig3d';
+import { compileInkCameraPreset } from '../inkCameraPresets';
 
 type Vec3 = [number, number, number];
 
@@ -81,6 +82,30 @@ export interface ResolveStopsInput {
 }
 
 /**
+ * The beat's ACTIVE stop list: authored `beat.camera.splineStops` always win;
+ * when they are absent a `beat.camera.movePreset` is compiled into the same
+ * `CameraStop[]` shape (Ink-Story-Shorts) so it flows through the one unified
+ * `sampleCameraStops` pipeline. Returns undefined when neither exists, which
+ * keeps the caller on the legacy orbit/spline pose — so adding `movePreset`
+ * cannot change a single pre-existing render.
+ *
+ * Pure and cache-free on purpose: the 3D scene path and the data-only DOF
+ * path must agree on the exact same positions, so the preset frames the stage
+ * origin rather than resolving a live target ref here.
+ */
+export function resolveBeatCameraStops(beat: BeatNode): readonly CameraStop[] | undefined {
+  const authored = beat.camera?.splineStops;
+  if (authored && authored.length >= 2) return authored;
+  const preset = beat.camera?.movePreset;
+  if (!preset) return undefined;
+  const compiled = compileInkCameraPreset(preset, {
+    durationSec: beat.durationSec,
+    focalMm: beat.camera?.focalLengthMm,
+  });
+  return compiled.length >= 2 ? compiled : undefined;
+}
+
+/**
  * Resolves the ACTIVE stop list to world space, applying precedence:
  * doc.camera3dPath.stops (film time) > beat.camera.splineStops (beat time).
  * Returns null when neither list has ≥ 2 stops, so callers keep the legacy path.
@@ -95,7 +120,7 @@ export function resolveCameraStopList(input: ResolveStopsInput): { stops: Resolv
     focusDistance: beat.camera?.focusDistance ?? 0.5,
   };
   const filmStops = doc.camera3dPath?.stops;
-  const beatStops = beat.camera?.splineStops;
+  const beatStops = resolveBeatCameraStops(beat);
   const useFilm = Boolean(filmStops && filmStops.length >= 2);
   const source = useFilm ? filmStops! : beatStops && beatStops.length >= 2 ? beatStops : null;
   if (!source) return null;
@@ -151,8 +176,8 @@ export function sampleStopsForFocus(
   localSec: number,
   durationSec: number,
 ): SampledStopPose | null {
-  const beatStops = beat.camera?.splineStops;
-  if (!beatStops || beatStops.length < 2) return null;
+  const beatStops = resolveBeatCameraStops(beat);
+  if (!beatStops) return null;
   const defaults = {
     focalMm: beat.camera.focalLengthMm,
     rollDeg: 0,
@@ -198,14 +223,15 @@ export function resolveCameraWorldData(
   beat: BeatNode,
   localProgress: number,
 ): Vec3 {
+  const dataStops = resolveBeatCameraStops(beat);
   const pose = resolveCameraPose({
     camPitchDeg: beat.camera?.pitchX ?? 0,
     camYawDeg: beat.camera?.yawY ?? 0,
     camRollDeg: beat.camera?.rollZ ?? 0,
     splinePoints: beat.camera?.splinePoints,
     localProgress,
-    stops: beat.camera?.splineStops && beat.camera.splineStops.length >= 2
-      ? withStopDefaults(beat.camera.splineStops, {
+    stops: dataStops
+      ? withStopDefaults(dataStops, {
           focalMm: beat.camera.focalLengthMm,
           rollDeg: 0,
           aperture: beat.camera.aperture,

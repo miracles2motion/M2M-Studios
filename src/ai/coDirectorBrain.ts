@@ -144,7 +144,9 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   duplicator: new Set(['duplicatorDistribution', 'duplicatorItems', 'duplicatorColumns', 'duplicatorRadiusPct', 'duplicatorItemSizePct', 'duplicatorOrbitSpeed', 'duplicatorDepthBlur', 'orbitAngularSpeedDegPerSec', 'radiusXPct', 'radiusYPct', 'duplicatorPathLayerId', 'duplicatorPathLoop', 'duplicatorPathOrient']),
   cursor: new Set(['cursorTargetLayerId', 'cursorArriveSec', 'cursorClick', 'cursorChoreography', 'colorTone', 'customColor']),
   connector: new Set(['connectorFromLayerId', 'connectorToLayerId', 'connectorPulse', 'connectorWidthPx', 'colorTone', 'customColor']),
-  rig_anchor: new Set(['colorTone', 'customColor']),
+  // Ink-Story-Shorts (v0.14.16): the 2D cut-out billboard rig and its
+  // per-layer word-timed face track ride the rig anchor root.
+  rig_anchor: new Set(['colorTone', 'customColor', 'cutoutRig', 'faceRig']),
   rig_joint: new Set(['colorTone', 'customColor']),
   rig_part: new Set(['vectorPrimitive', 'vectorPathData', 'vectorViewBox', 'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'vectorNonScalingStroke', 'colorTone', 'customColor']),
   model3d: new Set([

@@ -1,6 +1,6 @@
 # M2M Studio — Create Your Own Taste Skill Guide
 
-Guide version: v0.14.15 · Skill v2.1 orientation-polymorphic authoring · State this version first.
+Guide version: v0.14.16 · Skill v2.1 orientation-polymorphic authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what aesthetic, brand, or motion style you want. Then save the generated `.md` file and click **`+ Import Skill / Design System JSON`** in M2M Studio's **Marketplace** tab.
 
@@ -301,6 +301,20 @@ Chart `values` slots accept 1–64 finite numbers as comma-separated input or a 
   geometry pre-flight (`near_miss`/`missed_cut`/`open_at`) should be clean before a
   Vision Critic pass; preview images handed to critics are box-filtered to <=800 px and
   <=700 KB with intact alpha (`shrinkPreviewImage`), full resolution stays on disk.
+
+## Ink-Story-Shorts Defaults in a Skill (v0.14.16)
+
+A Taste Skill v2.1 can carry flat 2D *ligne-claire* storytelling defaults the
+same way it carries grid and polarity defaults — every field is optional in the
+document, so a Skill only states the values it actually wants:
+
+- **Document patch** — `inkShortProfile`: `palette` (`GOLDEN_SUN` | `BLUE_MOON` | `CUSTOM`), `outlineInkHex` (default `#0B0B0B`), `outlineThickness` (0.001–0.05, default `0.006`), `preserveFlatColor` (default `true`), `targetLufs` (−24…−10, default `−16`), and an optional `captionStyle` (`fontFamily` `Poppins`, `fontWeight` 700, `fontSizePx` 24–160 (80), `fillHex` `#DCA906`, `strokeHex` `#0B0B0B`, `strokePx` 0–20 (6), `yPct` 0.5–0.95 (0.80), `maxWordsPerChunk` 1–6 (4)).
+- **Camera defaults** — set `beat.camera.movePreset` to one of the 11 travelling moves (`ORBIT`, `WHIP`, `PUSH_INTO`, `LOW_HERO_SYMMETRIC`, `POINT_PULLBACK_WHIP`, `SMEAR_WHIP_REVEAL`, `TOPDOWN_SPIN_ROLL`, `TOPDOWN_GRAPHIC`, `CORRIDOR_PUSH_INTO`, `CRANE_OVER_FOLLOW`, `FACE_PUSH_TO_EXTREME`). It compiles into the standard `camera.splineStops` list; **`splineStops` always wins** when a beat authors both, so a Skill's preset never traps an author who needs a bespoke path.
+- **Character defaults** — a `rig_anchor` layer's `cutoutRig` (`height`, `facing`, `overheadSwapDeg` 30–85 [52], `tiltStartDeg` 10–70 [28], `svgRasterSizePx` 128–1024 [512], `proceduralFallback` [true]) plus `faceRig.visemeMode: "wordTimed"` with `wordTimings` and a `blinkSeed` (0–999999) so two characters never blink in lockstep.
+
+Because these are ordinary MotionDoc keys, the Skill's `documentPatch` can set
+`inkShortProfile` once and each beat only names its `movePreset` — no invented
+field names, no hard-coded character assets.
 
 ## Import, Diagnostics & Round-Trip Packages
 

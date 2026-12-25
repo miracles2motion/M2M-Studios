@@ -304,6 +304,12 @@ function buildGeneratedEnumIndex() {
     material3d: extractEnumValues(src, 'material3dPresetSchema'),
     glbClipMode: fieldEnum('glbClipMode'),
     cameraMove: extractEnumValues(src, 'cameraMoveSchema'),
+    // Ink-Story-Shorts (v0.14.16): word-timed visemes, cut-out billboard views,
+    // travelling camera move presets and the ligne-claire palette.
+    visemeShape: extractEnumValues(src, 'visemeShapeSchema'),
+    cutoutViewName: extractEnumValues(src, 'cutoutViewNameSchema'),
+    cameraMovePreset: extractEnumValues(src, 'cameraMovePresetSchema'),
+    inkShortPalette: extractEnumValues(src, 'inkShortPaletteSchema'),
     layerEasing: extractEnumValues(src, 'layerEasingSchema'),
     // v0.14.5: named schema (same lockstep idiom as envPreset) so Appendix A
     // follows assembly3dSchema wherever it lives in the validator file.
