@@ -125,8 +125,10 @@ export function isInkOutlineSkipped(object: THREE.Object3D): boolean {
   const name = object.name ?? '';
   if (name.startsWith('cutout-') || name === 'toon-outline') return true;
   if (name === 'groundShadow' || name === 'shadowFloor' || name === 'shadowCatcher') return true;
-  const ud = object.userData as { skipInkOutline?: unknown; flatDecal?: unknown };
-  return ud.skipInkOutline === true || ud.flatDecal === true;
+  // v0.14.19+: `skipOutline` is the unified Layer-2 flag (face3d shells,
+  // atmosphere planes) — honoured by BOTH outline passes.
+  const ud = object.userData as { skipInkOutline?: unknown; flatDecal?: unknown; skipOutline?: unknown };
+  return ud.skipInkOutline === true || ud.flatDecal === true || ud.skipOutline === true;
 }
 
 /**

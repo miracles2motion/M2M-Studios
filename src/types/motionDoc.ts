@@ -572,6 +572,52 @@ export const actorLocomotionSchema = z.object({
 });
 export type ActorLocomotion = z.infer<typeof actorLocomotionSchema>;
 
+// v0.14.20 · Layer 2 parametric 3D character rig (char3d.ts). Pure JSON, zero
+// external assets; face/lip-sync ride the existing `layer.faceRig`.
+export const char3dRigSchema = z.object({
+  seed: z.number().int().min(0).max(2_147_483_647).default(42),
+  proportions: z.object({
+    height: z.number().min(0.6).max(3.5).default(1.88),
+    heads: z.number().min(2.5).max(9.5).default(7.5),
+    shoulderWidth: z.number().min(0.15).max(1.2).default(0.44),
+    chestDepth: z.number().min(0.1).max(0.8).default(0.23),
+    waistWidth: z.number().min(0.15).max(1.2).default(0.29),
+    hipWidth: z.number().min(0.15).max(1.2).default(0.30),
+    torsoLen: z.number().min(0.2).max(1.5).default(0.56),
+    legLen: z.number().min(0.2).max(1.8).default(0.96),
+    armLen: z.number().min(0.2).max(1.5).default(0.72),
+    headSize: z.number().min(0.12).max(0.7).default(0.23),
+  }).default({}),
+  hair: z.object({
+    style: z.enum(['spikyAnime', 'brimmedCap', 'bob', 'shortCrop', 'bald']).default('spikyAnime'),
+    colorHex: hexColorSchema.default('#151A26'),
+    highlightHex: hexColorSchema.optional(),
+    spikes: z.number().int().min(4).max(36).default(18),
+    capColorHex: hexColorSchema.optional(),
+    brimColorHex: hexColorSchema.optional(),
+  }).default({}),
+  outfit: z.object({
+    style: z.enum(['trenchCoat', 'apronShirt', 'jacket', 'tunic']).default('trenchCoat'),
+    coatColorHex: hexColorSchema.optional(),
+    shirtColorHex: hexColorSchema.default('#F5E6D3'),
+    apronColorHex: hexColorSchema.optional(),
+    pantsColorHex: hexColorSchema.default('#1A1F2B'),
+    bootColorHex: hexColorSchema.default('#0C0F14'),
+    trimColorHex: hexColorSchema.optional(),
+    highCollar: z.boolean().default(false),
+    coatTails: z.boolean().default(false),
+  }).default({}),
+  accessories: z.array(z.object({
+    kind: z.enum(['belt', 'scarf', 'badge', 'satchel', 'sheath', 'glasses', 'hat']),
+    attachBone: canonicalBoneNameSchema.default('chest'),
+    colorHex: hexColorSchema.default('#22D3EE'),
+    scale: z.number().min(0.2).max(3).default(1),
+    offset: z.tuple([z.number(), z.number(), z.number()]).default([0, 0, 0]),
+  })).max(12).optional(),
+  locomotion: actorLocomotionSchema.optional(),
+});
+export type Char3dRigSpec = z.infer<typeof char3dRigSchema>;
+
 export const cutoutRigSpecSchema = z.object({
   manifestUrl: z.string().max(512).optional(),
   height: z.number().min(0.2).max(10).default(1.75),
@@ -1597,6 +1643,9 @@ export const stageLayerSchema = z.object({
   // face track. Absent on every existing rig/3D layer => legacy path untouched.
   cutoutRig: cutoutRigSpecSchema.optional(),
   faceRig: rigFaceSchema.optional(),
+  // v0.14.20 · Layer 2 parametric 3D character (char3d.ts). Sibling of
+  // cutoutRig on rig_anchor layers; absent = legacy paths untouched.
+  char3dRig: char3dRigSchema.optional(),
   // Phase 10: component instance membership (definition id + source layer id).
   componentId: z.string().max(60).optional(),
   componentSourceId: z.string().max(120).optional(),
