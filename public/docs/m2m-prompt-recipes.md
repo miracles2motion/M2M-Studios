@@ -1,6 +1,6 @@
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -188,6 +188,77 @@ additive — omit what you do not need and the project still imports cleanly.
 - `views` on `cutoutRig` accepts any subset of `front`, `threeQuarter`, `profile`; each part value is a 0–512 char asset URL (`/assets/…`, `blob:` or `data:`). **Never invent a `manifestUrl`** — leave it out and `proceduralFallback: true` draws crisp Canvas2D *ligne-claire* parts instead.
 - `overheadSwapDeg` (30–85, default 52) swaps the billboard to a flat overhead card so `TOPDOWN_GRAPHIC` never collapses it into a sliver; `svgRasterSizePx` (128–1024, default 512) keeps SVG parts sharp instead of Chromium's 300×150 default decode.
 - `preserveFlatColor: true` keeps authored hex out of ACES tone mapping, and `targetLufs: -16` is the loudness target for `npm run render -- --lufs -16`.
+
+## Recipe 12 — Ink/3D character short: char3dRig hero + DARK_RIFT atmosphere (v0.14.21)
+
+Ask for a cinematic 9:16 ink short with a parametric 3D character (no
+external assets), seeded rain/motes/portal atmosphere, and native stroked
+captions, then return ONE MotionDoc JSON. This is the Layer-2 default mode:
+`char3dRig` is pure JSON with zero URLs, so the file imports anywhere.
+Worked example: `docs/examples/ink-short-sh02.json`.
+
+```json
+{
+  "title": "The Gate Turns Blue",
+  "format": { "aspectRatio": "9:16", "resolutionTier": "1080p", "fps": 24 },
+  "background": { "family": "solid", "preset": "solidColor", "customBgColor": "#05070D", "stageMood": "obsidianInk", "toneMapping": "agx" },
+  "inkShortProfile": {
+    "palette": "DARK_RIFT",
+    "rimColorHex": "#22D3EE", "rimStrength": 0.85, "rimPower": 3.8,
+    "edgeLow": 0.68, "edgeHigh": 0.84, "darkScale": 0.68, "toonSteps": 3,
+    "preserveFlatColor": false, "targetLufs": -16,
+    "atmosphere": {
+      "rain": { "enabled": true, "count": 420, "seed": 101 },
+      "motes": { "enabled": true, "count": 140, "seed": 202 },
+      "lightShafts": { "enabled": true, "count": 5, "seed": 303 },
+      "portalDisc": { "enabled": true, "pos": [-24, 5.5, 0], "radius": 6.2, "shards": 12, "seed": 404 },
+      "puddles": { "enabled": true, "count": 10, "seed": 505 }
+    }
+  },
+  "beats": [
+    {
+      "id": "beat-1", "role": "hook", "durationSec": 3.2,
+      "camera": { "movePreset": "LOW_HERO_SYMMETRIC", "focalLengthMm": 24 },
+      "layers": [
+        {
+          "id": "b1-hero3d", "kind": "rig_anchor", "name": "Stylized 3D Lead",
+          "x": 50, "y": 54, "z": 10, "widthPct": 46,
+          "char3dRig": {
+            "seed": 77,
+            "proportions": { "height": 1.88, "heads": 7.5 },
+            "hair": { "style": "spikyAnime", "colorHex": "#151A26", "spikes": 18 },
+            "outfit": { "style": "trenchCoat", "coatColorHex": "#141821", "trimColorHex": "#22D3EE", "highCollar": true, "coatTails": true },
+            "locomotion": { "startPos": [-4.8, 0, 0], "endPos": [-1.4, 0, 0], "speedMps": 0.6, "facing": [1, 0, 0] }
+          },
+          "faceRig": { "style": "animeSharp", "visemeMode": "wordTimed", "defaultExpression": "focused", "blinkSeed": 19,
+            "wordTimings": [{ "word": "Every", "start": 0.05, "end": 0.35 }, { "word": "hunter", "start": 0.38, "end": 0.78 }] }
+        },
+        {
+          "id": "b1-cap-1", "kind": "text", "name": "Caption 1", "text": "Every hunter",
+          "textRole": "caption", "x": 50, "y": 80, "z": 20, "widthPct": 85, "align": "center",
+          "fontSizeMu": 5.8, "fontWeight": 700, "colorTone": "custom", "customColor": "#F8FAFC",
+          "textStrokeHex": "#05070D", "textStrokePx": 6, "inSec": 0.0, "outSec": 0.9
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Rules that keep this valid**
+
+- **Prefer `char3dRig` over `cutoutRig` for standalone imports** — pure JSON,
+  zero external URLs. `cutoutRig` needs hosted SVGs or `proceduralFallback: true`.
+- **Captions are real `kind: "text"` layers** (`textRole: "caption"`,
+  `textStrokeHex`/`textStrokePx`, `inSec`/`outSec`) — `captionStyle` alone
+  renders nothing.
+- Camera precedence: `camera3dPath` > `splineStops` (≥2) > `movePreset` >
+  `move`. Presets re-anchor around the walking hero automatically.
+- `char3dRig.locomotion` is distance-locked: the hero arrives after
+  `distance / speedMps` seconds (cap with `walkUntilSec`) and idles in place.
+  Keep `seed` fixed per character so rebuilds are identical.
+- `faceRig.defaultExpression`: `neutral` | `smirk` | `focused` | `glow`
+  (use `glow` for the close-up payoff beat); `wordTimings` drive the mouth.
 
 ## Tips that measurably improve results
 

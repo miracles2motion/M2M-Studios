@@ -115,6 +115,29 @@ export const ADVANCED_FIELDS: Record<'look' | 'camera' | 'props', AdvancedFieldS
     { scope: 'doc', path: ['inkShortProfile', 'palette'], label: 'Ink-short palette', type: 'select', options: ['GOLDEN_SUN', 'BLUE_MOON', 'DARK_RIFT', 'CUSTOM'], showIf: (d) => Boolean(d.inkShortProfile) },
     { scope: 'doc', path: ['inkShortProfile', 'preserveFlatColor'], label: 'Ink flat colour (no tone-map wash)', type: 'checkbox', showIf: (d) => Boolean(d.inkShortProfile) },
     { scope: 'doc', path: ['inkShortProfile', 'targetLufs'], label: 'Ink target loudness (LUFS)', type: 'number', min: -24, max: -10, step: 0.5, showIf: (d) => Boolean(d.inkShortProfile) },
+    // v0.14.21 Layer 2: Fresnel rim + seeded atmosphere toggles (§6.5).
+    { scope: 'doc', path: ['inkShortProfile', 'rimStrength'], label: 'Ink rim strength (Fresnel)', type: 'number', min: 0, max: 2, step: 0.05, showIf: (d) => Boolean(d.inkShortProfile) },
+    { scope: 'doc', path: ['inkShortProfile', 'rimPower'], label: 'Ink rim power', type: 'number', min: 0.5, max: 8, step: 0.1, showIf: (d) => Boolean(d.inkShortProfile) },
+    { scope: 'doc', path: ['inkShortProfile', 'edgeLow'], label: 'Ink Fresnel edge low', type: 'number', min: 0, max: 1, step: 0.01, showIf: (d) => Boolean(d.inkShortProfile) },
+    { scope: 'doc', path: ['inkShortProfile', 'edgeHigh'], label: 'Ink Fresnel edge high', type: 'number', min: 0, max: 1, step: 0.01, showIf: (d) => Boolean(d.inkShortProfile) },
+    { scope: 'doc', path: ['inkShortProfile', 'darkScale'], label: 'Ink dark-side scale', type: 'number', min: 0.1, max: 1, step: 0.01, showIf: (d) => Boolean(d.inkShortProfile) },
+    { scope: 'doc', path: ['inkShortProfile', 'toonSteps'], label: 'Ink toon steps', type: 'number', min: 2, max: 4, step: 1, showIf: (d) => Boolean(d.inkShortProfile) },
+    { scope: 'doc', path: ['inkShortProfile', 'atmosphere', 'rain', 'enabled'], label: 'Ink atmosphere · rain', type: 'checkbox', showIf: (d) => Boolean((d.inkShortProfile as { atmosphere?: unknown } | undefined)?.atmosphere) },
+    { scope: 'doc', path: ['inkShortProfile', 'atmosphere', 'motes', 'enabled'], label: 'Ink atmosphere · motes', type: 'checkbox', showIf: (d) => Boolean((d.inkShortProfile as { atmosphere?: unknown } | undefined)?.atmosphere) },
+    { scope: 'doc', path: ['inkShortProfile', 'atmosphere', 'lightShafts', 'enabled'], label: 'Ink atmosphere · light shafts', type: 'checkbox', showIf: (d) => Boolean((d.inkShortProfile as { atmosphere?: unknown } | undefined)?.atmosphere) },
+    { scope: 'doc', path: ['inkShortProfile', 'atmosphere', 'portalDisc', 'enabled'], label: 'Ink atmosphere · portal disc', type: 'checkbox', showIf: (d) => Boolean((d.inkShortProfile as { atmosphere?: unknown } | undefined)?.atmosphere) },
+    { scope: 'doc', path: ['inkShortProfile', 'atmosphere', 'puddles', 'enabled'], label: 'Ink atmosphere · puddles', type: 'checkbox', showIf: (d) => Boolean((d.inkShortProfile as { atmosphere?: unknown } | undefined)?.atmosphere) },
+    // v0.14.21 Layer 2: parametric 3D character + face style (§6.5).
+    { scope: 'layer', path: ['char3dRig', 'seed'], label: 'Char3D seed', type: 'number', min: 0, max: 9998, step: 1, showIf: (l) => Boolean(l.char3dRig) },
+    { scope: 'layer', path: ['char3dRig', 'proportions', 'height'], label: 'Char3D height (m)', type: 'number', min: 0.6, max: 3.5, step: 0.01, showIf: (l) => Boolean(l.char3dRig) },
+    { scope: 'layer', path: ['char3dRig', 'hair', 'style'], label: 'Char3D hair style', type: 'select', options: ['spikyAnime', 'brimmedCap', 'bob', 'shortCrop', 'bald'], showIf: (l) => Boolean(l.char3dRig) },
+    { scope: 'layer', path: ['char3dRig', 'outfit', 'style'], label: 'Char3D outfit style', type: 'select', options: ['trenchCoat', 'apronShirt', 'jacket', 'tunic'], showIf: (l) => Boolean(l.char3dRig) },
+    { scope: 'layer', path: ['faceRig', 'style'], label: 'Face 3D style', type: 'select', options: ['animeSharp', 'ligneClaire'], showIf: (l) => Boolean(l.faceRig) },
+    { scope: 'layer', path: ['faceRig', 'defaultExpression'], label: 'Face default expression', type: 'select', options: ['neutral', 'smirk', 'focused', 'glow'], showIf: (l) => Boolean(l.faceRig) },
+    // v0.14.21 Layer 2: CustomGlb hero binding controls (§6.5).
+    { scope: 'layer', path: ['gltfHeroRig', 'overrideMaterialWithToon'], label: 'GLB hero · toon material override', type: 'checkbox', showIf: (l) => Boolean(l.gltfHeroRig) },
+    { scope: 'layer', path: ['gltfHeroRig', 'attachFace3d'], label: 'GLB hero · attach Face3D', type: 'checkbox', showIf: (l) => Boolean(l.gltfHeroRig) },
+    { scope: 'layer', path: ['gltfHeroRig', 'facingOffsetRad'], label: 'GLB hero · facing offset (rad)', type: 'number', min: -3.14, max: 3.14, step: 0.05, showIf: (l) => Boolean(l.gltfHeroRig) },
   ],
 };
 

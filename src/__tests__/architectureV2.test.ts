@@ -142,6 +142,18 @@ describe('Architecture v2 — context and scoped QA/judge', () => {
     expect(context.length).toBeLessThan(7000); expect(context).toContain('shared-rule'); expect(context).not.toContain('Earlier');
     expect(contextTier({ contextLength: 256000, supportsReasoning: true })).toBe('cinema'); expect(contextTier({ contextLength: 32000, supportsReasoning: true })).toBe('compact');
   });
+  it('injects the inkShort block from prompt intent on a blank canvas (v0.14.21 catch-22)', () => {
+    const base = doc();
+    expect(base.inkShortProfile).toBeUndefined();
+    const animeRow = { ...plan().beats[1], visualDirection: 'anime character hero in a trench coat walks through blue rain' };
+    const withIntent = buildBeatUserContext({ doc: base, plan: plan(), beat: animeRow, tier: 'standard' });
+    expect(withIntent).toContain('INK-STORY-SHORTS');
+    expect(withIntent).toContain('char3dRig');
+    const neutral = buildBeatUserContext({ doc: base, plan: plan(), beat: plan().beats[1], tier: 'standard' });
+    expect(neutral).not.toContain('INK-STORY-SHORTS');
+    const viaNotes = buildBeatUserContext({ doc: base, plan: plan(), beat: plan().beats[1], tier: 'standard', queueNotes: 'make a story short about a hooded hunter' });
+    expect(viaNotes).toContain('char3dRig');
+  });
   it('describes only the target and bounds judge revisions', () => {
     const base = doc(); expect(describeChangedBeatsForJudge(base, ['earlier'], 'second')).toHaveLength(1); expect(describeChangedBeatsForJudge(base, ['earlier'], 'second')[0]).toContain('Earlier'); expect(describeChangedBeatsForJudge(base, ['earlier'], 'second')[0]).not.toContain('hero');
     expect(judgeFixPolicy(2, parseJudgeVerdict('{"score":5,"subjectGuess":"API","issues":[]}'), 'education')).toBe('ask-owner');

@@ -618,6 +618,20 @@ export const char3dRigSchema = z.object({
 });
 export type Char3dRigSpec = z.infer<typeof char3dRigSchema>;
 
+// v0.14.21 · Layer 2 GLB hero binding: map a CustomGlb armature's named bones
+// onto the canonical rigMath motion, optionally restyle materials as styled
+// toon and mount a face3d shell. Gated on `kind === 'model3d'` with
+// `assembly3d === 'CustomGlb'` in both hosts (no second GLB loader).
+export const gltfHeroRigSchema = z.object({
+  facingOffsetRad: z.number().min(-Math.PI).max(Math.PI).default(0),
+  boneMap: z.record(canonicalBoneNameSchema, z.string().min(1).max(120)).default({}),
+  overrideMaterialWithToon: z.boolean().default(true),
+  attachFace3d: z.boolean().default(false),
+  faceAnchorOffset: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  locomotion: actorLocomotionSchema.optional(),
+});
+export type GltfHeroRigSpec = z.infer<typeof gltfHeroRigSchema>;
+
 export const cutoutRigSpecSchema = z.object({
   manifestUrl: z.string().max(512).optional(),
   height: z.number().min(0.2).max(10).default(1.75),
@@ -1646,6 +1660,9 @@ export const stageLayerSchema = z.object({
   // v0.14.20 · Layer 2 parametric 3D character (char3d.ts). Sibling of
   // cutoutRig on rig_anchor layers; absent = legacy paths untouched.
   char3dRig: char3dRigSchema.optional(),
+  // v0.14.21 · Layer 2 CustomGlb hero binding (`gltfHeroRig.ts`); honoured
+  // only on `kind:'model3d'` + `assembly3d:'CustomGlb'` layers.
+  gltfHeroRig: gltfHeroRigSchema.optional(),
   // Phase 10: component instance membership (definition id + source layer id).
   componentId: z.string().max(60).optional(),
   componentSourceId: z.string().max(120).optional(),

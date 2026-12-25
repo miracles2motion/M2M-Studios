@@ -160,7 +160,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
     'geometryPathData', 'vectorMacro', 'vectorMacroParams', 'extrudeDepth', 'bevelSize', 'bevelThickness', 'bevelSegments', 'subdivisions', 'latheProfile',
     'tubePoints', 'tubeRadius', 'tubeTaper', 'frameId', 'csgOperation', 'csgBaseShape', 'csgToolShape', 'csgToolOffset',
     'csgToolScale', 'geometrySegments', 'text', 'text3dString', 'text3dFontFamily', 'text3dFontSize', 'fontWeight', 'fontAxisWeight', 'letterSpacingEm', 'fontStyleOverride',
-    'explodeProgress', 'glbClipName', 'glbClipIndex', 'glbClipProgress', 'glbClipMode', 'glbClipSpeed', 'glbNodeOverrides',
+    'explodeProgress', 'glbClipName', 'glbClipIndex', 'glbClipProgress', 'glbClipMode', 'glbClipSpeed', 'glbNodeOverrides', 'gltfHeroRig',
   ]),
 };
 

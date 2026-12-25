@@ -14,6 +14,8 @@ import * as THREE from 'three';
 import { aspectRatioValue } from '../../types/motionDoc';
 import type { BeatNode, CameraStop, CameraTargetRef, MotionDoc, StageLayer } from '../../types/motionDoc';
 import { computeCutoutRigScale } from './cutoutRig3d';
+import { char3dRigWidthMeters, computeChar3dRigScale } from './char3d';
+import { locomotionPoseAt } from './rigMath';
 import {
   cameraWantsMacroFrustum,
   focusDistanceFromWorldDistance,
@@ -98,7 +100,29 @@ const finiteOr = (v: number, fallback: number): number => (Number.isFinite(v) ? 
  * identical in Stage, export and the DOF path — and seek-stable.
  */
 function beatHeroLayer(beat: BeatNode): StageLayer | null {
-  return beat.layers.find((l) => Boolean(l.cutoutRig)) ?? null;
+  // v0.14.21: char3d heroes anchor exactly like cut-out heroes (cut-out
+  // first to keep every v0.14.19 live-proven beat byte-identical).
+  return beat.layers.find((l) => Boolean(l.cutoutRig)) ?? beat.layers.find((l) => Boolean(l.char3dRig)) ?? null;
+}
+
+/**
+ * char3d locomotion travel at beat-local `tSec` — the rig root's absolute
+ * world offset from `locomotionPoseAt` (hosts place the group at the staged
+ * origin and the rig root rides at pose.position), so the anchor tracks the
+ * hero's true ground path including its authored startPos.
+ */
+function char3dWalkTravelAt(layer: StageLayer, tSec: number): Vec3 {
+  const spec = layer.char3dRig;
+  const loc = spec?.locomotion;
+  if (!spec || !loc) return [0, 0, 0];
+  const height = finiteOr(spec.proportions?.height, 1.88);
+  const pose = locomotionPoseAt(loc, Math.max(0, tSec), {
+    thighLen: 0.5,
+    shinLen: 0.46,
+    footSole: 0.024 * height,
+    height,
+  });
+  return [pose.position[0], pose.position[1], pose.position[2]];
 }
 
 /**
@@ -130,20 +154,24 @@ function cutoutWalkTravelAt(layer: StageLayer, tSec: number): Vec3 {
  */
 export function heroCameraAnchorAt(beat: BeatNode, aspect: number, progress: number, focalMm: number): HeroCameraAnchor | null {
   const hero = beatHeroLayer(beat);
-  if (!hero || !hero.cutoutRig) return null;
+  if (!hero || (!hero.cutoutRig && !hero.char3dRig)) return null;
   const asp = finiteOr(aspect, 0);
   if (!(asp > 0)) return null;
-  const specH = finiteOr(hero.cutoutRig.height, 1.75);
+  const specH = hero.char3dRig && !hero.cutoutRig
+    ? finiteOr(hero.char3dRig.proportions?.height ?? 1.88, 1.88)
+    : finiteOr(hero.cutoutRig?.height ?? 1.75, 1.75);
   if (!(specH > 0)) return null;
   const fovDeg = focalVerticalFovDeg(finiteOr(focalMm, 35));
   const halfH = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5)) * ORBIT_RADIUS;
   const halfW = halfH * asp;
   const t = Math.min(1, Math.max(0, finiteOr(progress, 0))) * Math.max(0, finiteOr(beat.durationSec, 0));
-  const travel = cutoutWalkTravelAt(hero, t);
+  const travel = hero.cutoutRig ? cutoutWalkTravelAt(hero, t) : char3dWalkTravelAt(hero, t);
   const ox = ((finiteOr(hero.x, 50) - 50) / 50) * halfW + travel[0];
   const oy = ((50 - finiteOr(hero.y, 50)) / 50) * halfH + travel[1];
   const oz = (finiteOr(hero.z, 0) / 140) * 0.8 + travel[2];
-  const baseScale = computeCutoutRigScale(finiteOr(hero.widthPct, 30), finiteOr(hero.scale, 1), halfW, specH);
+  const baseScale = hero.char3dRig && !hero.cutoutRig
+    ? computeChar3dRigScale(finiteOr(hero.widthPct, 30), finiteOr(hero.scale, 1), halfW, char3dRigWidthMeters(hero.char3dRig))
+    : computeCutoutRigScale(finiteOr(hero.widthPct, 30), finiteOr(hero.scale, 1), halfW, specH);
   const scaleY = baseScale * finiteOr(hero.heightScale ?? 1, 1);
   const height = specH * scaleY;
   if (!(height > 0)) return null;

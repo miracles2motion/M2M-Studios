@@ -1,6 +1,6 @@
 # M2M Studio — Import Guide (for humans)
 
-> **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You asked an AI (ChatGPT, Gemini, Claude, Kimi…) to design a film for you.
 It handed you a JSON file. Here is how that file becomes a playable,
@@ -29,8 +29,11 @@ You can also import from **Settings → Import Project JSON**.
 - **"unsupported retired presets"** — legacy foreground catalog assemblies,
   beveled 3D text and 3D-widget lookalikes are not supported. Remove those
   legacy layers. Current foreground choices are bounded `Primitive3D` shapes
-  with validated decals, `VoxelSwarm3D` instances, supported rig anchors, or a
-  real human-uploaded `CustomGlb`. Arbitrary AI-authored mesh bytes are rejected;
+  with validated decals, `VoxelSwarm3D` instances, `Group3D` assemblies and
+  `ParametricScript3D` scripts, rig anchors (`kind: "rig_anchor"` with
+  `cutoutRig` billboards or the `char3dRig` parametric 3D character), or a
+  real human-uploaded `CustomGlb` (optionally bound with `gltfHeroRig`).
+  Arbitrary AI-authored mesh bytes are rejected;
   the `threeWorld` background system is separate.
 - **`ParametricScript3D` script errors** (v0.14) — compile failures name the exact
   line/tool (unknown constructor, private-variable reassignment, missing `{{param}}`);

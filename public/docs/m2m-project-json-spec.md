@@ -1,6 +1,6 @@
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.14.20** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.21** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -860,10 +860,12 @@ Every field in this section is **optional and additive**: a project that omits a
 { "inkShortProfile": { "palette": "GOLDEN_SUN", "outlineInkHex": "#0B0B0B", "outlineThickness": 0.006, "preserveFlatColor": true, "targetLufs": -16 } }
 ```
 
-- `palette`: `GOLDEN_SUN` (default) | `BLUE_MOON` | `CUSTOM`.
+- `palette`: `GOLDEN_SUN` (default) | `BLUE_MOON` | `DARK_RIFT` | `CUSTOM`. `DARK_RIFT` (v0.14.19) is the cinematic night recipe (near-black blue sky `#05070D/#0B1120/#16224A`, cyan `#22D3EE` accent/rim, `preserveFlatColor: false`).
 - `skyHex`?, `shadowHex`?, `accentHex`? — custom palette overrides when `palette` is `CUSTOM`.
 - `outlineInkHex` string [ `#0B0B0B` ], `outlineThickness` 0.001–0.05 [ `0.006` ], `preserveFlatColor` bool [ `true` ] — keeps authored hex out of ACES tone mapping so flat *ligne-claire* colours never wash out.
 - `targetLufs` −24…−10 [ `-16` ] — broadcast loudness target for `npm run render -- --lufs -16`.
+- Fresnel rim (v0.14.19): `rimColorHex`?, `rimStrength` 0–2 [ `0.35` ], `rimPower` 0.5–8 [ `3.8` ], `edgeLow` 0–1 [ `0.68` ], `edgeHigh` 0–1 [ `0.84` ], `darkScale` 0.1–1 [ `0.68` ], `toonSteps` int 2–5 [ `3` ] — drive `createStyledToonMaterial`'s tight fresnel band + luminance dark-side clamp for char3d/GLB-override meshes.
+- `atmosphere`? (v0.14.19) — seeded blocks `{ rain?, motes?, lightShafts?, portalDisc?, puddles? }`, each `{ enabled [false], count?, seed? }` (portalDisc: `pos` [ `[-24, 5.5, 0]` ], `radius` [ `6.2` ], `shards` [ `12` ]). Deterministic `mulberry32` placement, closed-form in t; rendered identically in Stage/export/CLI.
 - `captionStyle`? — `{ "fontFamily" ["Poppins"], "fontWeight" [700], "fontSizePx" 24–160 [80], "fillHex" ["#DCA906"], "strokeHex" ["#0B0B0B"], "strokePx" 0–20 [6], "yPct" 0.5–0.95 [0.80], "maxWordsPerChunk" 1–6 [4] }`. Absent = the caption builder uses its own defaults; authored (even `captionStyle: {}`) fills every inner default.
 - Native caption layers: the builder emits ordinary `kind:"text"` layers (`textRole:"caption"`, `entrance:"none"`, per-chunk `inSec`/`outSec`) and copies the outline onto layer fields `textStrokeHex` (string <=16) and `textStrokePx` 0-20, authored at the 1080-wide master and scaled by `mu` identically in Stage and export; absent on a layer means no glyph stroke.
 
@@ -895,4 +897,51 @@ Every field in this section is **optional and additive**: a project that omits a
 
 ### 13.4 `beat.camera.movePreset`
 
-See §2.2. The 11 names compile into standard `Camera3dStop`/`camera.splineStops` entries; **`splineStops` always wins** when both are present, and a `doc.camera3dPath.stops` film path still outranks both.
+See §2.2. The 11 names compile into standard `Camera3dStop`/`camera.splineStops` entries. **Precedence (highest first): `doc.camera3dPath` (film path) > `beat.camera.splineStops` (≥ 2 stops) > `beat.camera.movePreset` > `beat.camera.move`.** A compiled preset is re-anchored per stop around the beat hero's world anchor (`cutoutRig` walkRange or `char3dRig` locomotion) at that stop's progress + focal, so a walking actor stays framed through pushes and close-ups (v0.14.19+).
+
+### 13.5 `layer.char3dRig` — parametric 3D character (opt-in, `kind: "rig_anchor"`, v0.14.20)
+
+A self-contained stylized 3D hero built from pure JSON (zero external URLs, no loader): sculpted lathe head, tapered limbs, 360° hair whose back shell spans φ ∈ [−0.46π, +0.46π] around −X so the +X face stays 100% unobstructed at any orbit angle, fitted outfits, canonical-bone pivots posed by the pure `rigMath` kinematics (metres, ground `y = 0`, forward `+X`, up `+Y`, character-left `−Z`, rotations about `+Z`). The face rides `faceRig` (§13.3 extended, below); lip-sync uses the same shared viseme evaluator as cut-outs. Precedence per layer: **char3dRig > cutoutRig > procedural 3D rig** (one cache slot per layer id).
+
+```json
+{ "id": "b1-hero3d", "kind": "rig_anchor", "x": 50, "y": 54, "z": 10, "widthPct": 46,
+  "char3dRig": {
+    "seed": 77,
+    "proportions": { "height": 1.88, "heads": 7.5, "shoulderWidth": 0.44, "chestDepth": 0.23, "waistWidth": 0.29, "hipWidth": 0.30, "torsoLen": 0.56, "legLen": 0.96, "armLen": 0.72, "headSize": 0.23 },
+    "hair": { "style": "spikyAnime", "colorHex": "#151A26", "highlightHex": "#22D3EE", "spikes": 18 },
+    "outfit": { "style": "trenchCoat", "coatColorHex": "#141821", "shirtColorHex": "#0F172A", "pantsColorHex": "#111827", "bootColorHex": "#090D16", "trimColorHex": "#22D3EE", "highCollar": true, "coatTails": true },
+    "accessories": [{ "kind": "belt", "attachBone": "pelvis", "colorHex": "#22D3EE", "scale": 1, "offset": [0, 0.05, 0] }],
+    "locomotion": { "startPos": [-4.8, 0, 0], "endPos": [-1.4, 0, 0], "speedMps": 0.6, "walkUntilSec": 5.67, "facing": [1, 0, 0] }
+  },
+  "faceRig": { "style": "animeSharp", "visemeMode": "wordTimed", "defaultExpression": "focused", "eyeColor": "#22D3EE", "blinkSeed": 19, "wordTimings": [{ "word": "Every", "start": 0.05, "end": 0.35 }] }
+}
+```
+
+- `seed` int 0–2147483647 [ `42` ] — drives hair-spike jitter etc. via `mulberry32`; the same seed builds the identical hero everywhere.
+- `proportions` — all optional: `height` 0.6–3.5 [ `1.88` ] (segment lengths scale relative to the 1.88 m reference hero), `heads` 2.5–9.5 [ `7.5` ], `shoulderWidth` [ `0.44` ], `chestDepth` [ `0.23` ], `waistWidth` [ `0.29` ], `hipWidth` [ `0.30` ], `torsoLen` [ `0.56` ], `legLen` [ `0.96` ], `armLen` [ `0.72` ], `headSize` [ `0.23` ] (metres).
+- `hair.style`: `spikyAnime` | `brimmedCap` | `bob` | `shortCrop` | `bald` [ `spikyAnime` ]; `colorHex`, `highlightHex`?, `spikes` int 4–36 [ `18` ], `capColorHex`?, `brimColorHex`?.
+- `outfit.style`: `trenchCoat` | `apronShirt` | `jacket` | `tunic` [ `trenchCoat` ]; `coatColorHex`?, `shirtColorHex` [ `#F5E6D3` ], `apronColorHex`?, `pantsColorHex` [ `#1A1F2B` ], `bootColorHex` [ `#0C0F14` ], `trimColorHex`?, `highCollar` [ `false` ], `coatTails` [ `false` ].
+- `accessories`? — up to 12 `{ kind: "belt"|"scarf"|"badge"|"satchel"|"sheath"|"glasses"|"hat", attachBone [canonicalBoneName, "chest"], colorHex, scale 0.2–3, offset [x,y,z] }`.
+- `locomotion`? — the shared `actorLocomotion` spec (§13.3): `startPos`/`endPos` [ `[0,0,0]` ], `speedMps` 0–10 [ `0.7` ], `walkUntilSec`?, `facing` [ `[1,0,0]` ], `strideLengthRatio` [ `0.58` ], `pelvisBobAmp` [ `0.034` ], `headLagRad` [ `-0.55` ], `coatBillowGain` [ `1` ], `idleBreathHz` [ `0.25` ]. Absent = idle breathing in place. Walking is distance-locked (identical in Stage/export/CLI at any t) and settles to idle after arrival.
+- **Face (§13.3 extensions, v0.14.19):** `faceRig.style` `animeSharp` | `ligneClaire` [ `animeSharp` ]; paint colours `skinColor`/`skinShadow`/`eyeColor`/`browColor`/`scleraColor`?; toggles `blush`/`freckles`/`hatching`?; `defaultExpression` `neutral` | `smirk` | `focused` | `glow`. `mouthCues` cues additionally accept `expression`?, `blink`?, `lookX`/`lookY` (−1..1) overrides. The face is a 512² state-keyed canvas shell (`skipOutline`) — never outline the face decal.
+
+### 13.6 `layer.gltfHeroRig` — CustomGlb hero binding (opt-in, `kind: "model3d"` + `assembly3d: "CustomGlb"`, v0.14.21)
+
+Binds an uploaded GLB armature to the same canonical motion without a second loader. Honoured only on CustomGlb layers; ignored elsewhere.
+
+```json
+{ "id": "hero-glb", "kind": "model3d", "assembly3d": "CustomGlb", "glbDataUrl": "data:model/gltf-binary;base64,…",
+  "gltfHeroRig": { "boneMap": { "pelvis": "Hips", "head": "Head", "leftThigh": "LeftUpLeg" }, "overrideMaterialWithToon": true, "attachFace3d": true, "locomotion": { "speedMps": 0.8 } } }
+```
+
+- `facingOffsetRad` −π…π [ `0` ] — yaw added to the model root.
+- `boneMap` — `{ [canonicalBoneName]: "<glTF node name>" }` [ `{}` ]; common rigs (Mixamo-style `mixamorig*`, `LeftUpLeg`, …) resolve by alias when unmapped. rigMath walk/idle rotations compose as Z-deltas over each bone's rest pose (closed-form, scrub-exact).
+- `overrideMaterialWithToon` [ `true` ] — swap mesh materials to the styled toon (§13.1 Fresnel fields) seeded by original colours; originals restored on dispose.
+- `attachFace3d` [ `false` ] + `faceAnchorOffset` [x,y,z]? — mount the face3d shell on the resolved head bone (authored offset in bone-local units).
+- `locomotion`? — shared `actorLocomotion` (§13.5). When the GLB also has animation clips, hero deltas apply after the clip seek.
+
+### 13.7 Authoring traps (read before writing ink/3D-character JSON)
+
+- **Camera precedence:** `doc.camera3dPath` > `splineStops` (≥ 2) > `movePreset` > `move` (§13.4) — setting both `splineStops` and `movePreset` does NOT blend them; the preset is ignored.
+- **Native captions REQUIRE `kind: "text"` layers.** `inkShortProfile.captionStyle` is metadata/defaults for the caption builder only — author real text layers (`textRole: "caption"`, `textStrokeHex`, `textStrokePx`, `inSec`, `outSec`) or no captions render.
+- **Prefer `char3dRig` for standalone `Projects → Import JSON` authoring** — it is pure JSON with zero external asset URLs and imports anywhere. `cutoutRig` needs hosted SVG/PNG part URLs (or `proceduralFallback: true` for the procedural figure); never invent manifest/asset URLs.
