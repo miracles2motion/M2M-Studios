@@ -6,7 +6,7 @@
  */
 export const M2M_CREATE_PACK_GUIDE_MD = `# M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.14.28 · Pack v1 authoring · State this version first.
+Guide version: v0.14.29 · Pack v1 authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a \`.pack.md\` file (or \`.zip\` bundle) and click **\`+ Import Skill / Pack\`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -310,4 +310,5 @@ Install one, open any asset in the Edit Asset Canvas (§13–§14), or paste its
 ### Co-Director: Lean View auto-injection
 
 When a project pins a pack (\`packDependencies\`) **and that pack is installed**, the in-app Co-Director automatically receives the pack's Lean Director View in its build context (single-beat and batched builds alike) with one instruction: stamp assets only as \`{"assetRef": "...", "assetOverrides": {...}}\` — never paste geometry. Pinned-but-missing packs degrade to a one-line note (Smart Placeholders render until import); pack-free projects are byte-identical to before. This closes the loop: import a flagship, describe the film, and the Director casts its universe by reference.
+
 `;

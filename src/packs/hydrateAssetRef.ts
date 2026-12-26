@@ -23,6 +23,7 @@ import {
   type Prop3dAsset,
 } from '../types/packSchema';
 import {
+  DEFAULT_MATERIAL3D_PRESET,
   group3dPartSchema,
   stageLayerSchema,
   type Group3DPart,
@@ -334,8 +335,28 @@ export function substitutePropScript(asset: Prop3dAsset, overrides: StageLayer['
   return script;
 }
 
+/**
+ * v0.14.29 §2: `stageLayerSchema` stamps `material3d: 'pixarSoftClay'` on
+ * every parsed layer, so a naive `if (!carrier.material3d)` guard meant a
+ * pack's authored material NEVER applied. The pack material wins unless
+ * the beat explicitly pinned a NON-default material.
+ */
+function applyPackMaterial(carrier: StageLayer, packMaterial: string | undefined): void {
+  if (!packMaterial) return;
+  if (!carrier.material3d || carrier.material3d === DEFAULT_MATERIAL3D_PRESET) {
+    carrier.material3d = packMaterial as StageLayer['material3d'];
+  }
+}
+
 function materializeExtraLayers(carrier: StageLayer, rawLayers: unknown[], overrides: StageLayer['assetOverrides']): StageLayer[] {
   const out: StageLayer[] = [];
+  // v0.14.29 §2: asset layers are authored in a 0–100 frame centred on
+  // (50, 50); anchor the expansion at the carrier's (x, y, z) so moving the
+  // carrier in the film moves the whole component (a (50,50) carrier is a
+  // no-op offset, preserving every pre-existing flagship placement).
+  const dx = (typeof carrier.x === 'number' ? carrier.x : 50) - 50;
+  const dy = (typeof carrier.y === 'number' ? carrier.y : 50) - 50;
+  const dz = typeof carrier.z === 'number' ? carrier.z : 0;
   rawLayers.forEach((raw, index) => {
     const parsed = stageLayerSchema.safeParse(clone(raw));
     if (!parsed.success) return;
@@ -343,6 +364,9 @@ function materializeExtraLayers(carrier: StageLayer, rawLayers: unknown[], overr
     const sourceId = typeof (raw as { id?: unknown }).id === 'string' ? (raw as { id: string }).id : `part-${index + 1}`;
     layer.id = `${carrier.id}-${sourceId}`;
     layer.groupId = carrier.id;
+    layer.x = layer.x + dx;
+    layer.y = layer.y + dy;
+    layer.z = (layer.z ?? 0) + dz;
     // Slot text substitution: slot name matches layer id tail, widgetTitle, or name.
     const slotValue = overrides?.slots?.[sourceId] ?? overrides?.slots?.[layer.name ?? ''] ?? overrides?.slots?.[carrier.id];
     if (slotValue !== undefined && typeof (layer as { text?: unknown }).text === 'string') {
@@ -385,7 +409,7 @@ export function hydrateAssetRef(layer: StageLayer, registry: PackRegistry, ctx: 
       carrier.kind = 'model3d';
       carrier.assembly3d = 'Group3D';
       carrier.parts3d = materializeGroup3dParts(asset, overrides, ctx);
-      if (!carrier.material3d) carrier.material3d = asset.defaultMaterial3d as StageLayer['material3d'];
+      applyPackMaterial(carrier, asset.defaultMaterial3d);
       if (overrides?.explodeProgress !== undefined) carrier.explodeProgress = overrides.explodeProgress;
       return { layer: carrier, extraLayers: [] };
     }
@@ -394,15 +418,15 @@ export function hydrateAssetRef(layer: StageLayer, registry: PackRegistry, ctx: 
       if (asset.sourceKind === 'parametricScript') {
         carrier.assembly3d = 'ParametricScript3D';
         carrier.parametricScript3d = substitutePropScript(asset, overrides, ctx);
-        if (asset.material3d && !carrier.material3d) carrier.material3d = asset.material3d as StageLayer['material3d'];
+        applyPackMaterial(carrier, asset.material3d);
       } else if (asset.sourceKind === 'group3d') {
         carrier.assembly3d = 'Group3D';
         carrier.parts3d = materializeGroup3dParts(asset, overrides, ctx);
-        if (asset.material3d && !carrier.material3d) carrier.material3d = asset.material3d as StageLayer['material3d'];
+        applyPackMaterial(carrier, asset.material3d);
         if (overrides?.explodeProgress !== undefined) carrier.explodeProgress = overrides.explodeProgress;
       } else {
         carrier.assembly3d = 'CustomGlb';
-        if (asset.material3d && !carrier.material3d) carrier.material3d = asset.material3d as StageLayer['material3d'];
+        applyPackMaterial(carrier, asset.material3d);
         if (asset.gltfHeroRig) carrier.gltfHeroRig = clone(asset.gltfHeroRig);
         // glbDataUrl resolves from the Pack `.zip` binaries (v0.14.23);
         // without a payload the layer renders as an empty CustomGlb (placeholder-safe).
@@ -440,6 +464,11 @@ export function hydrateAssetRef(layer: StageLayer, registry: PackRegistry, ctx: 
           posePresets: [],
         };
         carrier.parts3d = materializeGroup3dParts(pseudo, overrides, ctx);
+        applyPackMaterial(
+          carrier,
+          (asset as unknown as { defaultMaterial3d?: string }).defaultMaterial3d
+            ?? (asset as unknown as { material3d?: string }).material3d,
+        );
       }
       const extras = asset.backdropLayers ? materializeExtraLayers(carrier, asset.backdropLayers, overrides) : [];
       return { layer: carrier, extraLayers: extras, background: asset.background ? clone(asset.background) : undefined };

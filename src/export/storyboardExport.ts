@@ -17,6 +17,19 @@ import {
   renderMotionDocSubframeToCtx,
   triggerBlobDownload,
 } from './videoExportEngine';
+// v0.14.29 §2: Storyboard PNG previously rendered the RAW doc (only
+// `normalizeMotionDoc`) — Zod-defaulted purple cubes, invisible 2D pack
+// placeholders, no `[missing pack]` labels. Every entrypoint below now
+// routes through the same `hydrateDocForRender` pass as Stage/MP4.
+import { hydrateDocForRender } from '../packs/hydrateDocument';
+import { getInstalledPackRegistry, getPackBinaries } from '../packs/packStore';
+
+/** Normalize + hydrate (the exact render-doc preparation Stage/MP4 use). */
+function prepareStoryboardDoc(rawDoc: MotionDoc): MotionDoc {
+  return hydrateDocForRender(normalizeMotionDoc(rawDoc), getInstalledPackRegistry(), {
+    binariesForPack: getPackBinaries,
+  }).doc;
+}
 
 export type StoryboardDensity = '1-frame' | '3-frame';
 
@@ -193,7 +206,7 @@ export async function exportBeatSlidesDeliverable(
   }
 ): Promise<BeatSlidesExportResult> {
   const startedAt = performance.now();
-  const doc = normalizeMotionDoc(rawDoc);
+  const doc = prepareStoryboardDoc(rawDoc);
   const tier = options?.resolutionTier ?? doc.format.resolutionTier ?? '1080p';
   const progress = Math.max(0.05, Math.min(0.98, options?.frameProgress ?? 0.72));
   const dims = resolvePixelDimensions(doc.format.aspectRatio, tier);
@@ -314,7 +327,7 @@ export async function renderStoryboardColumns(
     onProgress?: (percent: number, message: string) => void;
   }
 ): Promise<StoryboardBeatColumn[]> {
-  const doc = normalizeMotionDoc(rawDoc);
+  const doc = prepareStoryboardDoc(rawDoc);
   const density: StoryboardDensity = options?.density ?? '3-frame';
   const progressStops =
     density === '1-frame'
@@ -445,7 +458,7 @@ export async function exportStoryboardSheetPng(
   }
 ): Promise<StoryboardSheetExportResult> {
   const startedAt = performance.now();
-  const doc = normalizeMotionDoc(rawDoc);
+  const doc = prepareStoryboardDoc(rawDoc);
   const density: StoryboardDensity = options?.density ?? '3-frame';
   const columns =
     options?.columns ??

@@ -137,7 +137,7 @@ import { rigPartWithContrastStroke } from './rigPartContrast';
 import { computeSmartSnap, type GuideDistance, type GuideLine } from './smartGuides';
 import { estimateLayoutHeightPct } from '../types/layoutContainers';
 import { resolveAudioLevelForLayer } from '../audio/audioReactiveLevels';
-import { hydrateDocumentPacks } from '../packs/hydrateDocument';
+import { hydrateDocForRender } from '../packs/hydrateDocument';
 import { getPackBinaries, useInstalledPackRegistry } from '../packs/packStore';
 import { MissingPackBanner } from '../packs/MissingPackBanner';
 import { PackRevisionSyncBanner } from '../packs/PackRevisionSyncBanner';
@@ -2359,7 +2359,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   // deterministic Smart Placeholders and hydrate live on pack import.
   const packRegistry = useInstalledPackRegistry();
   const doc = useMemo(
-    () => sourceDoc ? hydrateDocumentPacks(syncMeasuredVoiceoverTiming(sourceDoc), packRegistry, { binariesForPack: getPackBinaries }) : undefined,
+    () => sourceDoc ? hydrateDocForRender(syncMeasuredVoiceoverTiming(sourceDoc), packRegistry, { binariesForPack: getPackBinaries }).doc : undefined,
     [sourceDoc, packRegistry],
   );
   const dims = useMemo(
