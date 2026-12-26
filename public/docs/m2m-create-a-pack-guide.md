@@ -1,6 +1,6 @@
 # M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.14.26 · Pack v1 authoring · State this version first.
+Guide version: v0.14.27 · Pack v1 authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a `.pack.md` file (or `.zip` bundle) and click **`+ Import Skill / Pack`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
