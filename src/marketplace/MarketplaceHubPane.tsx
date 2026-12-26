@@ -13,6 +13,16 @@ import { useSkillDeleteConfirmation } from './SkillDeleteConfirmation';
 import { CopyDiagnosticsButton } from '../shell/CopyDiagnosticsButton';
 import { importFilesUnified, readImportFiles } from '../packs/packImport';
 import { getInstalledPack, installPack, listInstalledPacks, PACKS_CHANGED_EVENT, removePack } from '../packs/packStore';
+import { useStudioStore } from '../store/studioStore';
+
+/** Flight-recorder telemetry (v0.14.29 §4): pack lifecycle is never silent. */
+function logPackEvent(event: string, detail: Record<string, unknown>): void {
+  try {
+    useStudioStore.getState().recordUIEvent(event, detail);
+  } catch {
+    /* store unavailable — telemetry must never break import */
+  }
+}
 import type { PackParseIssue } from '../packs/packMarkdownIO';
 import type { PackManifest } from '../types/packSchema';
 
@@ -108,9 +118,26 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
 
   const confirmPackImport = (mode: PackImportConfirmMode) => {
     if (!pendingPack) return;
-    const outcome = installPack(pendingPack.manifest, {
-      mode: mode === 'install' ? undefined : mode,
-      binaries: pendingPack.binaries,
+    let outcome;
+    try {
+      outcome = installPack(pendingPack.manifest, {
+        mode: mode === 'install' ? undefined : mode,
+        binaries: pendingPack.binaries,
+      });
+    } catch (error) {
+      // v0.14.29: persistence failures (storage quota) surface loudly —
+      // previously this throw escaped uncaught and the install vanished.
+      const reason = error instanceof Error ? error.message : 'Pack install failed.';
+      logPackEvent('pack_import_failed', { source: 'marketplace', stage: 'persist', reason });
+      setPendingPack(null);
+      setImportNotice({ kind: 'error', text: reason });
+      return;
+    }
+    logPackEvent('pack_import_committed', {
+      source: 'marketplace',
+      packId: outcome.saved.id,
+      revision: outcome.saved.revision,
+      mode: outcome.mode,
     });
     setPendingPack(null);
     refresh();
@@ -126,6 +153,13 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
     e.target.value = '';
     if (!fileList || fileList.length === 0) return;
     const request = ++importRequest.current;
+    const firstFile = fileList[0];
+    logPackEvent('pack_import_started', {
+      source: 'marketplace',
+      filename: firstFile.name,
+      sizeBytes: firstFile.size,
+      mimeType: firstFile.type || '',
+    });
     try {
       setImportNotice(null); setImportDiagnostics(null); setPendingImport(null); setPendingPack(null);
       const inputs = await readImportFiles(fileList);
@@ -135,11 +169,19 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
       const result = await importFilesUnified(inputs);
       if (request !== importRequest.current) return;
       if (result.kind === 'error') {
+        logPackEvent('pack_import_failed', { source: 'marketplace', stage: 'parse', reason: result.message });
         const detail = result.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message).join('\n');
         setImportNotice({ kind: 'error', text: detail ? `${result.message}\n${detail}` : result.message });
         return;
       }
       if (result.kind === 'pack') {
+        logPackEvent('pack_import_parsed', {
+          source: 'marketplace',
+          packId: result.manifest.id,
+          revision: result.manifest.revision,
+          assetCount: result.manifest.assets.length,
+          skippedBlocks: result.issues.filter((issue) => issue.severity === 'error').length,
+        });
         setPendingPack({ manifest: result.manifest, issues: result.issues, binaries: result.binaries, sourceLabel: result.sourceLabel });
         setImportNotice({ kind: 'ok', text: `Pack "${result.manifest.name}" detected — review what's inside, then install, update, or copy.` });
         return;
@@ -157,7 +199,9 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
       } else finishImport(compiled);
     } catch (err) {
       if (request !== importRequest.current) return;
-      setImportNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Failed to import Skill, Pack, or OpenUI JSON.' });
+      const reason = err instanceof Error ? err.message : 'Failed to import Skill, Pack, or OpenUI JSON.';
+      logPackEvent('pack_import_failed', { source: 'marketplace', stage: 'read', reason });
+      setImportNotice({ kind: 'error', text: reason });
     }
   };
 
@@ -178,7 +222,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
         aria-label="Import Skill, Pack, or Design System files (.pack.md, .zip, .SKILL.md, skill.json + components.json, openui-1.0 JSON)"
         type="file"
         multiple
-        accept=".md,.markdown,.txt,.json,.zip,application/json,text/markdown,application/zip"
+        accept=".md,.txt,.json,.zip,text/markdown,text/plain,application/json,application/zip"
         style={{ display: 'none' }}
         onChange={(e) => void handleImportFiles(e)}
       />

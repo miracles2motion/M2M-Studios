@@ -102,7 +102,7 @@ import { preloadParametricScripts } from '../parametric/sceneBridge';
 import { buildRigGroup3d, isChar3dRigLayer, isCutoutRigLayer, isRig3dLayer, poseRigGroup3d, rigLayerSignature } from '../stage/three/rigStage3d';
 import { computeCutoutRigScale, createCutoutRig3d, cutoutLayerSignature, cutoutWalkPhaseAt, getCutoutFaceState, type CutoutRig3dHandle } from '../stage/three/cutoutRig3d';
 import { char3dLayerSignature, char3dRigWidthMeters, computeChar3dRigScale, createChar3dRig3d, type Char3dHandle } from '../stage/three/char3d';
-import { hydrateDocumentPacks } from '../packs/hydrateDocument';
+import { hydrateDocForRender } from '../packs/hydrateDocument';
 import { getInstalledPackRegistry, getPackBinaries } from '../packs/packStore';
 import { createInkAtmosphere3d, hasInkAtmosphere, type InkAtmosphere3dHandle } from '../stage/three/inkAtmosphere3d';
 import { applyGltfHeroRig, isGltfHeroRigLayer, type GltfHeroRigHandle } from '../stage/three/gltfHeroRig';
@@ -5035,8 +5035,9 @@ export async function preloadDocVideos(doc: MotionDoc): Promise<Map<string, HTML
 }
 
 export async function renderCanonicalBeatSnapshot(doc: MotionDoc, beatId: string, frameProgress = 0.55): Promise<{ dataUrl: string; beatId: string; frameProgress: number; timeSec: number; hash: string }> {
-  // Pack v1 parity (v0.14.23): snapshots hydrate assetRefs exactly like Stage/Export.
-  doc = hydrateDocumentPacks(doc, getInstalledPackRegistry(), { binariesForPack: getPackBinaries });
+  // Pack v1 parity (v0.14.23; unified v0.14.29): snapshots hydrate assetRefs
+  // through the single `hydrateDocForRender` entrypoint, exactly like Stage/Export.
+  doc = hydrateDocForRender(doc, getInstalledPackRegistry(), { binariesForPack: getPackBinaries }).doc;
   const index = doc.beats.findIndex((beat) => beat.id === beatId);
   if (index < 0) throw new Error('The requested beat does not exist.');
   const beat = doc.beats[index]; const progress = Math.max(0, Math.min(0.9999, frameProgress));
@@ -5340,9 +5341,18 @@ export async function exportStudioDeliverable(
       }
     }
 
-    // Pack v1 parity (v0.14.23): hydrate assetRefs (or Smart Placeholders)
-    // once, before Frame 0 — identical pass as the live Stage.
-    doc = hydrateDocumentPacks(doc, getInstalledPackRegistry(), { binariesForPack: getPackBinaries });
+    // Pack v1 parity (v0.14.23; unified v0.14.29): hydrate assetRefs (or
+    // Smart Placeholders) once, before Frame 0 — identical pass as the live
+    // Stage, and record the outcome in export diagnostics (never silent).
+    const packHydration = hydrateDocForRender(doc, getInstalledPackRegistry(), { binariesForPack: getPackBinaries });
+    doc = packHydration.doc;
+    if (packHydration.missingRefs.length > 0) {
+      warnings.push(
+        `Pack hydration: ${packHydration.hydratedRefs.length} assetRef(s) hydrated, ${packHydration.missingRefs.length} unresolved (Smart Placeholders rendered): ${packHydration.missingRefs.join(', ')}`,
+      );
+    } else if (packHydration.hydratedRefs.length > 0) {
+      warnings.push(`Pack hydration: ${packHydration.hydratedRefs.length} assetRef(s) hydrated from installed packs.`);
+    }
     await Promise.all([...new Set(doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl!))].map(preloadUserGlb));
     await preloadParametricScripts(doc); // v0.14.6: settle every script before Frame 0
     await Promise.all(doc.beats.flatMap((beat) => beat.layers).filter(isSettleSwarmLayer).map((layer) => prepareSettleBake(layer.particleCount, layer.vectorSeed || 1)));

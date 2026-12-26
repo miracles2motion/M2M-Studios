@@ -32,6 +32,10 @@ export interface PackImportInputFile {
   name: string;
   text?: string;
   bytes?: ArrayBuffer;
+  /** Picker-reported MIME type (often `""` on Android `content://` URIs). */
+  mimeType?: string;
+  /** File size in bytes (telemetry). */
+  sizeBytes?: number;
 }
 
 export type UnifiedImportResult =
@@ -245,11 +249,22 @@ export async function buildPackZip(manifest: PackManifest, binaries: Record<stri
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 
-/** Browser `File` → importer input (zip files read as bytes, the rest as text). */
+/**
+ * Browser `File` → importer input. v0.14.29 (§1): ZIP detection sniffs the
+ * `PK\x03\x04` magic bytes, NOT the filename — Android Chrome pickers
+ * frequently rename bundles (`bundle.zip (1)`, `.txt` suffixes,
+ * `content://` URIs with `file.type === ""`) and the old name-only check
+ * fed binary garbage into the text path. Text decoding uses UTF-8 with
+ * replacement fallback (never throws on odd encodings).
+ */
 export async function readImportFiles(fileList: FileList | File[]): Promise<PackImportInputFile[]> {
   const files = Array.from(fileList);
   return Promise.all(files.map(async (file) => {
-    if (/\.zip$/i.test(file.name)) return { name: file.name, bytes: await file.arrayBuffer() };
-    return { name: file.name, text: await file.text() };
+    const bytes = await file.arrayBuffer();
+    const head = new Uint8Array(bytes.slice(0, 2));
+    const isZipBytes = head.length === 2 && head[0] === 0x50 && head[1] === 0x4b;
+    const base = { name: file.name, mimeType: file.type || undefined, sizeBytes: file.size };
+    if (isZipBytes || /\.zip$/i.test(file.name)) return { ...base, bytes };
+    return { ...base, text: new TextDecoder('utf-8').decode(bytes) };
   }));
 }

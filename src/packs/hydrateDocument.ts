@@ -87,42 +87,88 @@ function tryParseLayer(candidate: unknown): StageLayer | null {
   return result.success ? (result.data as StageLayer) : null;
 }
 
+/** Relative luminance of a `#RRGGBB` colour (for WCAG-ish ink choice). */
+function hexLuminance(hex: string): number {
+  const channel = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+/** 2D asset kinds whose placeholder is a vector frame instead of a 3D box. */
+const PLACEHOLDER_2D_KINDS = new Set(['component', 'vector', 'cutout']);
+
 /**
- * Deterministic Smart Placeholder layers for an unresolved carrier:
- * `[3D hash-coloured box, DOM text label]`. The text label always renders
- * (DOM pass); the box renders whenever the beat has a 3D pass.
+ * Deterministic Smart Placeholder layers for an unresolved carrier
+ * (v0.14.29 §3 — materialized render layers, identical on Stage and every
+ * export surface; there is no React-only DOM overlay anymore):
+ * - 3D refs (group3d/char3d/prop3d/environment): FNV-1a hash-coloured
+ *   Group3D box + `[missing pack] <ref>` text label.
+ * - 2D refs (component/vector/cutout): FNV-1a hash-tinted `roundedRectangle`
+ *   vector frame at the carrier footprint + the same text label with a
+ *   luminance-checked ink, so 2D placeholders are visible in Storyboard
+ *   PNG / MP4 export instead of vanishing.
+ * The Zod-default `#6C4CF1` cube colour never survives: both shapes carry
+ * the hash colour explicitly.
  */
 export function makeSmartPlaceholderLayers(carrier: StageLayer): StageLayer[] {
   const ref = carrier.assetRef ?? '';
   const color = placeholderColorForRef(ref);
   const layers: StageLayer[] = [];
+  const parsed = parsePackAssetRef(ref);
+  const is2d = parsed ? PLACEHOLDER_2D_KINDS.has(parsed.kind) : carrier.kind !== 'model3d' && carrier.kind !== 'rig_anchor';
 
-  const box = stripAssetPayload(carrier);
-  box.kind = 'model3d';
-  box.assembly3d = 'Group3D';
-  box.name = `Missing pack: ${ref}`;
-  (box as StageLayer & Record<string, unknown>).parts3d = [
-    {
-      id: 'placeholder_box',
-      kind: 'Primitive3D',
-      primitiveShape: 'roundedCube',
-      geometrySegments: 8,
-      primitiveColor: color,
-      opacity: 0.85,
-    },
-  ];
-  const parsedBox = tryParseLayer(box);
-  if (parsedBox) layers.push(parsedBox);
+  if (is2d) {
+    const frame = stripAssetPayload(carrier);
+    frame.kind = 'vector';
+    frame.name = `Missing pack: ${ref}`;
+    // Overwrite the carrier's schema-stamped default clay colour too —
+    // no `#6C4CF1` may survive on any placeholder shape (v0.14.29 §3).
+    frame.primitiveColor = color;
+    const frameRecord = frame as StageLayer & Record<string, unknown>;
+    frameRecord.vectorPrimitive = 'roundedRectangle';
+    frameRecord.vectorFill = { kind: 'solid', color, secondaryColor: color, angleDeg: 0, opacity: 0.38 };
+    frameRecord.customColor = color;
+    frameRecord.vectorCornerRadius = 4;
+    frameRecord.vectorStrokeWidth = 0.35;
+    const parsedFrame = tryParseLayer(frame);
+    if (parsedFrame) layers.push(parsedFrame);
+  } else {
+    const box = stripAssetPayload(carrier);
+    box.kind = 'model3d';
+    box.assembly3d = 'Group3D';
+    box.name = `Missing pack: ${ref}`;
+    box.primitiveColor = color;
+    (box as StageLayer & Record<string, unknown>).parts3d = [
+      {
+        id: 'placeholder_box',
+        kind: 'Primitive3D',
+        primitiveShape: 'roundedCube',
+        geometrySegments: 8,
+        primitiveColor: color,
+        opacity: 0.85,
+      },
+    ];
+    const parsedBox = tryParseLayer(box);
+    if (parsedBox) layers.push(parsedBox);
+  }
 
   const label = stripAssetPayload(carrier);
   label.id = `${carrier.id}-missing-label`;
   label.kind = 'text';
+  label.primitiveColor = color;
   label.name = `Missing pack: ${ref}`;
   label.text = `[missing pack] ${ref}`;
   label.z = (carrier.z ?? 0) + 1;
   const labelRecord = label as StageLayer & Record<string, unknown>;
   labelRecord.fontSizePct = 3.2;
   labelRecord.align = 'center';
+  // Ink contrast against the hash tint (frame fill for 2D, box for 3D).
+  labelRecord.customColor = hexLuminance(color) > 0.35 ? '#1A1428' : '#FFFFFF';
   const parsedLabel = tryParseLayer(label);
   if (parsedLabel) layers.push(parsedLabel);
 
@@ -149,19 +195,46 @@ export function docHasAssetRefs(doc: MotionDoc): boolean {
   return doc.beats.some((beat) => beat.layers.some((layer) => Boolean(layer.assetRef)));
 }
 
+export interface HydrateRenderResult {
+  /** The render-ready document (assetRefs resolved or placeholdered). */
+  doc: MotionDoc;
+  /** Distinct refs that hydrated against the installed registry. */
+  hydratedRefs: string[];
+  /** Distinct refs left unresolved (Smart Placeholders emitted). */
+  missingRefs: string[];
+}
+
 /**
- * Replace every `assetRef` layer in the document with hydrated native
- * layer(s) (or Smart Placeholders when unresolved). Returns the original
- * document reference untouched when nothing references a pack.
+ * v0.14.29 §2 — THE single hydration entrypoint every render surface must
+ * use: Live Stage (2D + WebGL3D), Storyboard PNG, WebCodecs MP4 and the
+ * headless CLI all route through here so pixels cannot diverge. Pure: the
+ * stored/exported document is never mutated (`assetRef`/`assetOverrides`
+ * stay intact on file; only this render copy is rewritten).
+ *
+ * Pin semantics (v0.14.29 §3): a pack installed BELOW a declared
+ * `packDependencies[].minRevision` pin counts as missing — placeholders
+ * render and the ref lands in `missingRefs`, matching the missing-pack
+ * banner. Docs without assetRefs return the identical object.
  */
-export function hydrateDocumentPacks(
+export function hydrateDocForRender(
   doc: MotionDoc,
   registry: PackRegistry,
   options: HydrateDocumentOptions = {},
-): MotionDoc {
-  if (!docHasAssetRefs(doc)) return doc;
+): HydrateRenderResult {
+  if (!docHasAssetRefs(doc)) return { doc, hydratedRefs: [], missingRefs: [] };
+  const pins = new Map<string, number>();
+  for (const dep of doc.packDependencies ?? []) {
+    if (dep.minRevision !== undefined) pins.set(dep.packId, dep.minRevision);
+  }
+  const effective = new Map<string, PackManifest>();
+  for (const [packId, pack] of registry) {
+    const pin = pins.get(packId);
+    if (pin === undefined || pack.revision >= pin) effective.set(packId, pack);
+  }
   const paletteTokens = options.paletteTokens ?? brandKitPaletteTokens(doc);
   const next = clone(doc) as MotionDoc;
+  const hydrated = new Set<string>();
+  const missing = new Set<string>();
 
   for (const beat of next.beats) {
     const hydratedLayers: StageLayer[] = [];
@@ -175,11 +248,13 @@ export function hydrateDocumentPacks(
         paletteTokens,
         packBinaries: parsed ? options.binariesForPack?.(parsed.packId) : undefined,
       };
-      const result = hydrateAssetRef(layer, registry, ctx);
+      const result = hydrateAssetRef(layer, effective, ctx);
       if (!result) {
+        missing.add(layer.assetRef);
         hydratedLayers.push(...makeSmartPlaceholderLayers(layer));
         continue;
       }
+      hydrated.add(layer.assetRef);
       hydratedLayers.push(result.layer, ...result.extraLayers);
       // Environment assets may carry a beat background preset; an authored
       // enabled beat override always wins over the pack preset.
@@ -193,7 +268,21 @@ export function hydrateDocumentPacks(
     }
     beat.layers = hydratedLayers;
   }
-  return next;
+  return { doc: next, hydratedRefs: [...hydrated], missingRefs: [...missing] };
+}
+
+/**
+ * Replace every `assetRef` layer in the document with hydrated native
+ * layer(s) (or Smart Placeholders when unresolved). Returns the original
+ * document reference untouched when nothing references a pack.
+ * Delegates to `hydrateDocForRender` (v0.14.29 single entrypoint).
+ */
+export function hydrateDocumentPacks(
+  doc: MotionDoc,
+  registry: PackRegistry,
+  options: HydrateDocumentOptions = {},
+): MotionDoc {
+  return hydrateDocForRender(doc, registry, options).doc;
 }
 
 /** Convenience: hydrate against a plain list of installed manifests. */

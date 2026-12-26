@@ -4,13 +4,22 @@
  * declared `minRevision`). One click imports the `.pack.md`/`.zip`; the
  * store notifies listeners and every Smart Placeholder hydrates live.
  * Until then the film stays fully playable/editable with placeholders.
+ *
+ * v0.14.29 (§1): the banner no longer owns a file input or the import
+ * flow. The button dispatches `m2m:import-pack`; the app-level
+ * `PackImportHost` (persistent input + review modal + toasts + telemetry)
+ * handles the rest on every route. The v0.14.28 banner-local
+ * `<input accept=".pack.md">` was part of the silent Android-Chrome
+ * picker drop (compound-extension accept + input unmountable with the
+ * banner), and its success notice unmounted with the banner the moment
+ * the install resolved the missing deps — invisible either way.
  */
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo } from 'react';
 import { AlertTriangle, Upload } from 'lucide-react';
 import type { MotionDoc } from '../types/motionDoc';
 import { missingPackDependencies } from './hydrateAssetRef';
-import { importFilesUnified, readImportFiles } from './packImport';
-import { installPack, useInstalledPackRegistry } from './packStore';
+import { requestPackImport } from './packImportEvents';
+import { useInstalledPackRegistry } from './packStore';
 
 export interface MissingPackBannerProps {
   doc: MotionDoc;
@@ -18,40 +27,9 @@ export interface MissingPackBannerProps {
 
 export const MissingPackBanner: React.FC<MissingPackBannerProps> = ({ doc }) => {
   const registry = useInstalledPackRegistry();
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   const missing = useMemo(() => missingPackDependencies(doc, registry), [doc, registry]);
   if (missing.length === 0) return null;
-
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    e.target.value = '';
-    if (!files || files.length === 0) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const inputs = await readImportFiles(files);
-      const result = await importFilesUnified(inputs);
-      if (result.kind === 'pack') {
-        const exists = registry.has(result.manifest.id);
-        const saved = installPack(result.manifest, {
-          mode: exists ? 'update' : undefined,
-          binaries: result.binaries,
-        });
-        setNotice(`Installed "${saved.saved.name}" (r${saved.saved.revision}) — placeholders referencing it now hydrate live.`);
-      } else if (result.kind === 'skill') {
-        setNotice(`"${result.skill.name}" is a Skill, not a Pack — use Marketplace → + Import Skill / Pack from the Packs tab to install it with its assets.`);
-      } else {
-        setNotice(result.message);
-      }
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Pack import failed.');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const labels = missing.map((dep) => {
     const installed = registry.get(dep.packId);
@@ -73,14 +51,6 @@ export const MissingPackBanner: React.FC<MissingPackBannerProps> = ({ doc }) => 
         fontSize: '12.5px',
       }}
     >
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".pack.md,.md,.zip,application/zip"
-        style={{ display: 'none' }}
-        aria-label="Import a pack file to hydrate missing dependencies"
-        onChange={(e) => void handleFile(e)}
-      />
       <AlertTriangle size={15} aria-hidden />
       <span>
         Missing pack{missing.length > 1 ? 's' : ''}: <strong>{labels.join(', ')}</strong>.
@@ -90,12 +60,10 @@ export const MissingPackBanner: React.FC<MissingPackBannerProps> = ({ doc }) => 
         type="button"
         className="m2m-btn m2m-btn-primary"
         style={{ fontSize: '12px' }}
-        disabled={busy}
-        onClick={() => fileInputRef.current?.click()}
+        onClick={() => requestPackImport('studio_banner')}
       >
-        <Upload size={13} /> {busy ? 'Importing…' : 'Import Pack to hydrate'}
+        <Upload size={13} /> Import Pack to hydrate
       </button>
-      {notice && <span style={{ flexBasis: '100%' }}>{notice}</span>}
     </div>
   );
 };

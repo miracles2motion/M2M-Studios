@@ -328,6 +328,14 @@ export const primitive3dIconSlugSchema = z.enum([
   'brand:solana', 'brand:ethereum', 'brand:usdc',
 ]);
 export const DEFAULT_PRIMITIVE_3D_COLOR = '#6C4CF1';
+
+/**
+ * v0.14.29: the `material3d` value `stageLayerSchema` stamps on EVERY layer
+ * at parse time. Pack hydration treats this exact value as "unset" (the
+ * Zod default, not an authored pin) so a pack's `defaultMaterial3d` /
+ * `material3d` can actually win — see `applyPackMaterial` in hydrateAssetRef.
+ */
+export const DEFAULT_MATERIAL3D_PRESET = 'pixarSoftClay';
 export const DEFAULT_VOXEL_PARTICLE_PALETTE = ['#84CC16', '#8B5CF6'] as const;
 export const DEFAULT_FACE_DECAL_COLOR = '#FFFFFF';
 /** Macro 3D Phase 3 (v0.13.7): UI defaults for PBR attenuation + machined surface patterns. */
@@ -1919,7 +1927,7 @@ export const stageLayerSchema = z.object({
   // Each field falls back on bad input (.catch) so an import never fails on a bad asset value.
   asset: z.string().max(200).optional().catch(undefined),
   params: z.record(z.string(), z.unknown()).optional().catch(undefined),
-  material3d: material3dPresetSchema.default('pixarSoftClay'),
+  material3d: material3dPresetSchema.default(DEFAULT_MATERIAL3D_PRESET),
   rot3dX: z.number().min(-180).max(180).default(0),
   rot3dY: z.number().min(-180).max(180).default(0),
   // Phase 2b 2.5D channels (single definitions; keyframeable):
