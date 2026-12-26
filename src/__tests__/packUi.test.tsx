@@ -7,6 +7,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { packManifestSchema } from '../types/packSchema';
 import { brandKitSchema, type MotionDoc } from '../types/motionDoc';
 import { PackImportReviewModal } from '../marketplace/PackImportReviewModal';
+import { PackLibraryPane } from '../marketplace/PackLibraryPane';
 import { MissingPackBanner } from '../packs/MissingPackBanner';
 import { clearPackStoreForTests, installPack } from '../packs/packStore';
 
@@ -117,5 +118,31 @@ describe('MissingPackBanner', () => {
     const banner = container.querySelector('[data-testid="missing-pack-banner"]');
     expect(banner?.textContent).toContain('needs r2');
     expect(banner?.textContent).toContain('installed r1');
+  });
+});
+
+// Phase 3 (v0.14.26): flagship starter packs in the Packs tab.
+describe('PackLibraryPane flagship starter packs', () => {
+  it('lists all three flagships with install + download actions in the empty state', () => {
+    render(<PackLibraryPane packs={[]} onRemovePack={() => undefined} onImportClick={() => undefined} onNotice={() => undefined} />);
+    expect(screen.getByTestId('flagship-packs-section')).toBeTruthy();
+    for (const id of ['deskbot-studio', 'sunlit-oasis-adventure', 'paper-moon-theatre']) {
+      expect(screen.getByTestId(`flagship-pack-${id}`)).toBeTruthy();
+      expect(screen.getByTestId(`flagship-install-${id}`)).toBeTruthy();
+      const download = screen.getByTestId(`flagship-download-${id}`) as HTMLAnchorElement;
+      expect(download.getAttribute('href')).toBe(`/packs/${id}.pack.md`);
+    }
+    // Kind badges prove the exemplars cover the taxonomy.
+    const section = screen.getByTestId('flagship-packs-section');
+    for (const kind of ['group3d', 'char3d', 'cutout', 'prop3d', 'vector', 'component', 'environment']) {
+      expect(section.textContent).toContain(kind);
+    }
+    expect(screen.getByText('No Packs installed yet')).toBeTruthy();
+  });
+
+  it('marks installed flagships and keeps the section above the library', () => {
+    render(<PackLibraryPane packs={[installedPack()]} onRemovePack={() => undefined} onImportClick={() => undefined} onNotice={() => undefined} />);
+    expect(screen.getByTestId('flagship-pack-deskbot-studio').textContent).toContain('installed');
+    expect(screen.getByTestId('pack-card-deskbot-studio')).toBeTruthy();
   });
 });

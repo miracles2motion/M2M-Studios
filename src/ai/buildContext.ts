@@ -2,6 +2,8 @@ import type { ImplementationPlan, ImplementationPlanBeat, MotionDoc, StageLayer 
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import { buildSkillPromptPack, getSkillById } from '../marketplace/tasteSkillsRegistry';
 import { buildCacheBlocks, type PromptCacheBlock } from './cachePolicy';
+import { getInstalledPack } from '../packs/packStore';
+import { estimateTokens, exportPackMarkdown } from '../packs/packMarkdownIO';
 import { canonicalLayer } from './studioEdits';
 import { effectiveDimensionProfile, effectiveThreeDMode } from './subject3d';
 
@@ -36,6 +38,30 @@ const MODULES: Record<string, string> = {
 
 export function buildStaticBuildContext(skill?: TasteSkillSpec): PromptCacheBlock[] {
   return buildCacheBlocks({ engineDsl: CORE, tasteSkill: skill ? buildSkillPromptPack(skill) : undefined });
+}
+
+/**
+ * Phase 3 (v0.14.26): when a Pack is pinned on the project and installed in
+ * the library, inject its Lean AI Director View (<1,800 tokens) so the
+ * Co-Director casts assets by `assetRef` + `assetOverrides` only — never
+ * duplicating geometry. Pinned-but-missing packs get a one-line note
+ * (deterministic Smart Placeholders render until import). Returns '' for
+ * pack-free documents (the common case stays byte-identical).
+ */
+export function packDirectorContextForDoc(doc: MotionDoc): string {
+  const deps = doc.packDependencies ?? [];
+  if (deps.length === 0) return '';
+  const blocks: string[] = [];
+  for (const dep of deps) {
+    const pack = getInstalledPack(dep.packId);
+    if (!pack) {
+      blocks.push(`PACK PINNED BUT NOT INSTALLED: ${dep.packName ?? dep.packId} (${dep.packId}${dep.minRevision !== undefined ? ` >= r${dep.minRevision}` : ''}) — its layers render deterministic Smart Placeholders until the .pack.md is imported via Marketplace → + Import Skill / Pack. Reference it by assetRef only; never invent its geometry.`);
+      continue;
+    }
+    const lean = exportPackMarkdown(pack, 'lean');
+    blocks.push(`ACTIVE PACK — ${pack.name} (${pack.id} r${pack.revision}, ~${estimateTokens(lean)} tokens). Stamp its assets ONLY as {"assetRef":"<packId>/<kind>/<assetId>","assetOverrides":{...}} using the catalog below; never paste parts3d/layers geometry into a film:\n${lean}`);
+  }
+  return blocks.join('\n\n');
 }
 
 function compactLayer(layer: StageLayer): Record<string, unknown> {
@@ -103,6 +129,7 @@ export function buildBeatUserContext(opts: { doc: MotionDoc; plan: Implementatio
   return [
     buildCompactContinuity(doc, plan, beat),
     revisionContext,
+    packDirectorContextForDoc(doc),
     `Build ONLY plan beat ${beat.n}: target ID=${opts.targetId ?? doc.beats[beat.n - 1]?.id ?? `beat-${beat.n}`} (existing IDs must be preserved). ${compact}`,
     ...selected.map((key) => MODULES[key]),
     opts.queueNotes ?? '', opts.inspection ?? '',
@@ -155,6 +182,7 @@ export function buildBatchUserContext(opts: { doc: MotionDoc; plan: Implementati
   return [
     `DOCUMENT LOCKS ${JSON.stringify(locks)}`,
     committed.length ? `COMMITTED ${committed.join('; ')}` : '',
+    packDirectorContextForDoc(doc),
     `Build these plan beats in ONE batched response ({\"beats\":[…]}), each with its exact target id and a complete sceneTree (or explicit layers fallback): ${beats.map((row) => row.n).join(', ')}. ${compact}`,
     ...targets,
     ...selected.map((key) => MODULES[key]),

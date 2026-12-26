@@ -1,6 +1,6 @@
 # M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.14.25 · Pack v1 authoring · State this version first.
+Guide version: v0.14.26 · Pack v1 authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a `.pack.md` file (or `.zip` bundle) and click **`+ Import Skill / Pack`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -276,3 +276,31 @@ The Edit Asset Canvas now tailors controls to every asset kind. All writes go th
 - **Revision pins & the sync prompt** — a film may pin `packDependencies[].minRevision`. Pins are a *floor*, never a lock: when a newer revision is installed, the film keeps hydrating, and the Stage shows a non-destructive prompt — **Update pin to rN** (raises the pin through the normal undoable document mutation) or **Keep pinned rM** (dismisses for the session; nothing changes). Hydration never auto-upgrades a pin, and a pin is never lowered.
 
 Authoring note: prefer reserving `material3d` on a `prop3d` asset for its *identity* finish (brushed metal, frosted glass) and pin per-layer materials in beats only for one-off story moments — the reverse order gets silently overridden by beat pins.
+
+## 15. Flagship starter packs, MCP pack surface & Co-Director Lean injection (v0.14.26)
+
+Phase 3 ships the ecosystem around the format. Everything below is data — the engine stays 100% object-agnostic.
+
+### The three flagship packs
+
+Built-in `.pack.md` exemplars live in `public/packs/` (served at `/packs/<id>.pack.md`) and are listed in **Marketplace → Packs → Flagship starter packs**, where each card offers one-click **Install pack** and **Download `.pack.md`**. Every file is machine-validated in CI (parses with zero error diagnostics, round-trips losslessly, hydrates every asset, Lean view < 1,800 tokens), so they double as living schema examples:
+
+| Pack | Demonstrates |
+| --- | --- |
+| `deskbot-studio` | `group3d` hero (surface variants, accessory toggle, poses, pinned + token colour slots, explode), `prop3d` parametric mug (`exposedParams`, `ceramicTint` slot, `frostedCeramic`), `vector` logo with animatable parts |
+| `sunlit-oasis-adventure` | `group3d` fox courier, parametric `char3d` guide (proportions/hair/outfit/face/locomotion), `cutout` companion, `component` quest HUD slots, `environment` courtyard (`GOLDEN_SUN` atmosphere) |
+| `paper-moon-theatre` | `vector` moon-phase diagram, `component` marquee card, `prop3d` brass telescope (`brushedMetal`), `environment` midnight stage (`BLUE_MOON` portal disc + rain) |
+
+Install one, open any asset in the Edit Asset Canvas (§13–§14), or paste its Lean view into an external LLM and direct a film with `assetRef` — the exact loop these files were built to teach.
+
+### MCP server: 19 tools · 10 resources · 5 prompts
+
+`@m2m-studio/mcp-server` gains the Pack v1 surface (stdio + Streamable HTTP, unchanged transports):
+
+- **Tools** — `inspectPackCatalog` (list/detail the flagship catalog), `exportPackMarkdown(packId, mode)` (`lean` Director View or `full` lossless source, with token estimate), `importPackMarkdown(markdown)` (stateless parse + field-level diagnostics), `resolvePackDependencies(doc)` (missing vs outdated pins + referencing-layer counts for a MotionDoc).
+- **Resources** — `m2m://packs/index.json`, `m2m://packs/{id}/pack.md` (full), `m2m://packs/{id}/director.md` (lean), alongside the existing `m2m://docs/create-a-pack-guide.md`.
+- **Prompt** — `create-pack-v1` (renamed from the early `create-a-pack` so the shipped name matches the spec; arguments unchanged).
+
+### Co-Director: Lean View auto-injection
+
+When a project pins a pack (`packDependencies`) **and that pack is installed**, the in-app Co-Director automatically receives the pack's Lean Director View in its build context (single-beat and batched builds alike) with one instruction: stamp assets only as `{"assetRef": "...", "assetOverrides": {...}}` — never paste geometry. Pinned-but-missing packs degrade to a one-line note (Smart Placeholders render until import); pack-free projects are byte-identical to before. This closes the loop: import a flagship, describe the film, and the Director casts its universe by reference.
