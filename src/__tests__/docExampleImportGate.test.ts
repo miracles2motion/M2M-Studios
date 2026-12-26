@@ -1,0 +1,264 @@
+// v0.14.27 hotfix §§1/3/4 — import parity + anti-drift gate.
+//
+// §1: a `model3d` layer carrying a valid Pack `assetRef` (and no explicit
+//     `assembly3d`) must import — the retired-preset guard used to reject
+//     exactly this shape before Pack hydration could run.
+// §3: four harmless near-misses heal in `healImportCandidate` with visible,
+//     non-blocking warnings (schema stays strict otherwise).
+// §4: every complete MotionDoc JSON snippet shipped in the pack guide, the
+//     flagship packs, the project spec and llms-full.txt must import through
+//     the real `importProjectJson` — docs can no longer drift from the
+//     validator silently.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { drainImportHealWarnings, importProjectJson } from '../export/projectJson';
+import { parsePackMarkdown } from '../packs/packMarkdownIO';
+import { hydrateDocumentWithPacks } from '../packs/hydrateDocument';
+import { clearPackStoreForTests, installPack, listInstalledPacks } from '../packs/packStore';
+import { FLAGSHIP_PACKS } from '../packs/flagshipPacks';
+
+const readText = (...parts: string[]): string => readFileSync(join(process.cwd(), ...parts), 'utf8');
+
+const filmWith = (layers: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    title: 'Doc Gate Test',
+    beats: [{ id: 'beat-1', role: 'hook', durationSec: 4, layers }],
+    ...extra,
+  });
+
+/** Extract every fenced ```json block that parses as JSON (fragments included). */
+function extractJsonFences(text: string): unknown[] {
+  const out: unknown[] = [];
+  const re = /```json\s*\n([\s\S]*?)```/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    try {
+      out.push(JSON.parse(m[1]));
+    } catch {
+      // Prose or partial fence — not a copy-pasteable example.
+    }
+  }
+  return out;
+}
+
+/** A complete importable document: raw MotionDoc (`beats`) or a project export (`doc.beats`). */
+function isFullDoc(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  if (Array.isArray(record.beats)) return true;
+  const doc = record.doc;
+  return !!doc && typeof doc === 'object' && Array.isArray((doc as Record<string, unknown>).beats);
+}
+
+function fullDocsIn(text: string): Array<Record<string, unknown>> {
+  return extractJsonFences(text).filter(isFullDoc);
+}
+
+beforeEach(() => {
+  clearPackStoreForTests();
+  drainImportHealWarnings();
+});
+
+describe('hotfix §1 — assetRef model3d layers import (retired-preset guard)', () => {
+  it('imports a valid assetRef model3d layer with NO assembly3d when the pack is missing (Smart Placeholder at render)', () => {
+    const doc = importProjectJson(
+      filmWith([{ id: 'arm', kind: 'model3d', assetRef: 'deskbot-studio/prop3d/deskbot-arm', x: 50, y: 55, widthPct: 40 }]),
+    ).doc;
+    const layer = doc.beats[0].layers[0];
+    expect(layer.kind).toBe('model3d');
+    expect(layer.assetRef).toBe('deskbot-studio/prop3d/deskbot-arm');
+    expect(layer.assembly3d).toBeUndefined();
+  });
+
+  it('hydrates fully when the pack is installed', () => {
+    const manifest = parsePackMarkdown(readText('public', 'packs', 'deskbot-studio.pack.md')).manifest!;
+    const prop = manifest.assets.find((a) => a.kind === 'prop3d')!;
+    installPack(manifest);
+    const ref = `${manifest.id}/prop3d/${prop.id}`;
+    const doc = importProjectJson(
+      filmWith([{ id: 'prop', kind: 'model3d', assetRef: ref, x: 50, y: 55, widthPct: 40 }]),
+    ).doc;
+    const hydrated = hydrateDocumentWithPacks(doc, listInstalledPacks());
+    expect(hydrated.beats[0].layers.length).toBeGreaterThan(0);
+    expect(hydrated.beats[0].layers[0].assetRef).toBeUndefined();
+  });
+
+  it('still rejects an explicit retired assembly3d even when a valid assetRef rides along', () => {
+    expect(() =>
+      importProjectJson(
+        filmWith([{ id: 'bad', kind: 'model3d', assembly3d: 'CoinStack3D', assetRef: 'deskbot-studio/prop3d/deskbot-arm' }]),
+      ),
+    ).toThrow(/unsupported retired presets/);
+  });
+});
+
+describe('hotfix §3 — near-miss healing with visible warnings', () => {
+  it('heals a disabled watermark opacity of 0 up to the 0.2 floor', () => {
+    const doc = importProjectJson(
+      filmWith([{ id: 't', kind: 'text', text: 'Hi', textRole: 'hero' }], { watermark: { enabled: false, opacity: 0 } }),
+    ).doc;
+    expect(doc.watermark.opacity).toBe(0.2);
+    expect(drainImportHealWarnings().some((w) => w.includes('watermark.opacity'))).toBe(true);
+  });
+
+  it('rewrites legacy rig shape2d "roundedRect" to "roundedRectangle"', () => {
+    const doc = importProjectJson(
+      filmWith([{ id: 't', kind: 'text', text: 'Hi', textRole: 'hero' }], {
+        rigDefinitions: [
+          {
+            id: 'my-bot',
+            name: 'My Bot',
+            kind: 'object',
+            joints: [{ id: 'root' }],
+            parts: [{ id: 'bodyPart', jointId: 'root', shape2d: 'roundedRect', sizePct: 80 }],
+          },
+        ],
+      }),
+    ).doc;
+    expect(doc.rigDefinitions?.[0].parts[0].shape2d).toBe('roundedRectangle');
+    expect(drainImportHealWarnings().some((w) => w.includes('roundedRectangle'))).toBe(true);
+  });
+
+  it('heals tiny positive Group3D part scale components up to the 0.01 floor', () => {
+    const doc = importProjectJson(
+      filmWith([
+        {
+          id: 'grp',
+          kind: 'model3d',
+          assembly3d: 'Group3D',
+          parts3d: [{ id: 'core', kind: 'Primitive3D', primitiveShape: 'sphere', position: [0, 0, 0], scale: [0.005, 1, 1] }],
+        },
+      ]),
+    ).doc;
+    const part = doc.beats[0].layers[0].parts3d![0];
+    expect(part.scale?.[0]).toBe(0.01);
+    expect(drainImportHealWarnings().some((w) => w.includes('parts3d scale'))).toBe(true);
+  });
+
+  it('heals explode.endPct just below the 0.05 floor when startPct still precedes it', () => {
+    const doc = importProjectJson(
+      filmWith([
+        {
+          id: 'grp',
+          kind: 'model3d',
+          assembly3d: 'Group3D',
+          parts3d: [
+            {
+              id: 'core',
+              kind: 'Primitive3D',
+              primitiveShape: 'sphere',
+              position: [0, 0, 0],
+              explode: { offset: [1, 0, 0], startPct: 0, endPct: 0.04 },
+            },
+          ],
+        },
+      ]),
+    ).doc;
+    expect(doc.beats[0].layers[0].parts3d![0].explode?.endPct).toBe(0.05);
+    expect(drainImportHealWarnings().some((w) => w.includes('explode.endPct'))).toBe(true);
+  });
+
+  it('stays loud when explode.endPct cannot heal (startPct >= healed floor)', () => {
+    expect(() =>
+      importProjectJson(
+        filmWith([
+          {
+            id: 'grp',
+            kind: 'model3d',
+            assembly3d: 'Group3D',
+            parts3d: [
+              {
+                id: 'core',
+                kind: 'Primitive3D',
+                primitiveShape: 'sphere',
+                position: [0, 0, 0],
+                explode: { offset: [1, 0, 0], startPct: 0.5, endPct: 0.04 },
+              },
+            ],
+          },
+        ]),
+      ),
+    ).toThrow(/explode|endPct/i);
+  });
+});
+
+describe('hotfix §2/§4 — documented vectorModifiers liveBlend snippet imports in both targetFill forms', () => {
+  const specText = () => readText('public', 'docs', 'm2m-project-json-spec.md');
+
+  function documentedModifiers(): Array<Record<string, unknown>> {
+    const fence = extractJsonFences(specText()).find(
+      (v) => !!v && typeof v === 'object' && Array.isArray((v as Record<string, unknown>).vectorModifiers),
+    ) as { vectorModifiers: Array<Record<string, unknown>> } | undefined;
+    expect(fence, 'spec §3.3 must ship a copy-pasteable vectorModifiers fence').toBeTruthy();
+    return fence!.vectorModifiers;
+  }
+
+  const blendLayer = (modifiers: unknown) => ({
+    id: 'blend',
+    kind: 'vector',
+    vectorPrimitive: 'path',
+    vectorPathData: 'M 10 90 C 30 10 70 10 90 90 Z',
+    vectorModifiers: modifiers,
+  });
+
+  it('accepts the documented paint-object targetFill inside a minimal valid beat', () => {
+    const doc = importProjectJson(filmWith([blendLayer(documentedModifiers())])).doc;
+    expect(doc.beats[0].layers[0].vectorModifiers?.length).toBeGreaterThan(0);
+  });
+
+  it('also accepts a legacy hex-string targetFill', () => {
+    const modifiers = documentedModifiers().map((mod) =>
+      mod.kind === 'liveBlend' ? { ...mod, targetFill: '#FF7A18' } : mod,
+    );
+    expect(modifiers.some((m) => m.kind === 'liveBlend')).toBe(true);
+    const doc = importProjectJson(filmWith([blendLayer(modifiers)])).doc;
+    expect(doc.beats[0].layers[0].vectorModifiers?.length).toBeGreaterThan(0);
+  });
+});
+
+describe('hotfix §4 — anti-drift gate: shipped doc examples import through importProjectJson', () => {
+  it('pack guide: every complete MotionDoc example imports, including assetRef without assembly3d', () => {
+    const guide = readText('public', 'docs', 'm2m-create-a-pack-guide.md');
+    const docs = fullDocsIn(guide);
+    expect(docs.length, 'pack guide must ship complete-doc examples (§§2/3/7/8)').toBeGreaterThanOrEqual(2);
+    for (const [i, doc] of docs.entries()) {
+      expect(() => importProjectJson(JSON.stringify(doc)), `pack guide example #${i} must import`).not.toThrow();
+    }
+    const serialized = docs.map((d) => JSON.stringify(d));
+    expect(
+      serialized.some((s) => s.includes('"assetRef"') && !s.includes('"assembly3d"')),
+      'pack guide must keep an assetRef-without-assembly3d example (the §1 regression shape)',
+    ).toBe(true);
+  });
+
+  it('project spec + llms-full: every complete MotionDoc example imports', () => {
+    for (const file of ['public/docs/m2m-project-json-spec.md', 'public/llms-full.txt']) {
+      const text = readText(...file.split('/'));
+      const docs = fullDocsIn(text);
+      for (const [i, doc] of docs.entries()) {
+        expect(() => importProjectJson(JSON.stringify(doc)), `${file} example #${i} must import`).not.toThrow();
+      }
+    }
+  });
+
+  for (const meta of FLAGSHIP_PACKS) {
+    it(`${meta.id}: §3 Film Usage examples import before AND after install`, () => {
+      const text = readText('public', 'packs', meta.file);
+      const section = text.split(/^## 3\./m)[1]?.split(/^## 4\./m)[0] ?? '';
+      const docs = fullDocsIn(section);
+      expect(docs.length, `${meta.file} §3 must ship a complete Film Usage example`).toBeGreaterThanOrEqual(1);
+
+      for (const [i, doc] of docs.entries()) {
+        expect(() => importProjectJson(JSON.stringify(doc)), `${meta.id} §3 example #${i} (pack missing)`).not.toThrow();
+      }
+
+      const manifest = parsePackMarkdown(text).manifest!;
+      installPack(manifest);
+      for (const [i, doc] of docs.entries()) {
+        const imported = importProjectJson(JSON.stringify(doc)).doc;
+        expect(() => hydrateDocumentWithPacks(imported, listInstalledPacks()), `${meta.id} §3 example #${i} (pack installed) must hydrate`).not.toThrow();
+      }
+    });
+  }
+});

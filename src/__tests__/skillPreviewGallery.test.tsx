@@ -111,9 +111,9 @@ describe('visual component gallery thumbnails', () => {
     expect(header.style.justifyContent).toBe('space-between');
     expect(header.style.gap).toBe('6px');
     expect(header.style.width).toBe('100%');
-    expect(header.style.minWidth).toBe('0');
+    expect(header.style.minWidth).toBe('0px'); // jsdom 31 cssstyle serializes zero lengths with units
     expect(title.style.flex).toBe('1 1 auto');
-    expect(title.style.minWidth).toBe('0');
+    expect(title.style.minWidth).toBe('0px');
     expect(title.style.overflow).toBe('hidden');
     expect(title.style.textOverflow).toBe('ellipsis');
     expect(title.style.whiteSpace).toBe('nowrap');

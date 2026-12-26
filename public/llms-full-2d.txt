@@ -1,5 +1,5 @@
 M2M Studio — 2D & UI Motion Guide for AI Assistants (3D Sections Stripped)
-Guide version: v0.14.26 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
+Guide version: v0.14.28 (state this version when you begin; full 2D+3D pack: https://m2m-studios.vercel.app/llms-full.txt)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 
 ======================================================================
@@ -8,7 +8,7 @@ PART 1 — ART DIRECTOR & ANTI-SLOP TASTE GUIDE
 
 # M2M Studio — Art Director & Anti-Slop Taste Guide
 
-> **Guide version: v0.14.26** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.28** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 This guide governs **visual taste, motion discipline, and component craft** for every M2M Studio film. Schema validity alone does not make a film worth watching; follow the 2-Phase Taste Lock and the 6 Anti-Slop Laws before writing JSON.
 
@@ -135,7 +135,7 @@ PART 3 — PROJECT JSON SPECIFICATION (2D / UI SUBSET)
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.14.26** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.28** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -194,13 +194,14 @@ Companion files:
 | `typography` | object | See §1.3 |
 | `audio` | object | Music, SFX, voiceover. See §1.4 |
 | `brandKit` | object | Colours/logo. See §1.5 |
-| `watermark` | object | `{ enabled, tier: "free"\|"pro", position: "bottomRight"\|"bottomLeft"\|"topRight", opacity }` |
+| `watermark` | object | `{ enabled, tier: "free"\|"pro", position: "bottomRight"\|"bottomLeft"\|"topRight", opacity 0.2..1 [0.68] }` (v0.14.27: a disabled watermark heals `opacity` up to the 0.2 floor on import) |
 | `beats` | array (≥1) | The scenes, in playback order. See §2 |
 | `rigDefinitions` | array | Advanced: rigged characters. See §6 |
 | `componentDefinitions` | array | Advanced: reusable groups. Prefer per-beat `groupId` instead. |
 | `globalLayers` | array (≤16) | Optional document-level persistent overlays drawn over/under every beat. See §5b. |
 | `foregroundSplitZ` | number −240..240 | Optional document-wide z split for `model3d` versus 2D; a beat may override it. Without an explicit layer `renderPlane`, `z` above the effective split is `above2d`; at or below it is `behind2d`. |
 | `thingDefinitions` | array | Optional reusable 3D object definitions instantiated via `thingInstance` layers. See §11. |
+| `packDependencies` | array | Optional Pack v1 install requirements: `[{ packId, minRevision }]` (`minRevision` ≥1). Consumed at render by Pack hydration: an installed Pack satisfying the pin hydrates its assets; a missing Pack degrades referenced `assetRef` layers to Smart Placeholders (never a hard failure). See the create-a-pack guide. |
 | `constraints` | object | Optional `{ durationSec, toleranceSec }` total runtime target. |
 
 Taste Skills: `tasteSkillId` is a project reference, not a Marketplace listing. Discover shows only published Skills; imported Skills remain in My Library until deleted there. Deleting a library entry does not rewrite existing films; re-import the Skill if a film still needs its recipes. Legacy built-in IDs remain available for compatibility, even when not published in Discover. A Skill `docPatch` may set `dimensionProfile`, `motionSignature` and `tasteSkillId`; patch values take precedence over top-level Skill defaults. Beat defaults apply to existing beats when the Skill is applied and to new editor/AI beats; explicit AI beat fields win on creation.
@@ -353,6 +354,8 @@ Common fields (defaults in brackets):
 |---|---|---|
 | `id` | string, required | Unique within beat. |
 | `kind` | enum, required | `text` `metric` `widget` `shape` `vector` `logo` `media` `model3d` `icon` `duplicator` `cursor` `connector` `rig_anchor` `rig_joint` `rig_part` |
+| `assetRef` | string | Optional Pack v1 asset reference `"<packId>/<kind>/<assetId>"` (e.g. `"deskbot-studio/prop3d/deskbot-arm"`). Hydrated at render from the installed Pack; a missing Pack renders a Smart Placeholder. On a `model3d` layer, omit `assembly3d` (Pack geometry replaces the built-in preset). See the create-a-pack guide. |
+| `assetOverrides` | object | Optional per-instance Pack overrides for an `assetRef` layer (colour/material/visibility tweaks — never geometry). See the create-a-pack guide. |
 | `name` | string ≤60 | Human label, e.g. `"Pill Code background"`. Used by repair tools — name component parts after their content. |
 | `layerRole` | enum | `content` (reads) · `background` · `decoration` · `component` (part of a grouped card/pill). `background`/`decoration` unlock wide bounds; a beat with two or more `camera2dPath` stops also unlocks them for all layers. |
 | `x`, `y` | −30…130 [50]; wide −500…600 | Centre position, stage %. Wide roles/world beats may extend beyond the ordinary bleed. |
@@ -453,7 +456,7 @@ Beat-level legacy `cardWidget` exists; prefer a real `widget` layer.
 `pie` `capsule` `diamond` `trapezoid` `parallelogram` `chevron` `cross`
 `cloud` `superellipse` `arrow`.
 Paint: `vectorFill` / `vectorStroke` = `{ kind: "none"|"solid"|"linearGradient"|"radialGradient", color, secondaryColor, angleDeg, opacity, stops: [{offset, color, opacity}] }` — colours are CSS colours (hex), never URLs.
-Geometry: `vectorViewBox` `"0 0 100 100"`, `vectorPathData` (for `path`, valid SVG path ≤24000 chars), `vectorCornerRadius` (schema accepts 0–50; rounded-rectangle path uses viewBox units and caps at 35, while `capsule` uses its fixed 35-unit radius), `vectorPoints` (star/polygon), `vectorInnerRadius`, `vectorArcStart/End`, `vectorTurns`, `vectorWaves`, `vectorAmplitude`, `vectorStrokeWidth` (0 hides stroke; 0–24 is typical, up to 1,000,000 for transformed SVG), `vectorNonScalingStroke` (optional boolean; preserves authored stroke width), `vectorDashArray`, `vectorTrimStart/End` + `vectorTrimAnimated` (draw-on; explicit dashes are retained when the trim reveals only part of a path), `vectorRepeaterCopies` (+ rotation/scale/opacity-end), `vectorRoughness`, `vectorSeed`.
+Geometry: `vectorViewBox` `"0 0 100 100"`, `vectorPathData` (for `path`, valid SVG path ≤24000 chars), `vectorCornerRadius` (schema accepts 0–50; rounded-rectangle path uses viewBox units and caps at 35, while `capsule` uses its fixed 35-unit radius), `vectorPoints` (star/polygon), `vectorInnerRadius`, `vectorArcStart/End`, `vectorTurns`, `vectorWaves`, `vectorAmplitude`, `vectorStrokeWidth` 0..24 (0 hides stroke; validator ceiling is 1,000,000 for transformed SVG), `vectorNonScalingStroke` (optional boolean; preserves authored stroke width), `vectorDashArray`, `vectorTrimStart/End` + `vectorTrimAnimated` (draw-on; explicit dashes are retained when the trim reveals only part of a path), `vectorRepeaterCopies` (+ rotation/scale/opacity-end), `vectorRoughness`, `vectorSeed`.
 
 Vector sizing and corner radius:
 - For Canvas export, the vector's untransformed width comes from `widthPct` of stage width. Its height is approximately `widthPx × (viewBoxHeight / viewBoxWidth) × heightScale`, before layer scale/rotation. Other layer kinds use their own sizing rules; `heightScale` is not a universal width-to-height formula. Keep it within the schema range 0.1–3 and check the actual aspect ratio and export.
@@ -552,7 +555,7 @@ _(`model3d` 3D assembly documentation omitted in 2D-only pack; fetch `/llms-full
 
 - **Deterministic motion blur:** document `motionBlur` and per-layer override use `{ enabled, shutterAngleDeg: 0..360, samples: 4..12 }` (default `180`, `8`). Legacy samples 13..16 remain valid and are capped to 12 at render time. Stage/export sample actual keyframes, parent motion, entrance and `motionTarget` drift (`dxPct`/`dyPct`/`dScale`/`dRotDeg`; aliases `dx`/`dy`/`dRot` are accepted) at document FPS. Layer `enabled: false` overrides a document default.
 - **2D frame clipping and 3D transforms:** `clipContent: true` clips a layer frame; `cornerRadiusPx` (0..256, optional) rounds it, falling back to legacy `glassmorphic.cornerRadius`. `vectorClipPathData` plus `vectorMaskMode` (`clip`, `alpha`, `luminance`, `inverted`; a path alone implies `clip`) masks the frame in `vectorViewBox` coordinates. Ordinary 2D layers now honor static and keyframed `rot3dX`/`rot3dY`/`rot3dZ`; `perspectivePx` (120..4000, default 960) is also keyframeable.
-- **3D environment:** `background.envPreset: "studioSoftbox" | "highContrastChrome" | "warmEditorial" | "darkNeon" | "luxuryStripStudio" | "physicalSky"` (`physicalSky` = Rayleigh/Mie sky + studio rig; see §3.2) and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set these fields plus `envBounceColor`/`envBounceIntensity`. A valid bounce color is exactly `#RRGGBB`; intensity is `0..2` (default `0.6`, `0` disables). Precedence is layer > enabled beat override > document, independently per bounce field. Omission preserves the neutral/preset HDRI; a legacy `reflectionEnv: "none"` remains a reflection opt-out unless the layer selects an `envPreset`. `Primitive3D` adds `primitiveShape: "torusKnot"`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields and tube radius range; Tube3D retains its legacy effective radius clamp (0.01–0.3). Advanced `pbr` fields (type `PbrOverrides`, v0.13.5): `anisotropy` 0–1, `anisotropyRotation` 0–6.283, `ior` 1–2.5, `thickness` 0–5, `attenuationColor` exact `#RRGGBB`, `attenuationDistance` 0–100, `dispersion` 0–1 — all optional, omitted → legacy shading.
+- **3D environment:** `background.envPreset: "studioSoftbox" | "highContrastChrome" | "warmEditorial" | "darkNeon" | "luxuryStripStudio" | "physicalSky"` (`physicalSky` = Rayleigh/Mie sky + studio rig; see §3.2) and `background.envIntensity: 0..2` (default 1) drive deterministic PMREM HDRI in Stage/export. `background.reflectionEnv` legacy `studio|city|sunset|neon|none` remains valid; `envPreset` wins when both exist. Optional model3d `envPreset`/`envIntensity` override the background for that layer. Beat `backgroundOverride` may set these fields plus `envBounceColor`/`envBounceIntensity`. A valid bounce color is exactly `#RRGGBB`; intensity is `0..2` (default `0.6`, `0` disables). Precedence is layer > enabled beat override > document, independently per bounce field. Omission preserves the neutral/preset HDRI; a legacy `reflectionEnv: "none"` remains a reflection opt-out unless the layer selects an `envPreset`. `Primitive3D` adds `primitiveShape: "torusKnot"`, `knotP`/`knotQ` integers 1..12 (defaults 2/3), and shared `tubeRadius` 0.005..0.5 (default 0.06; Tube3D legacy default unchanged). Group3D primitive parts support the same knot fields and tube radius range; Tube3D retains its legacy effective radius clamp (0.01–0.3). Advanced `pbr` fields (type `PbrOverrides`, v0.13.5): `anisotropy` 0–1, `anisotropyRotation` 0–6.283, `ior` 1–2.5, `thickness` 0–5, `attenuationColor` exact `#RRGGBB`, `attenuationDistance` 0.01–10, `dispersion` 0–1 — all optional, omitted → legacy shading.
 - **Wave 3A/3B colour & optics (v0.14.8–v0.14.9):** `background.toneMapping` (`agx` default · `aces` · `neutral` · `none`) plus `background.exposure` 0.2–3 (default 1) resolve through ONE pure function (`resolveToneMapping`) so Stage preview and MP4 export share the mapping; per-layer `exposure3d` 0.4–2.2 still wins inside the renderers. `background.postFx.bloomThreshold` 0.5–3 (default 1.25) gates the HDR bloom and its glow intensity stays in the 0.15–0.35 band. Shadow frustums fit the visible layer bounds ×1.15 and `ssao` scales with the hero bounding radius (`rangeWorld` ∈ [0.03r, 0.08r], 12 samples / 16 max, radius fallback 24). `pbr.transmission <= 0.25` takes the low-transmission gem fast-path (no full-scene transmission re-render); `> 0.25` is hero glass and does refract. `envPreset: "physicalSky"` keeps its Rayleigh/Mie dome visible under `backgroundOverride.family: "solid"` (the solid colour never paints an opaque wall over it).
 - **3D/2D stacking:** model3d `renderPlane: "behind2d" | "above2d"` (default `behind2d`). Optional document/beat `foregroundSplitZ` (−240..240) places implicit `model3d` layers with `z > foregroundSplitZ` in the above pass; explicit `renderPlane` overrides that classification. The above pass is inserted after 2D layers with `z <= foregroundSplitZ` and before higher-z 2D layers; without a split, it is above all beat 2D. Persistent `aboveBeat` global layers and post-FX remain above every 3D pass. `shadow: "elevated"` or a custom object is an alpha-derived soft drop shadow directly under the above-2D WebGL artwork in Stage and MP4 Export; it is independent of ground `castShadow3d`.
 - `globalLayers` (document level, max 16, unique `id`s): persistent overlays drawn over or under every beat in `beatRange: [from, to]` (1-based, inclusive; omitted = every beat). `placement: "aboveBeat"` (default) or `"belowBeat"`. Text may use `{{beat.index}}`, `{{beat.total}}`, `{{beat.sectionLabel}}`, `{{format.fps}}` and `{{doc.title}}`. Counter/FPS chrome reflects the project FPS. Global-to-global parent references and nested auto-layout are supported; descendants inherit parent placement/range eligibility. Overlays are non-interactive, cannot use 3D or rig kinds, and cannot parent or path-follow beat layers.
@@ -657,7 +660,7 @@ PART 4 — DESIGN RULES (2D QUALITY GATES)
 
 # M2M Studio — Design Rules for AI Authors (quality gates)
 
-> **Guide version: v0.14.26** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.14.28** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 A film that merely *validates* can still look poor. These are the rules that
 separate a designed M2M film from a pile of layers. M2M enforces several of

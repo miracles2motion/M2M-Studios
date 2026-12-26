@@ -227,6 +227,81 @@ function clampFinite(value: unknown, min: number, max: number): unknown {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : value;
 }
 
+/**
+ * v0.14.27 hotfix §3 — near-miss healing record. `healImportCandidate`
+ * mutates the parsed candidate in place, so instead of threading a
+ * collector through every import caller we keep an append-only audit
+ * surface: healers push a plain-language warning per healed field, and
+ * `drainImportHealWarnings` surfaces + clears the batch for the import
+ * summary (UI) and for tests. Apply-heal still never rejects.
+ */
+const importHealWarnings: string[] = [];
+
+export function peekImportHealWarnings(): string[] {
+  return [...importHealWarnings];
+}
+
+export function drainImportHealWarnings(): string[] {
+  return importHealWarnings.splice(0, importHealWarnings.length);
+}
+
+/** Numeric clamp that also records a visible warning when it changed the value. */
+function clampWithWarning(value: unknown, min: number, max: number, label: string): unknown {
+  const clamped = clampFinite(value, min, max);
+  if (typeof value === 'number' && Number.isFinite(value) && clamped !== value) {
+    importHealWarnings.push(`${label} clamped from ${value} to ${clamped} (schema range ${min}..${max}).`);
+  }
+  return clamped;
+}
+
+/** v0.14.27 §3: `watermark.opacity` bounded 0.2..1 — disabled watermarks often carry 0. */
+function healWatermark(doc: Record<string, unknown>): void {
+  const wm = doc.watermark;
+  if (!wm || typeof wm !== 'object') return;
+  const w = wm as Record<string, unknown>;
+  if ('opacity' in w) w.opacity = clampWithWarning(w.opacity, 0.2, 1, 'watermark.opacity');
+}
+
+/**
+ * v0.14.27 §3: legacy rig `shape2d: "roundedRect"` — the canonical enum
+ * value is `roundedRectangle`. Rewrite the alias wherever it appears in
+ * rigDefinitions parts (and defensively, any part-like nested `parts`).
+ */
+function healRigShapeAlias(value: unknown, inParts: boolean): void {
+  if (!value || typeof value !== 'object') return;
+  const rec = value as Record<string, unknown>;
+  if (inParts && rec.shape2d === 'roundedRect') {
+    rec.shape2d = 'roundedRectangle';
+    importHealWarnings.push('rigDefinitions part shape2d "roundedRect" healed to "roundedRectangle".');
+  }
+  for (const [key, child] of Object.entries(rec)) {
+    healRigShapeAlias(child, inParts || key === 'parts');
+  }
+}
+
+/** v0.14.27 §3: Group3D part `scale` tuple components must be 0.01..10; tiny positive noise heals UP to the floor. */
+function healParts3dScale(part: Record<string, unknown>, layerId: string): void {
+  if (!Array.isArray(part.scale)) return;
+  part.scale = part.scale.map((component, index) => clampWithWarning(component, 0.01, 10, `parts3d scale[${index}] on layer "${layerId}"`));
+}
+
+/**
+ * v0.14.27 §3: Group3D `explode.endPct` floor is 0.05. A value just below
+ * the floor is harmless when it still leaves `endPct > startPct` (the
+ * superRefine contract) — raise ONLY then; otherwise leave untouched and
+ * let the schema reject loudly (start >= end is a real authoring error).
+ */
+function healExplodeEndPct(explode: Record<string, unknown>, layerId: string): void {
+  const end = explode.endPct;
+  if (typeof end !== 'number' || !Number.isFinite(end) || end >= 0.05) return;
+  const start = explode.startPct;
+  const startPct = typeof start === 'number' && Number.isFinite(start) ? start : 0;
+  if (0.05 > startPct) {
+    explode.endPct = 0.05;
+    importHealWarnings.push(`explode.endPct on layer "${layerId}" clamped from ${end} to 0.05 (schema floor; still after startPct).`);
+  }
+}
+
 /** Rewrites the documented [x, y, z] stop shorthand into canonical {x, y, z}. */
 function healVec3(value: unknown): unknown {
   return Array.isArray(value) && value.length === 3 && value.every((n) => typeof n === 'number' && Number.isFinite(n))
@@ -268,6 +343,24 @@ export function healImportCandidate(candidate: unknown): unknown {
       }
       if (typeof l.inSec === 'number' && Number.isFinite(l.inSec)) l.inSec = Math.min(beatDurationSec, l.inSec);
       if (typeof l.outSec === 'number' && Number.isFinite(l.outSec)) l.outSec = Math.min(beatDurationSec, l.outSec);
+      // v0.14.27 §3: Group3D part scale floors + explode endPct floor.
+      const layerId = typeof l.id === 'string' ? l.id : 'unnamed layer';
+      if (Array.isArray(l.parts3d)) {
+        for (const part of l.parts3d) {
+          if (!part || typeof part !== 'object') continue;
+          const p = part as Record<string, unknown>;
+          healParts3dScale(p, layerId);
+          if (p.explode && typeof p.explode === 'object') healExplodeEndPct(p.explode as Record<string, unknown>, layerId);
+        }
+      }
+      if (l.partTemplates3d && typeof l.partTemplates3d === 'object') {
+        for (const template of Object.values(l.partTemplates3d as Record<string, unknown>)) {
+          if (!template || typeof template !== 'object') continue;
+          const t = template as Record<string, unknown>;
+          healParts3dScale(t, layerId);
+          if (t.explode && typeof t.explode === 'object') healExplodeEndPct(t.explode as Record<string, unknown>, layerId);
+        }
+      }
     }
     // Macro camera stops: spec documents stop-level lookAt/position as the
     // [x, y, z] shorthand; heal into canonical objects before the Zod parse.
@@ -276,6 +369,9 @@ export function healImportCandidate(candidate: unknown): unknown {
   }
   const cameraPath = doc.camera3dPath && typeof doc.camera3dPath === 'object' ? doc.camera3dPath as Record<string, unknown> : null;
   healVec3Stops(cameraPath?.stops);
+  // v0.14.27 §3: document-level near-miss healing.
+  healWatermark(doc);
+  healRigShapeAlias(doc, false);
   return root;
 }
 

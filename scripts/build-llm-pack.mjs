@@ -262,6 +262,9 @@ function buildGeneratedEnumIndex() {
     entrance: extractEnumValues(src, 'layerEntranceSchema'),
     widgetKind: extractEnumValues(src, 'cardWidgetKindSchema'),
     shapeKind: extractEnumValues(src, 'shapeKindSchema'),
+    // v0.14.27 hotfix §2: vectorPrimitive was missing from Appendix A even
+    // though it is a core layer enum (section 3.2 vector fields).
+    vectorPrimitive: extractEnumValues(src, 'vectorPrimitiveSchema'),
     backgroundFamily: extractEnumValues(src, 'backgroundFamilySchema'),
     backgroundPreset: extractEnumValues(src, 'backgroundPresetSchema'),
     duplicatorDistribution: (() => { const m = src.match(/duplicatorDistribution:\s*z\.enum\(\[([^\]]+)\]\)/); return m ? [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]) : null; })(),

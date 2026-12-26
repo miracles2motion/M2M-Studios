@@ -1,4 +1,5 @@
 import { assembly3dSchema, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { parsePackAssetRef } from '../types/packSchema';
 
 export const RETIRED_WIDGETS = new Set(['ClayDominoChain', 'ExpressiveClayOrb', 'Text3DMonument']);
 
@@ -10,10 +11,16 @@ export const RETIRED_WIDGETS = new Set(['ClayDominoChain', 'ExpressiveClayOrb', 
 export const APPROVED_MODEL3D_ASSEMBLIES: ReadonlySet<string> = new Set<string>(assembly3dSchema.options);
 const MAX_GLB_BYTES = 25 * 1024 * 1024;
 
-export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'> & { thingInstance?: { thingId?: string } }, definitions?: unknown): boolean {
+export function isRetiredAsset(layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'widgetKind'> & { thingInstance?: { thingId?: string }; assetRef?: string }, definitions?: unknown): boolean {
   const validThing = !layer.assembly3d && typeof layer.thingInstance?.thingId === 'string' && Array.isArray(definitions) && definitions.some((def) => def && typeof def === 'object' && (def as { id?: unknown }).id === layer.thingInstance!.thingId);
+  // Pack v1 (v0.14.27 hotfix): a `model3d` layer carrying a valid `assetRef`
+  // and NO explicit `assembly3d` is a Pack reference — geometry lives in the
+  // Pack (hydrated at render, Smart Placeholder when missing), never in the
+  // film. Exempt exactly like `thingInstance`; an explicit retired
+  // `assembly3d` on the same layer is still rejected below.
+  const validPackRef = !layer.assembly3d && typeof layer.assetRef === 'string' && layer.assetRef.trim().length > 0 && parsePackAssetRef(layer.assetRef) !== null;
   return layer.kind === 'model3d'
-    ? !validThing && !APPROVED_MODEL3D_ASSEMBLIES.has(layer.assembly3d ?? '')
+    ? !validThing && !validPackRef && !APPROVED_MODEL3D_ASSEMBLIES.has(layer.assembly3d ?? '')
     : layer.kind === 'widget' && RETIRED_WIDGETS.has(layer.widgetKind ?? '');
 }
 
