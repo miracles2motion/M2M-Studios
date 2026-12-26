@@ -6,7 +6,7 @@
  */
 export const M2M_CREATE_PACK_GUIDE_MD = `# M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-> Companion to **Create Your Own Taste Skill** — same universe, reusable geometry (Pack v1 + Skill v3).
+Guide version: v0.14.25 · Pack v1 authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a \`.pack.md\` file (or \`.zip\` bundle) and click **\`+ Import Skill / Pack\`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -266,5 +266,20 @@ Click any asset in **Marketplace → Packs** (Edit), or **Edit Asset in Pack** i
 
 - **Articulated 3D Assembly Studio (\`group3d\`)** — live 360° turntable (drag with Free Orbit, or the \`Front\` / \`3/4\` / \`Side\` / \`Back\` / \`Face Close-Up\` camera presets) lit by the Pack's own Skill v3 \`lookDev3d\`. Surface-variant pills flip faces/prints live, with an **Edit SVG** drawer per channel (\`albedoSvg\` … \`emissiveSvg\`, schema-budgeted). Colour-slot swatches flip between **Pinned** hex and adaptive **\`{{palette.*}}\`**; accessory switches toggle whole sub-trees; pose presets + per-joint \`Pivot3D\` sliders preview live and **Save pivots into pose** writes them back into the preset; the explode scrubber drives \`explodeProgress\` when the asset \`supportsExplode\`.
 - **Every edit validates before it applies** (bad edits are rejected with field-level issues — nothing invalid ever reaches Pack storage), supports **Undo/Redo**, and **Save to Pack** bumps the Pack \`revision\` cleanly. Films referencing the asset hydrate the new revision immediately; **Export \`.pack.md\` / \`.zip\`** from the canvas emits the full updated bundle on the spot.
-- Character (\`char3d\`/\`cutout\`) expression pills and \`prop3d\` parameter sliders preview in the canvas today; their full studios (walk cycle, proportions/hair/outfit, VectorWorkbench part rail, Dark/Light component-environment preview) roll out per kind next. 2D kinds (\`vector\`/\`component\`) always preview live inside a film Stage.
+- Character (\`char3d\`/\`cutout\`) expression pills and \`prop3d\` parameter sliders preview in the canvas today; their full studios land in §14 below. 2D kinds (\`vector\`/\`component\`) always preview live inside a film Stage.
+
+## 14. Per-kind studios, Dark/Light preview & revision pins (v0.14.25)
+
+The Edit Asset Canvas now tailors controls to every asset kind. All writes go through the same validated operations as §13 (schema-rejected edits never reach Pack storage; Undo/Redo covers every studio):
+
+- **Character Studio (\`char3d\`)** — rig \`seed\`, proportion sliders (\`height\`, \`heads\`, shoulder/chest/waist/hip widths, torso/leg/arm lengths, \`headSize\`), hair (style \`spikyAnime\`/\`brimmedCap\`/\`bob\`/\`shortCrop\`/\`bald\`, colour + highlight, spike count), outfit (style \`trenchCoat\`/\`apronShirt\`/\`jacket\`/\`tunic\`, coat/shirt/pants/boot/trim colours, high collar + coat tails), and locomotion (walk speed, stride ratio, pelvis bob, breath rate — created with schema defaults on first edit). Expression pills from §13 preview the pose live.
+- **Face studio (\`char3d\` + \`cutout\`)** — skin/eye/brow paint, default expression (\`neutral\`/\`focused\`/\`smirk\`/\`glow\`), and the \`blush\` / \`freckles\` / \`hatching\` toggles, written onto the asset's \`face\` block (\`animeSharp\`).
+- **Cutout Studio (\`cutout\`)** — \`height\`, walk speed (creates the walk range on first edit), overhead-swap and tilt-start angles, \`shadowColorHex\` + \`rimTintHex\`, and the procedural-fallback switch.
+- **Vector part rail (\`vector\`)** — rename animatable parts and toggle their animatable channels (\`x\`, \`y\`, \`scale\`, \`rotationDeg\`, \`opacity\`, \`vectorTrimEnd\`, \`fill\`). A beat animates exactly the channels listed here.
+- **Material presets (\`group3d\` + \`prop3d\`)** — a swatch picker over the 16 engine presets (\`pixarSoftClay\` … \`anodizedNoise\`). For \`group3d\` it sets \`defaultMaterial3d\`; for \`prop3d\` it sets the additive \`material3d\` field, which hydration applies when a film layer does not pin its own material. **Prop Pre-Flight** compiles the fully substituted parametric script (the exact string the renderer receives) and reports parts/errors before you save.
+- **Dark/Light 2D preview (\`vector\` / \`component\` / \`environment\`)** — the turntable is joined by a still-frame 2D preview of the hydrated layers; the **Dark / Light** toggle swaps the ground so light-on-dark and dark-on-light failures are visible before export (\`component\` assets that carry an environment background preview through the same toggle).
+- **Atmosphere FX (\`environment\`)** — seeded \`rain\` / \`motes\` / \`lightShafts\` / \`portalDisc\` / \`puddles\` toggles with opacity sliders, written onto the asset's \`inkShortProfile.atmosphere\`; the same profile rides along when the environment is referenced from a film.
+- **Revision pins & the sync prompt** — a film may pin \`packDependencies[].minRevision\`. Pins are a *floor*, never a lock: when a newer revision is installed, the film keeps hydrating, and the Stage shows a non-destructive prompt — **Update pin to rN** (raises the pin through the normal undoable document mutation) or **Keep pinned rM** (dismisses for the session; nothing changes). Hydration never auto-upgrades a pin, and a pin is never lowered.
+
+Authoring note: prefer reserving \`material3d\` on a \`prop3d\` asset for its *identity* finish (brushed metal, frosted glass) and pin per-layer materials in beats only for one-off story moments — the reverse order gets silently overridden by beat pins.
 `;

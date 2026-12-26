@@ -140,6 +140,7 @@ import { resolveAudioLevelForLayer } from '../audio/audioReactiveLevels';
 import { hydrateDocumentPacks } from '../packs/hydrateDocument';
 import { getPackBinaries, useInstalledPackRegistry } from '../packs/packStore';
 import { MissingPackBanner } from '../packs/MissingPackBanner';
+import { PackRevisionSyncBanner } from '../packs/PackRevisionSyncBanner';
 
 interface StageViewportProps {
   compact?: boolean;
@@ -3260,6 +3261,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
       {sourceDoc && !readOnly && (
         <div style={{ padding: '0 12px' }}>
           <MissingPackBanner doc={sourceDoc} />
+          <PackRevisionSyncBanner doc={sourceDoc} />
         </div>
       )}
       {!readOnly && <VectorToolbar />}
