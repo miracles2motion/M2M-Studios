@@ -1,7 +1,7 @@
 {
   "name": "@m2m-studio/mcp-server",
   "version": "0.13.4",
-  "description": "MCP server for M2M Studio — 15 tools, 7 resources, 5 prompts over stdio and Streamable HTTP (POST /mcp). Zero dependencies beyond the official Model Context Protocol SDK.",
+  "description": "MCP server for M2M Studio — 19 tools, 10 resources, 5 prompts over stdio and Streamable HTTP (POST /mcp). Zero dependencies beyond the official Model Context Protocol SDK.",
   "type": "module",
   "private": true,
   "bin": {

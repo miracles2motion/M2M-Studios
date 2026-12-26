@@ -1,6 +1,6 @@
 /**
  * MCP Server G7 verification (proposal Part 3.2):
- *  - in-memory transport: canonical 15 tools (13 Co-Director parity + 2 Wave 2 infra) + 7 resources + 5 prompts
+ *  - in-memory transport: canonical 19 tools (13 Co-Director parity + 2 Wave 2 infra + 4 Pack v1) + 10 resources + 5 prompts
  *  - resources/read: current.json, storyboard.png, llms-full.txt, create-a-skill-guide.md, create-a-pack-guide.md
  *  - live round-trips: composeBeatsFromSceneTrees, reflowFilmOrientation, traceImageToVectors
  *  - LLM-backed tools return explicit requiresStudioSession envelopes
@@ -32,9 +32,13 @@ const EXPECTED_TOOLS = [
   'exportMotionDoc',
   'generateVariants',
   'shrinkPreviewImage',
+  'inspectPackCatalog',
+  'exportPackMarkdown',
+  'importPackMarkdown',
+  'resolvePackDependencies',
 ].sort();
 
-const EXPECTED_PROMPTS = ['create-motion-film', 'create-taste-skill-v21', 'reflow-to-vertical-9x16', 'critique-storyboard', 'create-a-pack'].sort();
+const EXPECTED_PROMPTS = ['create-motion-film', 'create-taste-skill-v21', 'reflow-to-vertical-9x16', 'critique-storyboard', 'create-pack-v1'].sort();
 
 const MINIMAL_TREE = {
   node: 'StageRoot',
@@ -69,23 +73,24 @@ describe('MCP server (G7)', () => {
     await closeServer();
   });
 
-  it('exposes the canonical 15-tool catalog (13 Co-Director parity + Wave 2 batch/preview infra)', async () => {
+  it('exposes the canonical 19-tool catalog (13 Co-Director parity + Wave 2 infra + 4 Pack v1 tools)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((tool) => tool.name).sort();
     expect(names).toEqual(EXPECTED_TOOLS);
-    expect(result.tools).toHaveLength(15);
+    expect(result.tools).toHaveLength(19);
     for (const tool of result.tools) expect((tool.description ?? '').length).toBeGreaterThan(20);
     const rootVersion = String(JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')).version);
     expect(MCP_SERVER_VERSION).toBe(rootVersion);
   });
 
-  it('exposes 7 canonical resources and reads the four G7 documents', async () => {
+  it('exposes 10 canonical resources and reads the G7 documents + flagship packs', async () => {
     const resources = await client.listResources();
     const uris = resources.resources.map((resource) => resource.uri);
     const statics = [
       'm2m://docs/create-a-pack-guide.md',
       'm2m://docs/create-a-skill-guide.md',
       'm2m://docs/llms-full.txt',
+      'm2m://packs/index.json',
       'm2m://project/current.json',
       'm2m://project/storyboard.png',
       'm2m://skills/index.json',
@@ -113,6 +118,19 @@ describe('MCP server (G7)', () => {
     const firstId = catalog.skills[0].id as string;
     const skillPkg = await client.readResource({ uri: `m2m://skills/${firstId}/skill.json` });
     expect(JSON.parse(rtext(skillPkg)).id).toBe(firstId);
+    // flagship pack resources: index + full + director templated reads
+    const packIndex = JSON.parse(rtext(await client.readResource({ uri: 'm2m://packs/index.json' })));
+    expect(packIndex.packs).toHaveLength(3);
+    expect(packIndex.packs.map((p: { id: string }) => p.id)).toEqual(
+      expect.arrayContaining(['deskbot-studio', 'sunlit-oasis-adventure', 'paper-moon-theatre']),
+    );
+    const fullPack = rtext(await client.readResource({ uri: 'm2m://packs/deskbot-studio/pack.md' }));
+    expect(fullPack).toContain('m2m-asset:group3d:deskbot_mk1');
+    const directorPack = rtext(await client.readResource({ uri: 'm2m://packs/deskbot-studio/director.md' }));
+    expect(directorPack).toContain('deskbot-studio/group3d/deskbot_mk1');
+    expect(directorPack).not.toContain('m2m-asset:');
+    expect(uris).toContain('m2m://packs/deskbot-studio/pack.md');
+    expect(uris).toContain('m2m://packs/deskbot-studio/director.md');
   });
 
   it('exposes 5 canonical prompts and renders them', async () => {
@@ -121,11 +139,60 @@ describe('MCP server (G7)', () => {
     const rendered = await client.getPrompt({ name: 'create-motion-film', arguments: { brief: 'A watch explainer' } });
     expect(rendered.messages[0]).toMatchObject({ role: 'user' });
     expect(JSON.stringify(rendered.messages[0])).toContain('A watch explainer');
-    const packPrompt = await client.getPrompt({ name: 'create-a-pack', arguments: { packName: 'Deskbot Studio', assets: 'group3d hero robot' } });
+    const packPrompt = await client.getPrompt({ name: 'create-pack-v1', arguments: { packName: 'Deskbot Studio', assets: 'group3d hero robot' } });
     expect(JSON.stringify(packPrompt.messages[0])).toContain('Deskbot Studio');
     expect(JSON.stringify(packPrompt.messages[0])).toContain('assetRef');
     const reflow = await client.getPrompt({ name: 'reflow-to-vertical-9x16', arguments: {} });
     expect(JSON.stringify(reflow.messages[0])).toContain('9:16');
+  });
+
+  it('Pack v1 tools: catalog, lean/full export, import validation, dependency resolution', async () => {
+    const catalog = JSON.parse(text(await client.callTool({ name: 'inspectPackCatalog', arguments: {} })));
+    expect(catalog.ok).toBe(true);
+    expect(catalog.packs).toHaveLength(3);
+    const kinds = new Set<string>(catalog.packs.flatMap((p: { assets: Array<{ kind: string }> }) => p.assets.map((a) => a.kind)));
+    expect([...kinds].sort()).toEqual(['char3d', 'component', 'cutout', 'environment', 'group3d', 'prop3d', 'vector']);
+
+    const detail = JSON.parse(text(await client.callTool({ name: 'inspectPackCatalog', arguments: { packId: 'deskbot-studio' } })));
+    expect(detail.ok).toBe(true);
+    expect(detail.pack.assets.map((a: { ref: string }) => a.ref)).toContain('deskbot-studio/group3d/deskbot_mk1');
+    const unknown = JSON.parse(text(await client.callTool({ name: 'inspectPackCatalog', arguments: { packId: 'nope-pack' } })));
+    expect(unknown.ok).toBe(false);
+
+    const lean = JSON.parse(text(await client.callTool({ name: 'exportPackMarkdown', arguments: { packId: 'deskbot-studio', mode: 'lean' } })));
+    expect(lean.ok).toBe(true);
+    expect(lean.estimatedTokens).toBeLessThan(1800);
+    expect(lean.markdown).toContain('deskbot-studio/group3d/deskbot_mk1');
+    expect(lean.markdown).not.toContain('m2m-asset:');
+
+    const full = JSON.parse(text(await client.callTool({ name: 'exportPackMarkdown', arguments: { packId: 'deskbot-studio', mode: 'full' } })));
+    expect(full.markdown).toContain('m2m-asset:group3d:deskbot_mk1');
+
+    const imported = JSON.parse(text(await client.callTool({ name: 'importPackMarkdown', arguments: { markdown: full.markdown } })));
+    expect(imported.ok).toBe(true);
+    expect(imported.pack.id).toBe('deskbot-studio');
+    const rejected = JSON.parse(text(await client.callTool({ name: 'importPackMarkdown', arguments: { markdown: 'not a pack at all' } })));
+    expect(rejected.ok).toBe(false);
+    expect(rejected.pack).toBeNull();
+    expect(rejected.issues.length).toBeGreaterThan(0);
+
+    const doc = JSON.stringify({
+      title: 'Pin probe',
+      packDependencies: [
+        { packId: 'sunlit-oasis-adventure', packName: 'Sunlit Oasis Adventure', minRevision: 1 },
+        { packId: 'ghost-pack', packName: 'Ghost', minRevision: 2 },
+      ],
+      beats: [{
+        id: 'beat-1', role: 'premise', durationSec: 4,
+        layers: [{ id: 'hero', kind: 'shape', assetRef: 'sunlit-oasis-adventure/group3d/fox-courier' }],
+      }],
+    });
+    const resolved = JSON.parse(text(await client.callTool({ name: 'resolvePackDependencies', arguments: { doc } })));
+    expect(resolved.ok).toBe(true);
+    expect(resolved.missing.map((d: { packId: string }) => d.packId)).toContain('ghost-pack');
+    expect(resolved.outdated).toHaveLength(1);
+    expect(resolved.outdated[0]).toMatchObject({ packId: 'sunlit-oasis-adventure', pinnedRevision: 1, installedRevision: 2, referencingLayers: 1 });
+    expect(resolved.satisfied).toEqual([]);
   });
 
   it('composeBeatFromSceneTree compiles deterministically (real pipeline)', async () => {
@@ -255,7 +322,7 @@ describe('MCP server — Streamable HTTP (POST /mcp)', () => {
     const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`));
     await client.connect(transport);
     const tools = await client.listTools();
-    expect(tools.tools).toHaveLength(15);
+    expect(tools.tools).toHaveLength(19);
     const resource = await client.readResource({ uri: 'm2m://project/current.json' });
     expect(JSON.parse((resource.contents[0] as { text: string }).text).beats.length).toBeGreaterThan(0);
     const result = await client.callTool({

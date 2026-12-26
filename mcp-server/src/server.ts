@@ -2,7 +2,7 @@
  * @m2m-studio/mcp-server — official MCP surface for M2M Studio (proposal Part 3.2).
  *
  * Canonical catalog (1:1 parity with the in-app Co-Director tools):
- *   15 tools · 7 resources · 5 prompts
+ *   19 tools · 10 resources · 5 prompts
  * Dual transports: stdio (default) and Streamable HTTP (POST /mcp, session-aware).
  *
  * Zero dependencies beyond the official Model Context Protocol SDK: the server
@@ -37,6 +37,10 @@ import type { TraceImageToVectorsOptions } from '../../src/vector/traceV2/types'
 import { SCHEMA_NODE_BUDGET, SCHEMA_PATH_BUDGET } from '../../src/vector/traceV2/stage6';
 import { getSkillById, listAllSkills } from '../../src/marketplace/tasteSkillsRegistry';
 import { compileParametric } from '../../src/parametric/sceneBridge';
+import { estimateTokens, exportPackMarkdown, parsePackMarkdown } from '../../src/packs/packMarkdownIO';
+import { createPackRegistry, layersReferencingPack, missingPackDependencies, outdatedPackPins, type PackRegistry } from '../../src/packs/hydrateAssetRef';
+import { FLAGSHIP_PACKS } from '../../src/packs/flagshipPacks';
+import type { PackManifest } from '../../src/types/packSchema';
 import { generateVariantBatch, shrinkPreviewPng, withHeartbeat, CancelledError } from './g8';
 
 /** Server version tracks the repo root package.json (never drifts from releases). */
@@ -86,6 +90,45 @@ function readWorkspaceFile(relative: string): string {
     try { return readFileSync(candidate, 'utf8'); } catch { /* try next */ }
   }
   throw new Error(`${relative} not found — run the MCP server from the M2M Studio repo root.`);
+}
+
+/**
+ * Flagship starter packs (Phase 3, v0.14.26) — parsed once from
+ * `public/packs/*.pack.md` (the same files the Marketplace ships). The MCP
+ * server is stateless, so pack tools/resources serve this built-in catalog.
+ */
+let flagshipCache: { registry: PackRegistry; byId: Map<string, PackManifest> } | null = null;
+function loadFlagshipPacks(): { registry: PackRegistry; byId: Map<string, PackManifest> } {
+  if (flagshipCache) return flagshipCache;
+  const byId = new Map<string, PackManifest>();
+  for (const meta of FLAGSHIP_PACKS) {
+    try {
+      const parsed = parsePackMarkdown(readWorkspaceFile(`public/packs/${meta.file}`));
+      if (parsed.manifest) byId.set(parsed.manifest.id, parsed.manifest);
+    } catch { /* flagship file missing in this deployment — catalog shrinks */ }
+  }
+  flagshipCache = { registry: createPackRegistry([...byId.values()]), byId };
+  return flagshipCache;
+}
+
+function packCatalogEntry(manifest: PackManifest) {
+  return {
+    id: manifest.id,
+    name: manifest.name,
+    revision: manifest.revision,
+    dimensionProfile: manifest.dimensionProfile,
+    description: manifest.description ?? '',
+    hasSkill: Boolean(manifest.skill),
+    assetCount: manifest.assets.length,
+    assets: manifest.assets.map((asset) => ({
+      ref: `${manifest.id}/${asset.kind}/${asset.id}`,
+      kind: asset.kind,
+      id: asset.id,
+      name: asset.name,
+      description: asset.description,
+      revision: asset.revision,
+    })),
+  };
 }
 
 /** 1×1 transparent PNG (deterministic placeholder for m2m://project/storyboard.png). */
@@ -512,7 +555,99 @@ export async function createM2MServer(): Promise<McpServer> {
     },
   );
 
-  // ── 7 canonical resources ────────────────────────────────────────────
+  // ── Pack v1 tools (Phase 3, v0.14.26) ────────────────────────────────
+  server.registerTool(
+    'inspectPackCatalog',
+    {
+      title: 'Inspect pack catalog',
+      description: 'List the built-in flagship Universe Packs, or inspect one pack in detail (asset refs by kind, Skill presence, revision).',
+      inputSchema: {
+        packId: z.string().optional().describe('Flagship pack id; omit to list the whole catalog.'),
+      },
+    },
+    async ({ packId }) => {
+      const { byId } = loadFlagshipPacks();
+      if (!packId) {
+        return json({ ok: true, packs: [...byId.values()].map(packCatalogEntry) });
+      }
+      const manifest = byId.get(packId);
+      if (!manifest) return json({ ok: false, error: `Unknown flagship pack "${packId}" — pass a packId from the catalog.` });
+      return json({ ok: true, pack: packCatalogEntry(manifest) });
+    },
+  );
+
+  server.registerTool(
+    'exportPackMarkdown',
+    {
+      title: 'Export pack markdown',
+      description: 'Render a flagship pack as `.pack.md` text. mode "lean" is the <1,800-token Director View (paste into any LLM to direct with assetRefs); mode "full" is the lossless machine source.',
+      inputSchema: {
+        packId: z.string().describe('Flagship pack id from inspectPackCatalog.'),
+        mode: z.enum(['lean', 'full']).default('lean'),
+      },
+    },
+    async ({ packId, mode }) => {
+      const { byId } = loadFlagshipPacks();
+      const manifest = byId.get(packId);
+      if (!manifest) return json({ ok: false, error: `Unknown flagship pack "${packId}" — pass a packId from the catalog.` });
+      const markdown = exportPackMarkdown(manifest, mode);
+      return json({ ok: true, packId, mode, estimatedTokens: estimateTokens(markdown), markdown });
+    },
+  );
+
+  server.registerTool(
+    'importPackMarkdown',
+    {
+      title: 'Validate pack markdown',
+      description: 'Parse + validate a `.pack.md` document (frontmatter, m2m-skill and m2m-asset fences) with field-level diagnostics. Stateless: returns the parsed manifest summary; install it in M2M Studio via + Import Skill / Pack.',
+      inputSchema: {
+        markdown: z.string().describe('Full `.pack.md` text to validate.'),
+      },
+    },
+    async ({ markdown }) => {
+      const parsed = parsePackMarkdown(markdown);
+      const errors = parsed.issues.filter((issue) => issue.severity === 'error');
+      return json({
+        ok: Boolean(parsed.manifest) && errors.length === 0,
+        issues: parsed.issues,
+        pack: parsed.manifest ? packCatalogEntry(parsed.manifest) : null,
+      });
+    },
+  );
+
+  server.registerTool(
+    'resolvePackDependencies',
+    {
+      title: 'Resolve pack dependencies',
+      description: 'Check a MotionDoc JSON document against the flagship pack catalog: which pinned packs are missing (Smart Placeholders would render), which pins lag the installed revision, and how many layers reference each pack.',
+      inputSchema: {
+        doc: z.string().describe('Canonical MotionDoc JSON (with packDependencies pins + assetRef layers).'),
+      },
+    },
+    async ({ doc: rawDoc }) => {
+      let doc: MotionDoc;
+      try {
+        doc = parseDoc(rawDoc);
+      } catch (error) {
+        return json({ ok: false, error: `Invalid MotionDoc JSON: ${error instanceof Error ? error.message : String(error)}` });
+      }
+      const { registry } = loadFlagshipPacks();
+      const missing = missingPackDependencies(doc, registry);
+      const missingIds = new Set(missing.map((dep) => dep.packId));
+      const outdated = outdatedPackPins(doc, registry).map((pin) => ({
+        packId: pin.packId,
+        packName: pin.packName ?? pin.packId,
+        pinnedRevision: pin.minRevision,
+        installedRevision: pin.installedRevision,
+        referencingLayers: layersReferencingPack(doc, pin.packId).length,
+      }));
+      const outdatedIds = new Set(outdated.map((pin) => pin.packId));
+      const satisfied = (doc.packDependencies ?? []).map((dep) => dep.packId).filter((id) => !missingIds.has(id) && !outdatedIds.has(id));
+      return json({ ok: true, missing, outdated, satisfied });
+    },
+  );
+
+  // ── 10 canonical resources ───────────────────────────────────────────
   server.registerResource(
     'project-current',
     'm2m://project/current.json',
@@ -575,6 +710,47 @@ export async function createM2MServer(): Promise<McpServer> {
     },
   );
 
+  server.registerResource(
+    'packs-index',
+    'm2m://packs/index.json',
+    { title: 'Pack index', description: 'All built-in flagship Universe Packs (id, name, revision, asset refs).', mimeType: 'application/json' },
+    async (uri) => ({
+      contents: [{
+        uri: uri.href,
+        mimeType: 'application/json',
+        text: JSON.stringify({ packs: [...loadFlagshipPacks().byId.values()].map(packCatalogEntry) }),
+      }],
+    }),
+  );
+
+  server.registerResource(
+    'pack-full',
+    new ResourceTemplate('m2m://packs/{id}/pack.md', {
+      list: async () => ({ resources: [...loadFlagshipPacks().byId.values()].map((pack) => ({ uri: `m2m://packs/${pack.id}/pack.md`, name: pack.name, mimeType: 'text/markdown' })) }),
+    }),
+    { title: 'Flagship pack (full)', description: 'One flagship Universe Pack as a lossless full `.pack.md` (import it via + Import Skill / Pack).', mimeType: 'text/markdown' },
+    async (uri, variables) => {
+      const id = String(variables?.id ?? '');
+      const manifest = loadFlagshipPacks().byId.get(id);
+      if (!manifest) throw new Error(`Unknown flagship pack "${id}".`);
+      return { contents: [{ uri: uri.href, mimeType: 'text/markdown', text: exportPackMarkdown(manifest, 'full') }] };
+    },
+  );
+
+  server.registerResource(
+    'pack-director',
+    new ResourceTemplate('m2m://packs/{id}/director.md', {
+      list: async () => ({ resources: [...loadFlagshipPacks().byId.values()].map((pack) => ({ uri: `m2m://packs/${pack.id}/director.md`, name: `${pack.name} (director view)`, mimeType: 'text/markdown' })) }),
+    }),
+    { title: 'Flagship pack (director view)', description: 'The Lean AI Director View (<1,800 tokens) for one flagship pack: skill rules + assetRef catalog, no geometry fences.', mimeType: 'text/markdown' },
+    async (uri, variables) => {
+      const id = String(variables?.id ?? '');
+      const manifest = loadFlagshipPacks().byId.get(id);
+      if (!manifest) throw new Error(`Unknown flagship pack "${id}".`);
+      return { contents: [{ uri: uri.href, mimeType: 'text/markdown', text: exportPackMarkdown(manifest, 'lean') }] };
+    },
+  );
+
   // ── 5 canonical prompts ──────────────────────────────────────────────
   server.registerPrompt(
     'create-motion-film',
@@ -610,7 +786,7 @@ export async function createM2MServer(): Promise<McpServer> {
   );
 
   server.registerPrompt(
-    'create-a-pack',
+    'create-pack-v1',
     { title: 'Create a Pack (Pack v1)', description: 'Author a portable Pack bundle: 0..1 Skill (v3 look-dev/camera/audio) + reusable assets referenced by assetRef.', argsSchema: { packName: z.string().describe('Universe name, e.g. Deskbot Studio'), assets: z.string().default('').describe('Comma-separated asset ideas with kinds, e.g. "group3d hero robot, prop3d coffee mug"') } },
     ({ packName, assets }) => ({
       messages: [{
