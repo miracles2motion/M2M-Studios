@@ -1,46 +1,29 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
 import { M2M_CREATE_SKILL_GUIDE_MD } from './skillAuthoringGuide';
 import { M2M_CREATE_PACK_GUIDE_MD } from '../packs/packAuthoringGuide';
 import { SkillArtworkPreview } from './SkillArtworkPreview';
 import { SkillDetailSheet } from './SkillDetailSheet';
-import { PackImportReviewModal, type PackImportConfirmMode } from './PackImportReviewModal';
+import { PackImportModal } from '../packs/PackImportModal';
+import { openPackImportModal } from '../packs/packImportModalStore';
 import { PackLibraryPane } from './PackLibraryPane';
 import { pickReadableInk } from './wcagContrast';
 import type { SkillImportDiagnostics, TasteSkillSpec } from './tasteSkillTypes';
 import { availableSkillId, getLibrarySkillById, getSkillById, listMarketplaceSkills, listLibrarySkills, removeSkillFromLibrary, saveSkillToLibrary, toggleStarSkill, skillRevisionKey } from './tasteSkillsRegistry';
 import { useSkillDeleteConfirmation } from './SkillDeleteConfirmation';
 import { CopyDiagnosticsButton } from '../shell/CopyDiagnosticsButton';
-import { importFilesUnified, readImportFiles } from '../packs/packImport';
-import { getInstalledPack, installPack, listInstalledPacks, PACKS_CHANGED_EVENT, removePack } from '../packs/packStore';
-import { useStudioStore } from '../store/studioStore';
-
-/** Flight-recorder telemetry (v0.14.29 §4): pack lifecycle is never silent. */
-function logPackEvent(event: string, detail: Record<string, unknown>): void {
-  try {
-    useStudioStore.getState().recordUIEvent(event, detail);
-  } catch {
-    /* store unavailable — telemetry must never break import */
-  }
-}
-import type { PackParseIssue } from '../packs/packMarkdownIO';
+import { getInstalledPack, listInstalledPacks, PACKS_CHANGED_EVENT, removePack } from '../packs/packStore';
 import type { PackManifest } from '../types/packSchema';
-
-interface PendingPackImport {
-  manifest: PackManifest;
-  issues: PackParseIssue[];
-  binaries: Record<string, string>;
-  sourceLabel: string;
-}
 
 export type MarketplaceFilterId = 'all' | '2d-editorial-ui' | '2d-3d-hybrid' | 'os-design-systems';
 
 export interface MarketplaceHubPaneProps {
   onUseInNewFilm: (skill: TasteSkillSpec) => void;
+  /** v0.14.30 (§3.2): "Use in New Film" for installed packs. */
+  onUsePackInNewFilm?: (pack: PackManifest) => void;
 }
 
-export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInNewFilm }) => {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInNewFilm, onUsePackInNewFilm }) => {
   const [subTab, setSubTab] = useState<'discover' | 'library' | 'packs'>('discover');
   const [filter, setFilter] = useState<MarketplaceFilterId>('all');
   const [revision, setRevision] = useState(0);
@@ -48,9 +31,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
   const [importNotice, setImportNotice] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [importDiagnostics, setImportDiagnostics] = useState<SkillImportDiagnostics | null>(null);
   const [pendingImport, setPendingImport] = useState<TasteSkillSpec | null>(null);
-  const [pendingPack, setPendingPack] = useState<PendingPackImport | null>(null);
   const [pendingTargetRevision, setPendingTargetRevision] = useState<string | undefined>();
-  const importRequest = useRef(0);
 
   // Pack library changes made elsewhere (missing-pack banner) refresh this pane live.
   useEffect(() => {
@@ -116,94 +97,25 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
     setImportNotice({ kind: 'ok', text: `Imported "${saved.name}" (${saved.components.length} components) into My Library${saved.id !== compiled.id ? ` as ${saved.id}` : ''}.` });
   };
 
-  const confirmPackImport = (mode: PackImportConfirmMode) => {
-    if (!pendingPack) return;
-    let outcome;
-    try {
-      outcome = installPack(pendingPack.manifest, {
-        mode: mode === 'install' ? undefined : mode,
-        binaries: pendingPack.binaries,
-      });
-    } catch (error) {
-      // v0.14.29: persistence failures (storage quota) surface loudly —
-      // previously this throw escaped uncaught and the install vanished.
-      const reason = error instanceof Error ? error.message : 'Pack install failed.';
-      logPackEvent('pack_import_failed', { source: 'marketplace', stage: 'persist', reason });
-      setPendingPack(null);
-      setImportNotice({ kind: 'error', text: reason });
-      return;
-    }
-    logPackEvent('pack_import_committed', {
-      source: 'marketplace',
-      packId: outcome.saved.id,
-      revision: outcome.saved.revision,
-      mode: outcome.mode,
-    });
-    setPendingPack(null);
-    refresh();
-    setSubTab('packs');
-    setImportNotice({
-      kind: 'ok',
-      text: `${outcome.mode === 'updated' ? 'Updated' : outcome.mode === 'copied' ? 'Imported as copy' : 'Installed'} pack "${outcome.saved.name}" (${outcome.saved.id} r${outcome.saved.revision}, ${outcome.saved.assets.length} assets) into the Pack Library. Films referencing it now hydrate live.`,
-    });
+  // v0.14.30 (§2): pack AND skill file/paste intake now lives in the one
+  // eager PackImportModal (opened synchronously by the import buttons).
+  // Packs complete inside the modal (review → install → toast); compiled
+  // Skills delegate back here so the established collision/diagnostics
+  // flow below is untouched.
+  const handleSkillResult = (compiled: TasteSkillSpec, diagnostics: SkillImportDiagnostics | null) => {
+    setImportDiagnostics(diagnostics);
+    if (compiled.diagnostics?.errors.length) {
+      setPendingTargetRevision(skillRevisionKey(getSkillById(compiled.id)));
+      setPendingImport(compiled);
+      setImportNotice({ kind: 'error', text: 'Import contains errors. Review the diagnostics; explicitly save it only if you want to keep the incomplete result.' });
+    } else if (getSkillById(compiled.id)) {
+      setPendingTargetRevision(skillRevisionKey(getSkillById(compiled.id)));
+      setPendingImport(compiled);
+      setImportNotice({ kind: 'ok', text: `ID collision: "${compiled.id}" already exists. Update it explicitly or save a copy as "${availableSkillId(compiled.id)}".` });
+    } else finishImport(compiled);
   };
 
-  const handleImportFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    e.target.value = '';
-    if (!fileList || fileList.length === 0) return;
-    const request = ++importRequest.current;
-    const firstFile = fileList[0];
-    logPackEvent('pack_import_started', {
-      source: 'marketplace',
-      filename: firstFile.name,
-      sizeBytes: firstFile.size,
-      mimeType: firstFile.type || '',
-    });
-    try {
-      setImportNotice(null); setImportDiagnostics(null); setPendingImport(null); setPendingPack(null);
-      const inputs = await readImportFiles(fileList);
-      if (request !== importRequest.current) return;
-      // Unified intake: .pack.md / .zip → pack review; .SKILL.md / skill.json pair /
-      // openui-1.0 JSON → the established Skill compile + collision flow.
-      const result = await importFilesUnified(inputs);
-      if (request !== importRequest.current) return;
-      if (result.kind === 'error') {
-        logPackEvent('pack_import_failed', { source: 'marketplace', stage: 'parse', reason: result.message });
-        const detail = result.issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message).join('\n');
-        setImportNotice({ kind: 'error', text: detail ? `${result.message}\n${detail}` : result.message });
-        return;
-      }
-      if (result.kind === 'pack') {
-        logPackEvent('pack_import_parsed', {
-          source: 'marketplace',
-          packId: result.manifest.id,
-          revision: result.manifest.revision,
-          assetCount: result.manifest.assets.length,
-          skippedBlocks: result.issues.filter((issue) => issue.severity === 'error').length,
-        });
-        setPendingPack({ manifest: result.manifest, issues: result.issues, binaries: result.binaries, sourceLabel: result.sourceLabel });
-        setImportNotice({ kind: 'ok', text: `Pack "${result.manifest.name}" detected — review what's inside, then install, update, or copy.` });
-        return;
-      }
-      const compiled = result.skill;
-      setImportDiagnostics(result.diagnostics);
-      if (compiled.diagnostics?.errors.length) {
-        setPendingTargetRevision(skillRevisionKey(getSkillById(compiled.id)));
-        setPendingImport(compiled);
-        setImportNotice({ kind: 'error', text: 'Import contains errors. Review the diagnostics; explicitly save it only if you want to keep the incomplete result.' });
-      } else if (getSkillById(compiled.id)) {
-        setPendingTargetRevision(skillRevisionKey(getSkillById(compiled.id)));
-        setPendingImport(compiled);
-        setImportNotice({ kind: 'ok', text: `ID collision: "${compiled.id}" already exists. Update it explicitly or save a copy as "${availableSkillId(compiled.id)}".` });
-      } else finishImport(compiled);
-    } catch (err) {
-      if (request !== importRequest.current) return;
-      const reason = err instanceof Error ? err.message : 'Failed to import Skill, Pack, or OpenUI JSON.';
-      logPackEvent('pack_import_failed', { source: 'marketplace', stage: 'read', reason });
-      setImportNotice({ kind: 'error', text: reason });
-    }
-  };
+
 
   return (
     <div
@@ -216,16 +128,8 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
         gap: '16px',
       }}
     >
-      <input
-        ref={fileInputRef}
-        data-testid="skill-import-input"
-        aria-label="Import Skill, Pack, or Design System files (.pack.md, .zip, .SKILL.md, skill.json + components.json, openui-1.0 JSON)"
-        type="file"
-        multiple
-        accept=".md,.txt,.json,.zip,text/markdown,text/plain,application/json,application/zip"
-        style={{ display: 'none' }}
-        onChange={(e) => void handleImportFiles(e)}
-      />
+      {/* v0.14.30: file intake lives in the ONE eager PackImportModal below
+          (no accept attribute, no display:none input, no picker-drop). */}
 
       {/* Top Row: Heading + 2-Segment Sub-Tab Bar + Import Action */}
       <div
@@ -344,7 +248,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
             type="button"
             className="m2m-btn"
             style={{ height: '34px', padding: '0 12px', fontSize: '12px' }}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => openPackImportModal('marketplace')}
           >
             <Upload size={13} /> + Import Skill / Pack
           </button>
@@ -458,8 +362,9 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
             refresh();
             setImportNotice({ kind: 'ok', text: `Removed pack "${removed?.name ?? packId}" from the Pack Library. Films referencing it now show Smart Placeholders.` });
           }}
-          onImportClick={() => fileInputRef.current?.click()}
+          onImportClick={() => openPackImportModal('marketplace')}
           onNotice={(kind, text) => setImportNotice({ kind, text })}
+          onUsePackInNewFilm={onUsePackInNewFilm}
         />
       ) : visibleSkills.length === 0 ? (
         <div
@@ -489,7 +394,7 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
             <button
               type="button"
               className="m2m-btn m2m-btn-primary"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => openPackImportModal('marketplace')}
             >
               + Import Skill / Pack
             </button>
@@ -681,17 +586,9 @@ export const MarketplaceHubPane: React.FC<MarketplaceHubPaneProps> = ({ onUseInN
         </div>
       )}
 
-      {pendingPack && (
-        <PackImportReviewModal
-          manifest={pendingPack.manifest}
-          issues={pendingPack.issues}
-          binariesCount={Object.keys(pendingPack.binaries).length}
-          existing={getInstalledPack(pendingPack.manifest.id) ?? null}
-          sourceLabel={pendingPack.sourceLabel}
-          onConfirm={confirmPackImport}
-          onCancel={() => setPendingPack(null)}
-        />
-      )}
+      {/* v0.14.30: ONE eager import modal for packs (file + paste tabs,
+          live status, review, commit) — Skills delegate back above. */}
+      <PackImportModal onSkillResult={handleSkillResult} />
 
       {selectedSkill && (
         <SkillDetailSheet

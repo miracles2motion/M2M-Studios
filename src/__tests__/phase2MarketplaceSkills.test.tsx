@@ -242,7 +242,8 @@ describe('Phase 2 Marketplace & Anti-Slop Taste Skills', () => {
     expect(screen.queryByTestId(`skill-card-${imported.id}`)).toBeNull();
     const file = new File([markdown], 'local-delete.md', { type: 'text/markdown' });
     Object.defineProperty(file, 'text', { value: async () => markdown });
-    fireEvent.change(screen.getByTestId('skill-import-input'), { target: { files: [file] } });
+    if (!screen.queryByTestId('pack-import-file-input')) fireEvent.click(screen.getAllByRole('button', { name: /Import Skill \/ Pack/ })[0]);
+    fireEvent.change(screen.getByTestId('pack-import-file-input'), { target: { files: [file] } });
     const importedSheet = await screen.findByTestId('skill-detail-sheet');
     expect(within(importedSheet).getByRole('button', { name: 'Delete Skill' })).toBeTruthy();
     fireEvent.click(within(importedSheet).getByRole('button', { name: 'Close Skill Detail Sheet' }));

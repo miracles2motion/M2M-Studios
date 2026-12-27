@@ -370,7 +370,8 @@ describe('Taste Skill importer and component compiler v2 fidelity', () => {
     const upload = (content: string) => {
       const file = new File([content], 'forensic.md', { type: 'text/markdown' });
       Object.defineProperty(file, 'text', { value: async () => content });
-      fireEvent.change(screen.getByTestId('skill-import-input'), { target: { files: [file] } });
+      if (!screen.queryByTestId('pack-import-file-input')) fireEvent.click(screen.getAllByRole('button', { name: /Import Skill \/ Pack/ })[0]);
+      fireEvent.change(screen.getByTestId('pack-import-file-input'), { target: { files: [file] } });
     };
     upload(fixture);
     const sheet = await screen.findByTestId('skill-detail-sheet');
