@@ -249,6 +249,24 @@ export async function buildPackZip(manifest: PackManifest, binaries: Record<stri
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }
 
+/** FileReader fallback when `file.arrayBuffer()` throws (some Android WebViews). */
+function readFileViaFileReader(file: File): Promise<ArrayBuffer> {
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error ?? new Error(`Could not read "${file.name}".`));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+async function readFileBytes(file: File): Promise<ArrayBuffer> {
+  try {
+    return await file.arrayBuffer();
+  } catch {
+    return readFileViaFileReader(file);
+  }
+}
+
 /**
  * Browser `File` → importer input. v0.14.29 (§1): ZIP detection sniffs the
  * `PK\x03\x04` magic bytes, NOT the filename — Android Chrome pickers
@@ -256,11 +274,15 @@ export async function buildPackZip(manifest: PackManifest, binaries: Record<stri
  * `content://` URIs with `file.type === ""`) and the old name-only check
  * fed binary garbage into the text path. Text decoding uses UTF-8 with
  * replacement fallback (never throws on odd encodings).
+ * v0.14.30 (§1): callers must COPY the File list first and reset
+ * `input.value` only AFTER this resolves (Android invalidates a live
+ * FileList on reset); a FileReader fallback covers WebViews where
+ * `arrayBuffer()` throws.
  */
 export async function readImportFiles(fileList: FileList | File[]): Promise<PackImportInputFile[]> {
   const files = Array.from(fileList);
   return Promise.all(files.map(async (file) => {
-    const bytes = await file.arrayBuffer();
+    const bytes = await readFileBytes(file);
     const head = new Uint8Array(bytes.slice(0, 2));
     const isZipBytes = head.length === 2 && head[0] === 0x50 && head[1] === 0x4b;
     const base = { name: file.name, mimeType: file.type || undefined, sizeBytes: file.size };

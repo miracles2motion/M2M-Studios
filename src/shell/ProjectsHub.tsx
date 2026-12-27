@@ -20,6 +20,7 @@ import {
 import { useStarterTemplateBundle } from '../data/useStarterTemplateBundle';
 import { importProjectJson, serializeProjectJson, triggerJsonDownload } from '../export/projectJson';
 import { createShareLink } from '../persist/shareService';
+import type { PackManifest } from '../types/packSchema';
 import { readAssetBlobsForRefs } from '../persist/db';
 import { replaceAssetRefs } from '../persist/assetRefs';
 import { MiniStageThumbnail } from '../stage/MiniStageThumbnail';
@@ -50,16 +51,28 @@ export const ProjectsHub: React.FC = () => {
   const [activeTab, setActiveTab] = useState<HubTabId>('projects');
   const [templateSection, setTemplateSection] = useState<'curated' | 'labs'>('curated');
   // v0.14.0 (G1): taste-skill registry is an async chunk — never entry/hub JS.
-  const [marketplaceSkillCount, setMarketplaceSkillCount] = useState<number | null>(null);
+  // v0.14.30 (§3.1): the Marketplace badge counts INSTALLED packs + library
+  // skills (it previously counted only published marketplace skills and
+  // sat at 0 with packs installed). Refreshes on pack-library changes and
+  // whenever the active tab switches.
+  const [marketplaceInstalledCount, setMarketplaceInstalledCount] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
-    void import('../marketplace/tasteSkillsRegistry').then((m) => {
-      if (alive) setMarketplaceSkillCount(m.listMarketplaceSkills().length);
-    });
+    const refreshInstalledCount = async () => {
+      const [skillsMod, packsMod] = await Promise.all([
+        import('../marketplace/tasteSkillsRegistry'),
+        import('../packs/packStore'),
+      ]);
+      if (alive) setMarketplaceInstalledCount(skillsMod.listLibrarySkills().length + packsMod.listInstalledPacks().length);
+    };
+    void refreshInstalledCount();
+    const onPacksChanged = () => void refreshInstalledCount();
+    window.addEventListener('m2m:packs-changed', onPacksChanged);
     return () => {
       alive = false;
+      window.removeEventListener('m2m:packs-changed', onPacksChanged);
     };
-  }, []);
+  }, [activeTab]);
   // v0.14.0 (G1): template registry is an async chunk, never entry JS.
   const templateBundle = useStarterTemplateBundle();
   const curatedGalleryTemplates = templateBundle?.CURATED_GALLERY_TEMPLATES ?? [];
@@ -195,6 +208,18 @@ export const ProjectsHub: React.FC = () => {
         customBrandKit: opts.customBrandKit,
         aspectRatio: opts.aspectRatio,
       })
+    );
+    navigate(`/studio/${created.id}`);
+  };
+
+  // v0.14.30 (§3.2): "Use in New Film" for an installed pack — blank film +
+  // packDependencies pinned + Skill v3 lookDev3d on the background +
+  // starter assetRef layer on Beat 1 (pure transform in packStarter).
+  const handleUsePackInNewFilm = async (pack: PackManifest) => {
+    const created = await createBlankProject({ title: pack.name });
+    const { applyPackStarterToDoc } = await import('../packs/packStarter');
+    mutateDoc('use_pack_new_film', `Started new film from pack "${pack.name}"`, (doc) =>
+      applyPackStarterToDoc(doc, pack),
     );
     navigate(`/studio/${created.id}`);
   };
@@ -568,7 +593,7 @@ export const ProjectsHub: React.FC = () => {
           >
             <span>Marketplace</span>
             <span className="m2m-badge m2m-mono" style={{ fontSize: '10px', padding: '1px 6px' }}>
-              {marketplaceSkillCount ?? 0}
+              {marketplaceInstalledCount ?? 0}
             </span>
           </button>
 
@@ -1108,7 +1133,7 @@ export const ProjectsHub: React.FC = () => {
               padding: '20px 16px 96px',
             }}
           >
-            <MarketplaceHubPane onUseInNewFilm={(skill) => handleUseTasteSkill(skill)} />
+            <MarketplaceHubPane onUseInNewFilm={(skill) => handleUseTasteSkill(skill)} onUsePackInNewFilm={(pack) => void handleUsePackInNewFilm(pack)} />
       {pendingSkillForNewFilm && (
         <NewFilmFromSkillModal
           skill={pendingSkillForNewFilm}

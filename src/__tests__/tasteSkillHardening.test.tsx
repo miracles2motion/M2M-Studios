@@ -21,7 +21,8 @@ const recipe = (layers: SkillComponentRecipe['layers'], slots: string[] = []): S
 const upload = (name: string, content: string, deferred?: Promise<string>) => {
   const file = new File([content], name, { type: name.endsWith('.json') ? 'application/json' : 'text/markdown' });
   Object.defineProperty(file, 'text', { value: () => deferred ?? Promise.resolve(content) });
-  fireEvent.change(screen.getByTestId('skill-import-input'), { target: { files: [file] } });
+  if (!screen.queryByTestId('pack-import-file-input')) fireEvent.click(screen.getAllByRole('button', { name: /Import Skill \/ Pack/ })[0]);
+  fireEvent.change(screen.getByTestId('pack-import-file-input'), { target: { files: [file] } });
 };
 
 beforeEach(() => { window.localStorage.clear(); useStudioStore.setState({ activeProject: null, selectedBeatId: null, selectedLayerId: null, selectedLayerIds: [] }); });

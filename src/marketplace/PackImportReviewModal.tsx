@@ -44,7 +44,7 @@ export const PackImportReviewModal: React.FC<PackImportReviewModalProps> = ({
       aria-modal="true"
       aria-label="Review pack import"
       style={{
-        position: 'fixed', inset: 0, zIndex: 80,
+        position: 'fixed', inset: 0, zIndex: 90,
         background: 'rgba(8, 10, 18, 0.62)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         padding: '16px',

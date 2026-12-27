@@ -140,6 +140,7 @@ import { resolveAudioLevelForLayer } from '../audio/audioReactiveLevels';
 import { hydrateDocForRender } from '../packs/hydrateDocument';
 import { getPackBinaries, useInstalledPackRegistry } from '../packs/packStore';
 import { MissingPackBanner } from '../packs/MissingPackBanner';
+import { PackImportModal } from '../packs/PackImportModal';
 import { PackRevisionSyncBanner } from '../packs/PackRevisionSyncBanner';
 
 interface StageViewportProps {
@@ -3262,6 +3263,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
         <div style={{ padding: '0 12px' }}>
           <MissingPackBanner doc={sourceDoc} />
           <PackRevisionSyncBanner doc={sourceDoc} />
+          {/* v0.14.30: the ONE eager import modal (opened synchronously by the
+              banner above via packImportModalStore; mounted here so every
+              Studio layout that renders a Stage can open it). */}
+          <PackImportModal />
         </div>
       )}
       {!readOnly && <VectorToolbar />}

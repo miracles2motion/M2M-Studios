@@ -5,20 +5,24 @@
  * `<packId>/<kind>/<assetId>`; this pane is where authors look them up.
  */
 import React, { useState } from 'react';
-import { Check, Copy, Download, Package, Pencil, Sparkles, Trash2 } from 'lucide-react';
+import { Check, Clapperboard, Copy, Download, Package, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import type { PackManifest } from '../types/packSchema';
 import { packAssetRef } from '../types/packSchema';
 import { buildPackZip } from '../packs/packImport';
 import { parsePackMarkdown } from '../packs/packMarkdownIO';
 import { FLAGSHIP_PACKS, flagshipPackUrl, type FlagshipPackMeta } from '../packs/flagshipPacks';
+import { applyPackStarterToDoc } from '../packs/packStarter';
 import { getPackBinaries, installPack } from '../packs/packStore';
 import { requestEditAsset } from '../packs/editAssetEvents';
+import { useStudioStore } from '../store/studioStore';
 
 export interface PackLibraryPaneProps {
   packs: PackManifest[];
   onRemovePack: (packId: string) => void;
   onImportClick: () => void;
   onNotice: (kind: 'ok' | 'error', text: string) => void;
+  /** v0.14.30 (§3.2): primary action on installed pack cards. */
+  onUsePackInNewFilm?: (pack: PackManifest) => void;
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -127,9 +131,17 @@ const FlagshipStarterPacks: React.FC<{
   );
 };
 
-export const PackLibraryPane: React.FC<PackLibraryPaneProps> = ({ packs, onRemovePack, onImportClick, onNotice }) => {
+export const PackLibraryPane: React.FC<PackLibraryPaneProps> = ({ packs, onRemovePack, onImportClick, onNotice, onUsePackInNewFilm }) => {
   const [copiedRef, setCopiedRef] = useState<string | null>(null);
   const installedIds = new Set(packs.map((pack) => pack.id));
+  // v0.14.30 (§3.2): "Add to Current Project" only while a film is open.
+  const hasActiveProject = useStudioStore((s) => s.activeProject !== null);
+  const mutateDoc = useStudioStore((s) => s.mutateDoc);
+
+  const handleAddToCurrentProject = (pack: PackManifest) => {
+    mutateDoc('add_pack_to_project', `Added pack "${pack.name}" to the open film`, (doc) => applyPackStarterToDoc(doc, pack));
+    onNotice('ok', `Added "${pack.name}" to the open film — pinned as a pack dependency with a starter asset on Beat 1.`);
+  };
 
   const handleCopyRef = async (ref: string) => {
     const snippet = JSON.stringify({ assetRef: ref, assetOverrides: {} }, null, 2);
@@ -202,6 +214,30 @@ export const PackLibraryPane: React.FC<PackLibraryPaneProps> = ({ packs, onRemov
             <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
               <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>{pack.assets.length} assets</span>
               {pack.skill && <span className="m2m-badge m2m-mono" style={{ fontSize: '10px' }}>Skill bundled</span>}
+              {onUsePackInNewFilm && (
+                <button
+                  type="button"
+                  className="m2m-btn m2m-btn-primary"
+                  data-testid={`pack-use-new-film-${pack.id}`}
+                  style={{ fontSize: '12px' }}
+                  onClick={() => onUsePackInNewFilm(pack)}
+                  title="Create a new film pinned to this pack, with its look applied and a starter asset on Beat 1"
+                >
+                  <Clapperboard size={13} /> Use in New Film
+                </button>
+              )}
+              {hasActiveProject && (
+                <button
+                  type="button"
+                  className="m2m-btn"
+                  data-testid={`pack-add-current-${pack.id}`}
+                  style={{ fontSize: '12px' }}
+                  onClick={() => handleAddToCurrentProject(pack)}
+                  title="Pin this pack on the open film and add its starter asset to Beat 1"
+                >
+                  <Plus size={13} /> Add to Current Project
+                </button>
+              )}
               <button
                 type="button"
                 className="m2m-btn"

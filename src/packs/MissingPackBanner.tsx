@@ -5,20 +5,18 @@
  * store notifies listeners and every Smart Placeholder hydrates live.
  * Until then the film stays fully playable/editable with placeholders.
  *
- * v0.14.29 (§1): the banner no longer owns a file input or the import
- * flow. The button dispatches `m2m:import-pack`; the app-level
- * `PackImportHost` (persistent input + review modal + toasts + telemetry)
- * handles the rest on every route. The v0.14.28 banner-local
- * `<input accept=".pack.md">` was part of the silent Android-Chrome
- * picker drop (compound-extension accept + input unmountable with the
- * banner), and its success notice unmounted with the banner the moment
- * the install resolved the missing deps — invisible either way.
+ * v0.14.30 (§1/§2): the button opens the ONE eager `PackImportModal`
+ * synchronously (`openPackImportModal`) — tapping ALWAYS shows visible
+ * UI before any OS picker. This replaces both the v0.14.28 banner-local
+ * `<input accept=".pack.md">` (Android DocumentsUI silently drops such
+ * selections) and the v0.14.29 CustomEvent → React.lazy host chain
+ * (gesture loss on mobile Chrome). The modal owns the picker semantics.
  */
 import React, { useMemo } from 'react';
 import { AlertTriangle, Upload } from 'lucide-react';
 import type { MotionDoc } from '../types/motionDoc';
 import { missingPackDependencies } from './hydrateAssetRef';
-import { requestPackImport } from './packImportEvents';
+import { openPackImportModal } from './packImportModalStore';
 import { useInstalledPackRegistry } from './packStore';
 
 export interface MissingPackBannerProps {
@@ -60,7 +58,7 @@ export const MissingPackBanner: React.FC<MissingPackBannerProps> = ({ doc }) => 
         type="button"
         className="m2m-btn m2m-btn-primary"
         style={{ fontSize: '12px' }}
-        onClick={() => requestPackImport('studio_banner')}
+        onClick={() => openPackImportModal('studio_banner')}
       >
         <Upload size={13} /> Import Pack to hydrate
       </button>
