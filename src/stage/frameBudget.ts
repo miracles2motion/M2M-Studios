@@ -77,13 +77,28 @@ export function windowFrameMaxMs(win: FrameSampleWindow): number {
   return max;
 }
 
+export interface FrameBudgetWarningOptions {
+  /**
+   * v0.15.0 (§A.3): true for the initial cold-open Frame 0 (first mount,
+   * `drawCalls <= 1` — only the background pass has drawn). Cold-open cost
+   * is compile/PMREM warm-up, NOT a playback beat-cut stall, so it is
+   * recorded as its own telemetry class instead of firing hitch warnings.
+   */
+  coldOpen?: boolean;
+}
+
 export function frameBudgetWarnings(
   fps: number | undefined,
   frameTimeMs: number,
-  frameMaxMs?: number
+  frameMaxMs?: number,
+  opts: FrameBudgetWarningOptions = {}
 ): string[] {
   const budget = frameBudgetMs(fps);
   const warnings: string[] = [];
+  if (opts.coldOpen) {
+    warnings.push('cold-open frame0 classified separately (drawCalls<=1)');
+    return warnings;
+  }
   if (Number.isFinite(frameTimeMs) && frameTimeMs > budget) {
     warnings.push(`3D frame exceeded ${budget.toFixed(2)}ms budget`);
   }

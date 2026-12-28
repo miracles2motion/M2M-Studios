@@ -43,10 +43,13 @@ export interface LightingRigParams {
   rimIntensity: number;
   /** Rim tint: the accent2 palette colour (existing rigs) or the accent colour (neon edge). */
   rimTint: 'accent2' | 'accent';
+  /** v0.15.0 (B.5): warm fill tint so low-roughness dielectrics never pick
+   * up a flat grey cast from a pure-white hemisphere fill. */
+  fillTint?: string;
 }
 
 export const LIGHTING_RIG_PARAMS: Record<LightingRig, LightingRigParams> = {
-  softboxCyclorama: { fillIntensity: 0.98, keyIntensity: 2.05, keyPosition: [1.8, 6.0, 5.6], rimIntensity: 1.15, rimTint: 'accent2' },
+  softboxCyclorama: { fillIntensity: 1.04, keyIntensity: 2.05, keyPosition: [1.8, 6.0, 5.6], rimIntensity: 1.15, rimTint: 'accent2', fillTint: '#FFE9D2' },
   macroKeyLight: { fillIntensity: 0.38, keyIntensity: 2.85, keyPosition: [1.6, 6.4, 5.2], rimIntensity: 1.55, rimTint: 'accent2' },
   // Strong accent edge light for dark stages: a hard rim with a low fill.
   neonEdge: { fillIntensity: 0.3, keyIntensity: 1.6, keyPosition: [2.4, 5.2, 4.4], rimIntensity: 3.2, rimTint: 'accent' },

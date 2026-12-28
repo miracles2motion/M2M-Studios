@@ -3411,7 +3411,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                     frameP95Ms: telemetry?.frameP95Ms,
                     frameMaxMs: telemetry?.frameMaxMs,
                     cutBreakdownMs: telemetry?.cutBreakdownMs,
-                    warnings: frameBudgetWarnings(doc.format.fps, frameTimeMs, telemetry?.frameMaxMs),
+                    warnings: frameBudgetWarnings(doc.format.fps, frameTimeMs, telemetry?.frameMaxMs, {
+                      // v0.15.0 (§A.3): cold-open Frame 0 (first mount renders
+                      // only the background pass, drawCalls <= 1) is warm-up
+                      // telemetry, never a beat-cut hitch.
+                      coldOpen: telemetry?.frame0Ms !== undefined && drawCalls <= 1,
+                    }),
                   });
                 }}
                 onWasmFallback={(message) => {
@@ -4121,7 +4126,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
 
           {/* Shared Stage PostFX (bloom + vignette + film grain) */}
           <PostFxOverlay
-            postFx={resolvePostFx(effectiveBeatDoc.background.postFx)}
+            postFx={resolvePostFx(effectiveBeatDoc.background.postFx, { toneMappingLook: effectiveBeatDoc.background.toneMappingLook })}
             timeSec={evalTimeSec}
             disableBloom={!chromeTierProfile.cssBloom}
             zIndexBase={43}

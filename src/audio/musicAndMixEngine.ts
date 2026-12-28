@@ -311,6 +311,19 @@ export function renderMasterMixBuffer(
   const right = new Float32Array(totalSamples);
   const voEnvelope = new Float32Array(totalSamples);
 
+  // v0.15.0 (§B.4.3): precompute every beat's voice onset so a clip with
+  // `voiceCrossBeatOverflow` can finish across the cut, clamped 40 ms
+  // before the next onset instead of being hard-chopped mid-word.
+  const crossBeatOverflow = doc.audio.voiceCrossBeatOverflow === true;
+  const voiceOnsetsSec: number[] = [];
+  {
+    let onsetCursor = 0;
+    doc.beats.forEach((beat, bIdx) => {
+      voiceOnsetsSec.push(onsetCursor + computeBeatVoiceCadence(beat, bIdx, totalBeats, breathPause).leadInSec);
+      onsetCursor += beat.durationSec;
+    });
+  }
+
   // 1. Track 3 — Voiceover Stem & Breathing Sidechain Ducking Envelope (strictly gated by `doc.audio.voiceoverEnabled`!)
   let beatStartCursor = 0;
   doc.beats.forEach((beat, bIdx) => {
@@ -324,13 +337,28 @@ export function renderMasterMixBuffer(
     if (decodedVo && decodedVo.length > 0 && (doc.audio.voiceoverVolume ?? 0.95) > 0.001) {
       const startSample = Math.round((beatStartCursor + cadence.leadInSec) * sampleRate);
       const beatEndSample = Math.round((beatStartCursor + beat.durationSec) * sampleRate);
-      const remainingInBeat = isBeatTimingFixed(doc, beat, opts.preserveBeatIds)
+      let remainingInBeat = isBeatTimingFixed(doc, beat, opts.preserveBeatIds)
         ? Math.max(0, beatEndSample - startSample)
         : totalSamples - startSample;
+      let overflowClipped = false;
+      if (crossBeatOverflow && isBeatTimingFixed(doc, beat, opts.preserveBeatIds)) {
+        const nextOnsetSec = voiceOnsetsSec[bIdx + 1];
+        if (nextOnsetSec !== undefined) {
+          const limitSample = Math.round(nextOnsetSec * sampleRate) - Math.round(0.04 * sampleRate);
+          const overflowRoom = Math.max(0, limitSample - startSample);
+          if (overflowRoom > remainingInBeat) {
+            remainingInBeat = Math.min(totalSamples - startSample, overflowRoom);
+            overflowClipped = decodedVo.length > remainingInBeat;
+          }
+        }
+      }
       const maxLen = Math.max(0, Math.min(decodedVo.length, totalSamples - startSample, remainingInBeat));
       const voVol = doc.audio.voiceoverVolume ?? 0.95;
       const fadeInSamples = Math.min(Math.round(0.012 * sampleRate), Math.floor(maxLen / 6));
-      const fadeOutSamples = Math.min(Math.round(0.022 * sampleRate), Math.floor(maxLen / 4));
+      const fadeOutSamples = Math.min(
+        Math.round((overflowClipped ? 0.04 : 0.022) * sampleRate),
+        Math.floor(maxLen / 4),
+      );
 
       // Smooth 120ms sidechain pre-duck before narrator begins speaking
       const preDuckSamples = Math.round(0.12 * sampleRate);

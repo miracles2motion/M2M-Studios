@@ -4,7 +4,8 @@ import { LIGHTING_RIG_PARAMS, ORBIT_RADIUS, resolveCameraPose, resolveLightingRi
 
 describe('shared 3D scene rig (Phases 2 and 5)', () => {
   it('keeps the two original lighting rigs at their exact previous numbers', () => {
-    expect(resolveLightingRig('softboxCyclorama')).toMatchObject({ fillIntensity: 0.98, keyIntensity: 2.05, rimIntensity: 1.15, keyPosition: [1.8, 6.0, 5.6] });
+    // v0.15.0 (B.5): softbox fill deliberately warmed 0.98 -> 1.04 + fillTint '#FFE9D2' (mobile true-colour look); macro rig untouched.
+    expect(resolveLightingRig('softboxCyclorama')).toMatchObject({ fillIntensity: 1.04, keyIntensity: 2.05, rimIntensity: 1.15, keyPosition: [1.8, 6.0, 5.6], fillTint: '#FFE9D2' });
     expect(resolveLightingRig('macroKeyLight')).toMatchObject({ fillIntensity: 0.38, keyIntensity: 2.85, rimIntensity: 1.55, keyPosition: [1.6, 6.4, 5.2] });
   });
 

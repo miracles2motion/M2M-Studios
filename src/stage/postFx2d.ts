@@ -61,13 +61,19 @@ function isOverlayFxKind(value: unknown): value is OverlayFxKind {
   return typeof value === 'string' && (OVERLAY_FX_KINDS as readonly string[]).includes(value);
 }
 
-export function resolvePostFx(value: Partial<PostFxSettings> | undefined): ResolvedPostFx {
+export function resolvePostFx(
+  value: Partial<PostFxSettings> | undefined,
+  opts: { toneMappingLook?: 'base' | 'punchy' } = {}
+): ResolvedPostFx {
   const clamp01 = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
   const clampSym = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.min(1, Math.max(-1, n)) : 0);
+  // v0.15.0 (\u00a7B.5): punchy look lifts grade contrast (\u00d71.06, matching
+  // toneMapping3d PUNCHY_AGX) on top of the authored value.
+  const punchyContrastMul = opts.toneMappingLook === 'punchy' ? 1.06 : 1;
   const contrast =
-    typeof value?.contrast === 'number' && Number.isFinite(value.contrast)
+    (typeof value?.contrast === 'number' && Number.isFinite(value.contrast)
       ? Math.min(2, Math.max(0, value.contrast))
-      : 1;
+      : 1) * punchyContrastMul;
   return {
     vignette: clamp01(value?.vignette),
     grain: clamp01(value?.grain),

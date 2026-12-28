@@ -161,6 +161,8 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
     'tubePoints', 'tubeRadius', 'tubeTaper', 'frameId', 'csgOperation', 'csgBaseShape', 'csgToolShape', 'csgToolOffset',
     'csgToolScale', 'geometrySegments', 'text', 'text3dString', 'text3dFontFamily', 'text3dFontSize', 'fontWeight', 'fontAxisWeight', 'letterSpacingEm', 'fontStyleOverride',
     'explodeProgress', 'glbClipName', 'glbClipIndex', 'glbClipProgress', 'glbClipMode', 'glbClipSpeed', 'glbNodeOverrides', 'gltfHeroRig',
+    // v0.15.0 (\u00a7B): world-metres placement, grounding, locomotion, collision.
+    'worldPosition', 'worldScaleMeters', 'groundSnap', 'groundOffsetM', 'splinePath3dOrient', 'walkDriver3d', 'collider', 'colliderPaddingM', 'actorCollision',
   ]),
 };
 

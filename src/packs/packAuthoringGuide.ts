@@ -6,7 +6,7 @@
  */
 export const M2M_CREATE_PACK_GUIDE_MD = `# M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.14.30 · Pack v1 authoring · State this version first.
+Guide version: v0.15.00 · Pack v1 authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a \`.pack.md\` file (or \`.zip\` bundle) and click **\`+ Import Skill / Pack\`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -107,7 +107,7 @@ Discriminated union on \`kind\`. Every asset shares \`id\`, \`name\`, \`descript
 
 | Kind | Use for | Key fields |
 | --- | --- | --- |
-| \`group3d\` | Articulated 3D assemblies (robots, vehicles, furniture) | \`parts3d\` (validated parts, \`geometrySegments >= 8\` hard floor), \`surfaceVariants\`, \`accessoryToggles\`, \`exposedPivots\`, \`posePresets\`, \`supportsExplode\`, optional \`walkJoints\` |
+| \`group3d\` | Articulated 3D assemblies (robots, vehicles, furniture) | \`parts3d\` (validated parts, \`geometrySegments >= 8\` hard floor), \`surfaceVariants\`, \`accessoryToggles\`, \`exposedPivots\`, \`posePresets\`, \`supportsExplode\`, optional \`walkJoints\`, \`worldScaleMeters\`, part-level \`collider\`/\`colliderPaddingM\` |
 | \`char3d\` | Parametric procedural characters | \`rig\` (char3dRig), optional \`face\`, \`exposedExpressions\` |
 | \`vector\` | Multi-part vector graphics with animatable parts | \`viewBox\`, \`aspectRatio\`, \`animatableParts\`, full-fidelity \`layers\` |
 | \`prop3d\` | Parametric-script props, group payloads, GLB props | \`sourceKind\` (\`parametricScript\`\\|\`group3d\`\\|\`customGlb\`), \`parametricScript\` with \`{{param}}\` tokens, \`exposedParams\`, \`glbRelativePath\`, optional \`gltfHeroRig\` |
@@ -138,7 +138,9 @@ Discriminated union on \`kind\`. Every asset shares \`id\`, \`name\`, \`descript
 - \`accessoryToggles\`: hiding an accessory hides its root part **and its whole \`parentPartId\` sub-tree**.
 - \`posePresets\` name pivot maps; explicit beat \`pivots\` win over the preset.
 - \`supportsExplode\` + beat \`explodeProgress\` (0..1) drive exploded views.
-- \`walkJoints\` (forward hook): name the leg/arm/head parts for distance-locked locomotion.
+- \`walkJoints\`: name the leg/arm/head parts (\`legL\`/\`legR\` required; \`armL?\`/\`armR?\`/\`head?\`/\`accessoryBounce?\` optional; \`strideLengthM\` default 1.1). On hydration into a film layer they **auto-wire** a \`walkDriver3d\` (joints + stride inherited), giving stride-locked gait on any \`splinePath3d\` — phase = 2π·s(t)/stride from the same arc-length LUT as position/heading, so feet never skate and stopping settles to rest (film project-json spec §14.2). A film layer may still override \`walkDriver3d\` explicitly.
+- \`worldScaleMeters\` (optional, 0.01–1000): declare the asset's resting height in meters. Film layers inheriting a Pack \`group3d\` asset inherit it automatically, so characters land at true scale on \`worldMeters\` beats (film spec §14.1). Author assets in meters when you can; declare it when you can't.
+- Colliders for environment sets: mark ground parts \`collider: "floor"\` and blockers \`collider: "solid"\` (optional \`colliderPaddingM\` 0–2) in part payloads. Actors placed with \`groundSnap: "surfaceRaycast"\` then stand flush on your floors and terraces, and \`actorCollision\` (\`warn\` | \`stop\` | \`slide\`) keeps them out of your walls — pre-flight hits are reported in export \`diagnostics.actorCollisions[]\` (film spec §14.3).
 
 ## 7. A full worked example
 

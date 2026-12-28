@@ -22,6 +22,7 @@
  * (Marketplace collision handling) or explain themselves (Studio).
  */
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Upload, X } from 'lucide-react';
 import { PackImportReviewModal, type PackImportConfirmMode } from '../marketplace/PackImportReviewModal';
 import type { SkillImportDiagnostics, TasteSkillSpec } from '../marketplace/tasteSkillTypes';
@@ -184,7 +185,7 @@ export const PackImportModal: React.FC<PackImportModalProps> = ({ onSkillResult 
     const files = Array.from(input.files ?? []);
     if (files.length === 0) {
       setSelectedLine(null);
-      failWith('read', 'No file selected — the picker returned nothing. Try "Choose file" again, or use the Paste tab.');
+      failWith('read', 'No file selected — the picker returned nothing. Try "Select file from device..." again, or use the Paste tab.');
       return;
     }
     setPendingPack(null);
@@ -268,7 +269,10 @@ export const PackImportModal: React.FC<PackImportModalProps> = ({ onSkillResult 
   // rather than replacing this modal, so the live Selected/Detected status
   // lines stay mounted underneath — cancelling the review returns here
   // with the detected format still visible (§2 status contract).
-  return (
+  // v0.15.0 (§A.1): portaled to document.body — the Marketplace hub's
+  // swipe track is transformed, which silently re-anchors `fixed`
+  // descendants and shoved this dialog ~85% off-screen on mobile.
+  return createPortal(
     <>
     <div
       data-testid="pack-import-modal"
@@ -286,7 +290,7 @@ export const PackImportModal: React.FC<PackImportModalProps> = ({ onSkillResult 
       <div
         className="m2m-card"
         style={{
-          maxWidth: '640px', width: '100%', maxHeight: '88vh', overflowY: 'auto',
+          maxWidth: 'min(520px, calc(100vw - 32px))', width: '100%', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto',
           padding: '18px', background: 'var(--m2m-bg-surface)',
           display: 'flex', flexDirection: 'column', gap: '12px',
         }}
@@ -320,7 +324,7 @@ export const PackImportModal: React.FC<PackImportModalProps> = ({ onSkillResult 
             style={{ fontSize: '12px' }}
             onClick={() => setTab('file')}
           >
-            <Upload size={13} /> Choose file
+            <Upload size={13} /> Upload File
           </button>
           <button
             type="button"
@@ -331,7 +335,7 @@ export const PackImportModal: React.FC<PackImportModalProps> = ({ onSkillResult 
             style={{ fontSize: '12px' }}
             onClick={() => setTab('paste')}
           >
-            Paste text
+            Paste Text
           </button>
         </div>
 
@@ -350,7 +354,7 @@ export const PackImportModal: React.FC<PackImportModalProps> = ({ onSkillResult 
               onChange={(event) => void handleFileChange(event)}
             />
             <label htmlFor={inputId} className="m2m-btn m2m-btn-primary" style={{ fontSize: '13px', alignSelf: 'flex-start', cursor: 'pointer' }}>
-              <Upload size={14} /> Choose file…
+              <Upload size={14} /> Select file from device...
             </label>
             <span style={{ fontSize: '11.5px', color: 'var(--m2m-text-muted)' }}>
               .pack.md, .SKILL.md, .zip bundles, and Skill JSON — detected from content, no extension filtering.
@@ -430,6 +434,7 @@ export const PackImportModal: React.FC<PackImportModalProps> = ({ onSkillResult 
         onCancel={() => setShowReview(false)}
       />
     )}
-    </>
+    </>,
+    document.body,
   );
 };

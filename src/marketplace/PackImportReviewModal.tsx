@@ -8,6 +8,7 @@
  * nothing is overwritten silently.
  */
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { PackManifest } from '../types/packSchema';
 import { diffPacks, type PackParseIssue } from '../packs/packMarkdownIO';
@@ -37,7 +38,9 @@ export const PackImportReviewModal: React.FC<PackImportReviewModalProps> = ({
   const errors = issues.filter((issue) => issue.severity === 'error');
   const warnings = issues.filter((issue) => issue.severity === 'warning');
 
-  return (
+  // v0.15.0 (§A.1): portaled so transformed ancestors (hub swipe track)
+  // cannot off-centre the dialog on mobile.
+  return createPortal(
     <div
       data-testid="pack-import-review"
       role="dialog"
@@ -54,7 +57,7 @@ export const PackImportReviewModal: React.FC<PackImportReviewModalProps> = ({
       <div
         className="m2m-card"
         style={{
-          maxWidth: '640px', width: '100%', maxHeight: '88vh', overflowY: 'auto',
+          maxWidth: 'min(520px, calc(100vw - 32px))', width: '100%', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto',
           padding: '18px', background: 'var(--m2m-bg-surface)',
           display: 'flex', flexDirection: 'column', gap: '12px',
         }}
@@ -157,6 +160,7 @@ export const PackImportReviewModal: React.FC<PackImportReviewModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

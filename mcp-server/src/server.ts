@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 import { motionDocSchema, type MotionDoc } from '../../src/types/motionDoc';
+import { lintDocActorCollisions } from '../../src/stage/three/actorCollision3d';
 import { compileSceneTree } from '../../src/layout/compiler';
 import { enforceCameraSafe } from '../../src/layout/cameraSafe';
 import { losslessSanitizeDoc } from '../../src/layout/sanitizer';
@@ -443,7 +444,13 @@ export async function createM2MServer(): Promise<McpServer> {
     async ({ docJson }) => {
       const parsed = motionDocSchema.safeParse(JSON.parse(docJson));
       if (!parsed.success) return json({ ok: false, issues: parsed.error.issues.slice(0, 20) });
-      return json({ ok: true, beatCount: parsed.data.beats.length, title: parsed.data.title });
+      // v0.15.0 (B.3): surface pre-flight actor-collision lint alongside validation.
+      return json({
+        ok: true,
+        beatCount: parsed.data.beats.length,
+        title: parsed.data.title,
+        actorCollisions: lintDocActorCollisions(parsed.data),
+      });
     },
   );
 

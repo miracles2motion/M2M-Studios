@@ -22,6 +22,7 @@ import { parseAssetLibrary } from '../assets/projectAssetLibrary';
 import { layerAuthoringBounds } from '../types/layerBounds';
 import { migrateLegacyVectorMacros } from './legacyVectorMacros';
 import { collectParametricDiagnostics } from '../parametric/scriptDiagnostics';
+import { lintDocActorCollisions } from '../stage/three/actorCollision3d';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 
 export interface BuildExportOptions {
@@ -133,6 +134,8 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
             renderDiagnostics: opts.renderDiagnostics.filter((entry) => entry.projectId === opts.project.id).slice(-30),
             // Workstream 2 — new (optional on the schema so older docs parse).
             scriptErrors: parametric.scriptErrors,
+            // v0.15.0 (B.3): <2 ms pre-flight actor path lint over authored data.
+            actorCollisions: lintDocActorCollisions(normalizedDoc),
             parametricPreFlight: parametric.parametricPreFlight,
             warnings: [...scriptErrorWarnings, ...preFlightWarnings, ...zeroTriangleWarnings],
           };

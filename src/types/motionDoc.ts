@@ -322,6 +322,22 @@ export type Primitive3DShape = z.infer<typeof primitive3dShapeSchema>;
 export const envPresetSchema = z.enum(['studioSoftbox', 'highContrastChrome', 'warmEditorial', 'darkNeon', 'luxuryStripStudio', 'physicalSky']);
 export type EnvPreset = z.infer<typeof envPresetSchema>;
 
+// v0.15.0 Phase 0 (§B) additive enums — every consumer defaults to the
+// legacy behaviour when the field is absent, so v0.14.x films parse and
+// render byte-identically.
+export const coordinateSpaceSchema = z.enum(['stageNormalized', 'worldMeters']);
+export type CoordinateSpace = z.infer<typeof coordinateSpaceSchema>;
+export const groundSnapModeSchema = z.enum(['off', 'floorPlane', 'surfaceRaycast']);
+export type GroundSnapMode = z.infer<typeof groundSnapModeSchema>;
+export const splinePath3dOrientModeSchema = z.enum(['none', 'tangentY', 'tangentFull']);
+export type SplinePath3dOrientMode = z.infer<typeof splinePath3dOrientModeSchema>;
+export const colliderKindSchema = z.enum(['none', 'solid', 'floor']);
+export type ColliderKind = z.infer<typeof colliderKindSchema>;
+export const actorCollisionModeSchema = z.enum(['off', 'warn', 'stop', 'slide']);
+export type ActorCollisionMode = z.infer<typeof actorCollisionModeSchema>;
+export const toneMappingLookSchema = z.enum(['base', 'punchy']);
+export type ToneMappingLook = z.infer<typeof toneMappingLookSchema>;
+
 export const primitive3dFaceSchema = z.enum(['front', 'back', 'left', 'right', 'top', 'bottom']);
 export const primitive3dIconSlugSchema = z.enum([
   'lucide:send', 'lucide:check', 'lucide:trending-up', 'lucide:sparkles', 'lucide:arrow-right',
@@ -1328,6 +1344,9 @@ export const group3dPartSchema = z.object({
   position: z.tuple([z.number().min(-10).max(10), z.number().min(-10).max(10), z.number().min(-10).max(10)]).optional(),
   rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
   scale: z.tuple([z.number().min(0.01).max(10), z.number().min(0.01).max(10), z.number().min(0.01).max(10)]).optional(),
+  // v0.15.0 Phase 0 (§B.3): deterministic actor-vs-environment collision.
+  collider: colliderKindSchema.optional(),
+  colliderPaddingM: z.number().min(0).max(2).optional(),
   primitiveShape: primitive3dShapeSchema.optional(),
   knotP: z.number().int().min(1).max(12).optional(),
   knotQ: z.number().int().min(1).max(12).optional(),
@@ -1999,6 +2018,43 @@ export const stageLayerSchema = z.object({
     z: z.number().min(-3).max(3),
   })).min(2).max(8).optional(),
   splinePath3dDurationSec: z.number().min(0.5).max(30).default(4),
+  // v0.15.0 Phase 0 (§B.1/B.2/B.3): shared world-space meters for model3d
+  // layers inside a `worldMeters` beat. All optional; absent = legacy
+  // stage-normalized placement untouched.
+  worldPosition: z.tuple([z.number().min(-500).max(500), z.number().min(-100).max(100), z.number().min(-500).max(500)]).optional(),
+  worldScaleMeters: z.number().min(0.01).max(1000).optional(),
+  groundSnap: groundSnapModeSchema.optional(),
+  groundOffsetM: z.number().min(-5).max(5).optional(),
+  splinePath3dOrient: z.object({
+    mode: splinePath3dOrientModeSchema.default('none'),
+    yawOffsetDeg: z.number().min(-180).max(180).default(0),
+    bankGain: z.number().min(0).max(1).default(0),
+    smoothingSec: z.number().min(0).max(0.5).default(0.08),
+  }).optional(),
+  walkDriver3d: z.object({
+    enabled: z.boolean().default(true),
+    strideLengthM: z.number().min(0.1).max(10).optional(),
+    legSwingDeg: z.number().min(0).max(65).default(28),
+    armSwingDeg: z.number().min(0).max(65).default(20),
+    pelvisBobM: z.number().min(0).max(0.25).default(0.03),
+    settleIdleSec: z.number().min(0.05).max(1.5).default(0.25),
+    joints: z.object({
+      legL: z.string().max(60),
+      legR: z.string().max(60),
+      armL: z.string().max(60).optional(),
+      armR: z.string().max(60).optional(),
+      head: z.string().max(60).optional(),
+      accessoryBounce: z.string().max(60).optional(),
+    }).optional(),
+  }).optional(),
+  collider: colliderKindSchema.optional(),
+  colliderPaddingM: z.number().min(0).max(2).optional(),
+  actorCollision: z.object({
+    mode: actorCollisionModeSchema.default('warn'),
+    radiusM: z.number().min(0.05).max(5).optional(),
+    heightM: z.number().min(0.1).max(10).optional(),
+    stepHeightM: z.number().min(0).max(1.5).default(0.28),
+  }).optional(),
   // Parametric geometry inputs (only the ones matching `assembly3d` are read).
   geometryPathData: geometryPathDataSchema.optional(),
   extrudeDepth: z.number().min(0).max(2).default(0.25),
@@ -2461,6 +2517,10 @@ export const beatNodeObjectSchema = z.object({
   // MotionDocs (no sceneTree) are untouched.
   sceneTree: z.unknown().optional(),
   foregroundSplitZ: z.number().min(-240).max(240).optional(),
+  // v0.15.0 Phase 0 (§B.1): shared world-meters space. Absent =
+  // 'stageNormalized' (100% backwards-compatible legacy placement).
+  coordinateSpace: coordinateSpaceSchema.optional(),
+  worldFloorY: z.number().min(-100).max(100).optional(),
   // Blueprint R3: component instances, expanded into layers by normalizeMotionDoc.
   componentInstances: z.array(componentInstanceSchema).max(24).optional(),
   // Editor-only beat name; never rendered as Stage content.
@@ -2893,6 +2953,9 @@ export const motionDocSchema = z.object({
       // Wave 3A §1.1 (W3-G1): studio colour engine. `agx` is the default for
       // new/PBR scenes; legacy docs that explicitly authored `aces` keep it.
       toneMapping: z.enum(['agx', 'aces', 'neutral', 'none']).optional(),
+      // v0.15.0 Phase 0 (§B.5): 'base' = legacy look; 'punchy' = AgX Punchy
+      // calibration (saturation/contrast toe lift) resolved in toneMapping3d.
+      toneMappingLook: toneMappingLookSchema.optional(),
       /** Wave 3A §1.1: maps to renderer.toneMappingExposure (0.2..3.0). */
       exposure: z.number().min(0.2).max(3).optional(),
       // Alien-3D Phase 2 (2D-compatible post): vignette and film grain over the finished frame. Stage and export share the values. Bloom/SSAO are not here (WebGL pass, parity-gated).
@@ -2953,6 +3016,9 @@ export const motionDocSchema = z.object({
       voiceoverVolume: z.number().min(0).max(1).default(0.95),
       voiceBreathPause: z.number().min(0.4).max(1.8).default(0.45),
       voiceAutoSyncEnabled: z.boolean().default(true),
+      // v0.15.0 Phase 0 (§B.4): let a beat's voiceover finish across a beat
+      // cut (clamped by the next voice onset −40 ms) instead of hard-chopping.
+      voiceCrossBeatOverflow: z.boolean().optional(),
       metronomeEnabled: z.boolean().default(false),
       customMusicName: z.string().default(''),
       customMusicDataUrl: z.string().default(''),
@@ -4196,7 +4262,22 @@ export const m2mProjectExportSchema = z.object({
             line: z.number().optional(),
             message: z.string(),
           })
+        ),
+      // v0.15.0 (B.3): pre-flight actor-collision lint entries (authored-data
+      // extraction; identical engine to the Stage solver).
+      actorCollisions: z
+        .array(
+          z.object({
+            beatId: z.string(),
+            layerId: z.string(),
+            obstacleLayerId: z.string(),
+            obstaclePartId: z.string().optional(),
+            timeSec: z.number(),
+            penetrationM: z.number(),
+            modeApplied: z.enum(['warn', 'stop', 'slide']),
+          })
         )
+        .optional()
         .optional(),
       parametricPreFlight: z
         .array(
