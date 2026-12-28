@@ -18,6 +18,16 @@ export interface SsaoPlan {
   bias: number;
   intensity: number;
   sampleCount: number;
+  /** v0.15.0 (B.5): 0..1 attenuation of occlusion on directly key-lit faces (indirect-only crevice AO). */
+  keyAttenuation: number;
+}
+
+/** v0.15.0 (B.5): pure mirror of the shader math \u2014 occlusion survives in ambient crevices but attenuates where the surface faces the key light, so bright dielectric faces never grey out. */
+export function indirectOnlyOcclusion(occlusion: number, keyFacing: number, attenuation: number): number {
+  const occ = Math.min(1, Math.max(0, occlusion));
+  const facing = Math.min(1, Math.max(0, keyFacing));
+  const att = Math.min(1, Math.max(0, attenuation));
+  return occ * (1 - att * facing);
 }
 
 export const SSAO_MAX_SAMPLES = 16;
@@ -43,6 +53,7 @@ export function ssaoPlan(strength: number, heroRadius?: number): SsaoPlan | null
     bias: 0.012,
     intensity: 0.35 + 0.5 * s,
     sampleCount: 12,
+    keyAttenuation: 0.45,
   };
 }
 
@@ -106,7 +117,28 @@ const SSAO_FRAG = /* glsl */ `
   uniform vec2 uTexel;
   uniform int uCount;
   uniform vec2 uSamples[${SSAO_MAX_SAMPLES}];
+  uniform float uKeyAttenuation;
+  uniform vec3 uKeyDirView;
+  uniform float uTanHalfFov;
+  uniform float uAspect;
   varying vec2 vUv;
+  // v0.15.0 (B.5): indirect-only AO \u2014 reconstruct the view-space surface
+  // point/normal from depth so key-facing faces attenuate occlusion while
+  // ambient crevices (normal away from key) keep full occlusion.
+  vec3 viewPosAt(vec2 uv) {
+    float z = linearDepth(texture2D(tDepth, uv).r);
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3(ndc.x * z * uTanHalfFov * uAspect, ndc.y * z * uTanHalfFov, -z);
+  }
+  float keyFacingAt(vec2 uv) {
+    vec3 p0 = viewPosAt(uv);
+    vec3 px = viewPosAt(uv + vec2(uTexel.x, 0.0));
+    vec3 py = viewPosAt(uv + vec2(0.0, uTexel.y));
+    vec3 n = cross(px - p0, py - p0);
+    float len = length(n);
+    if (len < 1e-7) return 0.0;
+    return clamp(dot(n / len, normalize(uKeyDirView)), 0.0, 1.0);
+  }
   float linearDepth(float d) {
     return uNear * uFar / (uFar - d * (uFar - uNear));
   }
@@ -136,6 +168,10 @@ const SSAO_FRAG = /* glsl */ `
     c += sampleOcc(vUv - vec2(uTexel.x * 1.5, 0.0)) * 0.15;
     c += sampleOcc(vUv + vec2(0.0, uTexel.y * 1.5)) * 0.15;
     c += sampleOcc(vUv - vec2(0.0, uTexel.y * 1.5)) * 0.15;
+    float centerDepth = texture2D(tDepth, vUv).r;
+    if (centerDepth < 0.99999 && uKeyAttenuation > 0.001) {
+      c *= 1.0 - uKeyAttenuation * keyFacingAt(vUv);
+    }
     gl_FragColor = vec4(0.0, 0.0, 0.0, clamp(c, 0.0, 1.0));
   }
 `;
@@ -202,6 +238,10 @@ function ensureState(renderer: THREE.WebGLRenderer, width: number, height: numbe
         uNear: { value: 0.1 },
         uFar: { value: 60 },
         uTexel: { value: new THREE.Vector2(1 / width, 1 / height) },
+        uKeyAttenuation: { value: 0 },
+        uKeyDirView: { value: new THREE.Vector3(0.3, 0.8, 0.5) },
+        uTanHalfFov: { value: 0.5 },
+        uAspect: { value: 1 },
         uCount: { value: 0 },
         uSamples: { value: Array.from({ length: SSAO_MAX_SAMPLES }, () => new THREE.Vector2()) },
       },
@@ -287,6 +327,26 @@ export function renderForegroundPass(
 
   if (plan) {
     const u = state.material.uniforms;
+    u.uKeyAttenuation.value = plan.keyAttenuation;
+    u.uTanHalfFov.value = Math.tan(THREE.MathUtils.degToRad(fgCamera.fov) / 2);
+    u.uAspect.value = size.x / Math.max(1, size.y);
+    // Key direction: the shadow-casting directional light, travelled toward
+    // the light in world space, rotated into view space for the shader.
+    {
+      const keyHolder: { dir: THREE.Vector3 | null } = { dir: null };
+      fgScene.traverse((obj) => {
+        if (keyHolder.dir) return;
+        const light = obj as THREE.DirectionalLight;
+        if (light.isDirectionalLight && light.castShadow) {
+          const to = light.target ? light.target.position : new THREE.Vector3();
+          keyHolder.dir = light.position.clone().sub(to).normalize();
+        }
+      });
+      if (keyHolder.dir) {
+        const viewDir = keyHolder.dir.applyQuaternion(fgCamera.quaternion.clone().invert());
+        (u.uKeyDirView.value as THREE.Vector3).copy(viewDir);
+      }
+    }
     u.uRadiusUv.value = plan.radiusUv;
     u.uRangeWorld.value = plan.rangeWorld;
     u.uBias.value = plan.bias;

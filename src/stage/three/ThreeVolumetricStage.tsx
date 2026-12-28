@@ -30,6 +30,7 @@ import { collectParametricDiagnostics } from '../../parametric/scriptDiagnostics
 import { planBeatCutRetention } from './layerRetention';
 import { resolveCameraRefWorld, resolveCameraSpaceMatrix, resolveCameraStopList, resolveRefWorldData } from './cameraStops3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
+import { prepareWorldBeat, resolveActorWorldPlacement } from './worldPlacement3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
 import { disposeSsao, renderForegroundPass } from './ssao3d';
 import { disposeObject3dResources } from './dispose3d';
@@ -1312,6 +1313,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       dimKey: beat.layers.some(isFlatCeramicLayer),
     });
     fillLight.intensity = lighting.fillIntensity;
+    fillLight.color.set(lighting.fillTint ?? '#FFFFFF'); // reset per rig: no tint leak from a previous preset
     keyLight.intensity = lighting.keyIntensity;
     // Phase 2c fidelity knobs (first model3d layer wins; defaults = legacy).
     const fidLayer = beat.layers.find((l) => l.kind === 'model3d' && (l.exposure3d !== undefined || l.keyLightIntensity3d !== undefined || l.shadowSoftness3d !== undefined));
@@ -1388,6 +1390,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     let minShadowBaseY = Infinity;
     let sumShadowX = 0;
     let shadowCount = 0;
+
+    // v0.15.0 (\u00a7B.1): shared world-space prep from authored AABBs (floors/solids).
+    const worldPrep = beat.coordinateSpace === 'worldMeters' ? prepareWorldBeat(beat) : null;
 
     for (const rawLayer of active3DLayers) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
@@ -1527,10 +1532,18 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         }
       }
 
-      entry.group.position.set(worldX, worldY, worldZ);
-
       const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect) * entranceScaleMul;
-      entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
+      // v0.15.0 (\u00a7B.1/B.3): worldMeters layers place by authored meters via
+      // the shared solver (identical in Stage and Export).
+      const worldPlace = worldPrep ? resolveActorWorldPlacement(layer, beat, worldPrep, localSec) : null;
+      if (worldPlace) {
+        entry.group.position.set(worldPlace.position[0], worldPlace.position[1], worldPlace.position[2]);
+        const ws = worldPlace.scale * entranceScaleMul;
+        entry.group.scale.set(ws, ws * (layer.heightScale ?? 1), ws);
+      } else {
+        entry.group.position.set(worldX, worldY, worldZ);
+        entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
+      }
       if (layer.castShadow3d && layer.opacity > 0.001 && (!split || !aboveIds.has(layer.id))) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
         sumShadowX += worldX;

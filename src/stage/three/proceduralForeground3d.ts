@@ -3,6 +3,13 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { applyGlbNodeOverrides } from './glbNodes';
 import { buildParametricGroupFromLayer, parametricCompileState } from '../../parametric/sceneBridge';
 import { updateProceduralPbrBounds } from './proceduralPbr3d';
+import {
+  buildSplineArcLut,
+  evaluateTangentHeading,
+  evaluateWalkKinematics,
+  turnRateAtTime,
+  type ArcLut,
+} from './worldLocomotion3d';
 import type { Group3DPart, Primitive3DFaceDecal, Primitive3DShape, StageLayer } from '../../types/motionDoc';
 import {
   LOW_TRANSMISSION_MAX,
@@ -1571,6 +1578,76 @@ export function sampleSplinePath3d(points: Array<{ x: number; y: number; z: numb
   return curve.getPointAt(Math.min(1, Math.max(0, progress)));
 }
 
+// v0.15.0 (§B.2): arc-length LUT cache keyed by authored points JSON.
+const splineLutCache = new Map<string, ArcLut>();
+export function splineArcLutFor(points: Array<{ x: number; y: number; z: number }>): ArcLut {
+  const key = points.map((p) => `${p.x},${p.y},${p.z}`).join(';');
+  const hit = splineLutCache.get(key);
+  if (hit) return hit;
+  const lut = buildSplineArcLut(points);
+  splineLutCache.set(key, lut);
+  if (splineLutCache.size > 16) {
+    const oldest = splineLutCache.keys().next().value;
+    if (oldest) splineLutCache.delete(oldest);
+  }
+  return lut;
+}
+
+interface WalkDeltaState {
+  rotX: Map<string, number>;
+  posY: Map<string, number>;
+}
+
+/**
+ * v0.15.0 (§B.2): apply distance-locked gait deltas to named Group3D parts.
+ * Deltas are tracked and subtracted before re-application, so the result is
+ * a pure function of (layer, t) regardless of seek direction or whether the
+ * part also carries oscillate/keyframe updaters (those reset the base each
+ * frame before this runs).
+ */
+function applyWalkDriverToParts(
+  group: THREE.Group,
+  joints: { legL: string; legR: string; armL?: string; armR?: string; head?: string; accessoryBounce?: string },
+  phaseRad: number,
+  moveWeight: number,
+  legSwingDeg: number,
+  armSwingDeg: number,
+  metersPerUnit: number,
+): void {
+  if (!group.userData.walkDeltas) {
+    group.userData.walkDeltas = { rotX: new Map(), posY: new Map() } satisfies WalkDeltaState;
+  }
+  const state = group.userData.walkDeltas as WalkDeltaState;
+  const applyRotX = (partId: string | undefined, deltaRad: number) => {
+    if (!partId) return;
+    const obj = group.getObjectByName(`group3d-part-${partId}`);
+    if (!obj) return;
+    const prev = state.rotX.get(partId) ?? 0;
+    obj.rotation.x = obj.rotation.x - prev + deltaRad;
+    state.rotX.set(partId, deltaRad);
+  };
+  const applyPosY = (partId: string | undefined, delta: number) => {
+    if (!partId) return;
+    const obj = group.getObjectByName(`group3d-part-${partId}`);
+    if (!obj) return;
+    const prev = state.posY.get(partId) ?? 0;
+    obj.position.y = obj.position.y - prev + delta;
+    state.posY.set(partId, delta);
+  };
+  const sin = Math.sin(phaseRad);
+  const legRad = THREE.MathUtils.degToRad(legSwingDeg) * sin * moveWeight;
+  const armRad = THREE.MathUtils.degToRad(armSwingDeg) * sin * moveWeight;
+  applyRotX(joints.legL, legRad);
+  applyRotX(joints.legR, -legRad);
+  applyRotX(joints.armL, -armRad);
+  applyRotX(joints.armR, armRad);
+  // Head stabilization: counter the double-frequency pelvis bob pitch.
+  applyRotX(joints.head, -0.5 * Math.sin(2 * phaseRad) * 0.12 * moveWeight);
+  // Trailing accessory bounce (scarf tails etc.) lags the gait phase.
+  const mpu = Math.max(1e-4, metersPerUnit);
+  applyPosY(joints.accessoryBounce, (0.03 * Math.sin(phaseRad - 1.1) * moveWeight) / mpu);
+}
+
 /** Deterministic local-time update; safe for random seeks and offscreen export. */
 export function updateProceduralForegroundGroup(
   group: THREE.Group,
@@ -1596,9 +1673,57 @@ export function updateProceduralForegroundGroup(
   pivot.rotation.y = localTimeSec * layer.spinSpeed;
   // SplinePath3D: the object rides its curve in the group frame. Rotation stays about the pivot's own
   // origin, so it spins in place while it travels.
+  // v0.15.0 (§B.2): with a walk driver enabled, placement comes from the
+  // arc-length LUT so gait phase, heading and position are all locked to
+  // the SAME cumulative distance — zero foot-skating by construction.
+  const walkDriver = layer.walkDriver3d;
+  const walkActive = Boolean(walkDriver?.enabled && walkDriver.joints && layer.splinePath3dPoints && layer.splinePath3dPoints.length >= 2);
   if (layer.splinePath3dPoints && layer.splinePath3dPoints.length >= 2) {
-    const progress = localTimeSec / Math.max(0.5, layer.splinePath3dDurationSec);
-    pivot.position.copy(sampleSplinePath3d(layer.splinePath3dPoints, progress));
+    if (walkActive && walkDriver) {
+      const lut = splineArcLutFor(layer.splinePath3dPoints);
+      const metersPerUnit = Math.max(1e-4, group.scale.x || 1);
+      const durationSec = Math.max(0.5, layer.splinePath3dDurationSec);
+      const kin = evaluateWalkKinematics({
+        lut,
+        durationSec,
+        timeSec: localTimeSec,
+        strideLengthM: walkDriver.strideLengthM ?? 1,
+        metersPerUnit,
+        settleIdleSec: walkDriver.settleIdleSec ?? 0.25,
+        smoothingM: 0.05,
+      });
+      pivot.position.copy(kin.position);
+      // Pelvis bob at double frequency, in local units.
+      pivot.position.y += ((walkDriver.pelvisBobM ?? 0.03) * Math.abs(Math.sin(kin.phaseRad)) * kin.moveWeight) / metersPerUnit;
+      const orient = layer.splinePath3dOrient;
+      if (orient && orient.mode !== 'none') {
+        const heading = evaluateTangentHeading({
+          tangent: kin.tangent,
+          yawOffsetDeg: orient.yawOffsetDeg ?? 0,
+          bankGain: orient.bankGain ?? 0,
+          turnRateRadPerSec: turnRateAtTime(lut, durationSec, localTimeSec, metersPerUnit),
+        });
+        pivot.rotation.y = heading.yawRad;
+        pivot.rotation.z = heading.bankRad;
+        pivot.rotation.x = orient.mode === 'tangentFull' ? heading.pitchRad : 0;
+      } else {
+        // Pooled groups must not leak a previous film's bank/pitch.
+        pivot.rotation.x = 0;
+        pivot.rotation.z = 0;
+      }
+      applyWalkDriverToParts(
+        group,
+        walkDriver.joints!,
+        kin.phaseRad,
+        kin.moveWeight,
+        walkDriver.legSwingDeg ?? 28,
+        walkDriver.armSwingDeg ?? 20,
+        metersPerUnit,
+      );
+    } else {
+      const progress = localTimeSec / Math.max(0.5, layer.splinePath3dDurationSec);
+      pivot.position.copy(sampleSplinePath3d(layer.splinePath3dPoints, progress));
+    }
   } else {
     pivot.position.set(0, 0, 0);
   }

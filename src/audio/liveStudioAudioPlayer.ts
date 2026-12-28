@@ -13,6 +13,7 @@ import { computeVoiceoverAutoSyncDoc } from './eventsBus';
 import { sanitizeNarrationDoc, sanitizeNarrationLine } from '../ops/narrationIntegrity';
 import { extractRealCueFromSprite, mapLayerSoundCueToSpriteSlice } from './foleySynth';
 import { computeWaveformPeaks, renderMasterMixBuffer } from './musicAndMixEngine';
+import { planHitchResync } from './audioHitchResync';
 import { registerDecodedAudioMix } from './audioReactiveLevels';
 import {
   DEFAULT_CC0_CINEMA_WHOOSH,
@@ -1117,6 +1118,7 @@ export function useLiveStudioAudioSync(
   const lastSpokenBeatIdRef = useRef<string | null>(null);
   const lastSpokenSignatureRef = useRef<string | null>(null);
   const previousPlaybackTimeRef = useRef<number | null>(null);
+  const lastPlaybackEffectWallRef = useRef<number | null>(null);
   const [bufferReadyRev, setBufferReadyRev] = useState(0);
 
   const sfxActive = doc?.audio.sfxEnabled !== false;
@@ -1269,13 +1271,20 @@ export function useLiveStudioAudioSync(
       //    (and not forced into Browser System live speech mode)
       const decodedVoiceovers: Record<string, Float32Array> = {};
       if (doc.audio.voiceoverEnabled && doc.audio.ttsEngine !== 'browserSystem') {
-        for (const beat of doc.beats) {
-          if (beat.voiceoverAudioDataUrl && sanitizeNarrationLine(beat.voiceoverLine)) {
-            const decodedVo = await decodeAudioDataUrlToPcm(beat.voiceoverAudioDataUrl);
-            if (decodedVo) {
-              decodedVoiceovers[beat.id] = decodedVo.left;
-            }
-          }
+        // v0.15.0 (\u00a7B.4.1): pre-decode ALL voice clips before playback begins
+        // (in parallel \u2014 the mix render awaits every clip, so a beat cut can
+        // never stall on decode during transport).
+        const voBeats = doc.beats.filter(
+          (beat) => beat.voiceoverAudioDataUrl && sanitizeNarrationLine(beat.voiceoverLine),
+        );
+        const decodedEntries = await Promise.all(
+          voBeats.map(async (beat) => {
+            const decodedVo = await decodeAudioDataUrlToPcm(beat.voiceoverAudioDataUrl!);
+            return decodedVo ? ([beat.id, decodedVo.left] as const) : null;
+          }),
+        );
+        for (const entry of decodedEntries) {
+          if (entry) decodedVoiceovers[entry[0]] = entry[1];
         }
       }
 
@@ -1348,8 +1357,20 @@ export function useLiveStudioAudioSync(
     previousPlaybackTimeRef.current = currentTimeSec;
     const expectedDocTime =
       startDocOffsetRef.current + (ctx.currentTime - startWallCtxTimeRef.current);
+    // v0.15.0 (\u00a7B.4.2): a >50 ms main-thread hitch re-anchors the playhead
+    // to the transport clock immediately (same restart-at-offset path below \u2014
+    // voice/SFX live inside the one decoded mix, so nothing re-triggers).
+    const nowWall = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const frameGapMs = lastPlaybackEffectWallRef.current === null ? 0 : nowWall - lastPlaybackEffectWallRef.current;
+    lastPlaybackEffectWallRef.current = nowWall;
+    const hitch = planHitchResync({
+      frameGapMs,
+      transportTimeSec: currentTimeSec,
+      expectedDocTimeSec: expectedDocTime,
+      isPlaying: true,
+    });
     const driftedOrScrubbed =
-      !sourceRef.current || Math.abs(expectedDocTime - currentTimeSec) > 0.22;
+      !sourceRef.current || Math.abs(expectedDocTime - currentTimeSec) > 0.22 || hitch.resync;
     if (backwardScrub) { lastSpokenBeatIdRef.current = null; lastSpokenSignatureRef.current = null; if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }
 
     if (driftedOrScrubbed) {

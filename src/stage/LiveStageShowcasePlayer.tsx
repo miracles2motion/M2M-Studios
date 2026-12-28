@@ -540,7 +540,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
             )}
 
             <PostFxOverlay
-              postFx={resolvePostFx(effectiveBeatDoc.background.postFx)}
+              postFx={resolvePostFx(effectiveBeatDoc.background.postFx, { toneMappingLook: effectiveBeatDoc.background.toneMappingLook })}
               timeSec={evalTimeSec}
               disableBloom={!chromeTierProfile.cssBloom}
               zIndexBase={43}

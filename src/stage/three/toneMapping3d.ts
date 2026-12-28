@@ -27,7 +27,20 @@ export interface ResolvedToneMapping {
   toneMapping: THREE.ToneMapping;
   /** Assign to `renderer.toneMappingExposure`. */
   exposure: number;
+  /**
+   * v0.15.0 (§B.5): `background.toneMappingLook`. `base` = legacy look
+   * (multipliers 1). `punchy` = Blender AgX Punchy calibration — a
+   * saturation/contrast toe lift so bright yellows, crimsons and khakis
+   * stay vibrant instead of muddying olive; applied as an exposure lift
+   * here plus grade multipliers for the 2D post chain.
+   */
+  look: 'base' | 'punchy';
+  saturationMul: number;
+  contrastMul: number;
 }
+
+export const PUNCHY_AGX = { exposureMul: 1.07, saturationMul: 1.18, contrastMul: 1.06 } as const;
+export const PUNCHY_OTHER = { exposureMul: 1.03, saturationMul: 1.08, contrastMul: 1.03 } as const;
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
@@ -49,12 +62,24 @@ export function toneMappingConstant(choice: ToneMappingChoice): THREE.ToneMappin
 
 /** Pure resolver — never touches a renderer, so both renderers can call it. */
 export function resolveToneMapping(
-  background: Pick<MotionDoc['background'], 'toneMapping' | 'exposure'> | undefined | null
+  background: Pick<MotionDoc['background'], 'toneMapping' | 'exposure' | 'toneMappingLook'> | undefined | null
 ): ResolvedToneMapping {
   const choice = background?.toneMapping ?? DEFAULT_TONE_MAPPING;
   const raw = background?.exposure ?? DEFAULT_TONE_MAPPING_EXPOSURE;
-  const exposure = Number.isFinite(raw) ? clamp(raw, 0.2, 3) : DEFAULT_TONE_MAPPING_EXPOSURE;
-  return { choice, toneMapping: toneMappingConstant(choice), exposure };
+  const baseExposure = Number.isFinite(raw) ? clamp(raw, 0.2, 3) : DEFAULT_TONE_MAPPING_EXPOSURE;
+  const look = background?.toneMappingLook === 'punchy' ? 'punchy' : 'base';
+  if (look === 'base') {
+    return { choice, toneMapping: toneMappingConstant(choice), exposure: baseExposure, look, saturationMul: 1, contrastMul: 1 };
+  }
+  const punchy = choice === 'agx' ? PUNCHY_AGX : PUNCHY_OTHER;
+  return {
+    choice,
+    toneMapping: toneMappingConstant(choice),
+    exposure: clamp(baseExposure * punchy.exposureMul, 0.2, 3),
+    look,
+    saturationMul: punchy.saturationMul,
+    contrastMul: punchy.contrastMul,
+  };
 }
 
 /**
@@ -63,7 +88,7 @@ export function resolveToneMapping(
  */
 export function applyToneMapping(
   renderer: THREE.WebGLRenderer,
-  background: Pick<MotionDoc['background'], 'toneMapping' | 'exposure'> | undefined | null,
+  background: Pick<MotionDoc['background'], 'toneMapping' | 'exposure' | 'toneMappingLook'> | undefined | null,
   layerExposure3d?: number
 ): ResolvedToneMapping {
   const resolved = resolveToneMapping(background);

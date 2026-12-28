@@ -119,6 +119,7 @@ import { installShaderFailureReporter, takeShaderFailureWarnings } from '../stag
 import { rigPartWithContrastStroke } from '../stage/rigPartContrast';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteColors, vignetteGradient, darkStudioVignetteMood, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
+import { prepareWorldBeat, resolveActorWorldPlacement } from '../stage/three/worldPlacement3d';
 import { EXPORT_VERTEX_BUDGET, withVertexBudget } from '../stage/three/proceduralGeometry3d';
 import { getDefaultWidgetData, widgetBorderColorWithOpacity } from '../stage/widgets/MotionWidgets';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../stage/numericMotion';
@@ -698,6 +699,7 @@ export class OffscreenThreeExportRig {
       dimKey: beat.layers.some(isFlatCeramicLayer),
     });
     this.fillLight.intensity = lighting.fillIntensity;
+    this.fillLight.color.set(lighting.fillTint ?? '#FFFFFF'); // reset per rig: no tint leak from a previous preset
     this.keyLight.intensity = lighting.keyIntensity;
     // Phase 2c fidelity knobs (first model3d layer wins; defaults = legacy).
     const fidLayer = beat.layers.find((l) => l.kind === 'model3d' && (l.exposure3d !== undefined || l.keyLightIntensity3d !== undefined || l.shadowSoftness3d !== undefined));
@@ -769,6 +771,9 @@ export class OffscreenThreeExportRig {
     let minShadowBaseY = Infinity;
     let sumShadowX = 0;
     let shadowCount = 0;
+
+    // v0.15.0 (\u00a7B.1): shared world-space prep from authored AABBs (floors/solids) \u2014 identical to Stage.
+    const worldPrep = beat.coordinateSpace === 'worldMeters' ? prepareWorldBeat(beat) : null;
 
     for (const rawLayer of passModels) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
@@ -890,9 +895,18 @@ export class OffscreenThreeExportRig {
         }
       }
 
-      entry.group.position.set(worldX, worldY, worldZ);
       const baseScale = computeStage3dBaseScale(layer.widthPct, layer.scale, aspect) * entranceScaleMul;
-      entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
+      // v0.15.0 (\u00a7B.1/B.3): worldMeters layers place by authored meters via
+      // the shared solver (identical in Stage and Export).
+      const worldPlace = worldPrep ? resolveActorWorldPlacement(layer, beat, worldPrep, localSec) : null;
+      if (worldPlace) {
+        entry.group.position.set(worldPlace.position[0], worldPlace.position[1], worldPlace.position[2]);
+        const ws = worldPlace.scale * entranceScaleMul;
+        entry.group.scale.set(ws, ws * (layer.heightScale ?? 1), ws);
+      } else {
+        entry.group.position.set(worldX, worldY, worldZ);
+        entry.group.scale.set(baseScale, baseScale * (layer.heightScale ?? 1), baseScale);
+      }
       if (layer.castShadow3d && layer.opacity > 0.001) {
         minShadowBaseY = Math.min(minShadowBaseY, worldY - Math.max(0.65, baseScale * 0.92));
         sumShadowX += worldX;
@@ -4862,7 +4876,7 @@ export function renderMotionDocSubframeToCtx(params: {
     ctx.restore();
   }
 
-  applyPostFxToCtx(ctx, width, height, evalTimeSec, resolvePostFx(effectiveDocPostFx(doc)), doc.background.stageMood);
+  applyPostFxToCtx(ctx, width, height, evalTimeSec, resolvePostFx(effectiveDocPostFx(doc), { toneMappingLook: doc.background.toneMappingLook }), doc.background.stageMood);
   // Phase 2b: watermark painted LAST (post-postFx) — glued on top, never blurred/washed.
   if (doc.watermark.enabled && doc.watermark.tier === 'free') {
     ctx.save();

@@ -107,9 +107,15 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-function extractBeatHeadline(beat: BeatNode): string {
+export function extractBeatHeadline(beat: BeatNode): string {
   if (beat.voiceoverLine?.trim()) {
     return beat.voiceoverLine.trim();
+  }
+  // v0.15.0 (§A.3): with no authored headline, the beat's displayName wins
+  // over the first text layer — expanded component badges (e.g. a HUD text)
+  // must never hijack the storyboard card header.
+  if (!beat.headline?.trim() && beat.displayName?.trim()) {
+    return beat.displayName.trim();
   }
   const textLayer = beat.layers.find(
     (l) => l.kind === 'text' && typeof l.text === 'string' && l.text.trim().length > 0

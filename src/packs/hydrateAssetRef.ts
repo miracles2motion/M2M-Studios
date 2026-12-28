@@ -348,29 +348,100 @@ function applyPackMaterial(carrier: StageLayer, packMaterial: string | undefined
   }
 }
 
-function materializeExtraLayers(carrier: StageLayer, rawLayers: unknown[], overrides: StageLayer['assetOverrides']): StageLayer[] {
+/** v0.15.0 (§A.2.1): merged slot map, precedence componentSlots > slotValues > slots. */
+function mergedSlotMap(carrier: StageLayer, overrides: StageLayer['assetOverrides']): Record<string, string> {
+  return {
+    ...(overrides?.slots ?? {}),
+    ...(((carrier as StageLayer).slotValues as Record<string, string> | undefined) ?? {}),
+    ...(((carrier as StageLayer).componentSlots as Record<string, string> | undefined) ?? {}),
+  };
+}
+
+const SLOT_TOKEN_RE = /\{\{\s*([A-Za-z0-9_-]+)\s*\}\}/g;
+
+/** Recursive `{{slot}}` substitution across every text-bearing field. */
+function substituteSlotFields(layer: StageLayer, slotMap: Record<string, string>): void {
+  const sub = (value: unknown): unknown =>
+    typeof value === 'string' ? value.replace(SLOT_TOKEN_RE, (token, key: string) => slotMap[key] ?? token) : value;
+  const fields = ['text', 'metricValue', 'metricLabel', 'widgetTitle', 'name'] as const;
+  for (const field of fields) {
+    const current = (layer as unknown as Record<string, unknown>)[field];
+    if (typeof current === 'string') (layer as unknown as Record<string, unknown>)[field] = sub(current);
+  }
+}
+
+/**
+ * v0.15.0 (§A.2.3): component children may author vector shorthand — a raw
+ * string `vectorFill`/`vectorStroke` (hex or `{{palette.*}}` token) and the
+ * `"roundedRect"` primitive alias. Normalize BEFORE schema parse (a string
+ * fill otherwise fails `vectorPaintSchema` and the layer is dropped).
+ */
+function normalizeComponentChild(raw: unknown, ctx: HydrationContext): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const rec = clone(raw) as Record<string, unknown>;
+  const wrapPaint = (value: unknown): unknown => {
+    if (typeof value !== 'string') return value;
+    const token = /^\{\{\s*palette\.([A-Za-z0-9_-]+)\s*\}\}$/.exec(value.trim());
+    const color = token ? ctx.paletteTokens?.[token[1]] ?? value : value;
+    return { kind: 'solid', color, opacity: 1 };
+  };
+  if ('vectorFill' in rec) rec.vectorFill = wrapPaint(rec.vectorFill);
+  if ('vectorStroke' in rec) rec.vectorStroke = wrapPaint(rec.vectorStroke);
+  for (const key of ['vectorPrimitive', 'primitiveShape', 'shapeKind'] as const) {
+    if (rec[key] === 'roundedRect') rec[key] = 'roundedRectangle';
+  }
+  return rec;
+}
+
+function materializeExtraLayers(
+  carrier: StageLayer,
+  rawLayers: unknown[],
+  overrides: StageLayer['assetOverrides'],
+  ctx: HydrationContext = {},
+): StageLayer[] {
   const out: StageLayer[] = [];
-  // v0.14.29 §2: asset layers are authored in a 0–100 frame centred on
-  // (50, 50); anchor the expansion at the carrier's (x, y, z) so moving the
-  // carrier in the film moves the whole component (a (50,50) carrier is a
-  // no-op offset, preserving every pre-existing flagship placement).
-  const dx = (typeof carrier.x === 'number' ? carrier.x : 50) - 50;
-  const dy = (typeof carrier.y === 'number' ? carrier.y : 50) - 50;
-  const dz = typeof carrier.z === 'number' ? carrier.z : 0;
+  const slotMap = mergedSlotMap(carrier, overrides);
+  const carrierX = typeof carrier.x === 'number' ? carrier.x : 50;
+  const carrierY = typeof carrier.y === 'number' ? carrier.y : 50;
+  const carrierZ = typeof carrier.z === 'number' ? carrier.z : 0;
+  // Frame convention (v0.15.0 §A.2.2): assets authored carrier-relative
+  // place EVERY child at local (0, 0) — anchor at the carrier origin.
+  // All other assets use the legacy 0–100 frame centred on (50, 50),
+  // anchored at the carrier (flagship placements byte-identical).
+  const relativeFrame = rawLayers.every((raw) => {
+    if (!raw || typeof raw !== 'object') return true;
+    const r = raw as { x?: unknown; y?: unknown };
+    return (typeof r.x !== 'number' || r.x === 0) && (typeof r.y !== 'number' || r.y === 0);
+  });
+  const dx = carrierX - 50;
+  const dy = carrierY - 50;
   rawLayers.forEach((raw, index) => {
-    const parsed = stageLayerSchema.safeParse(clone(raw));
+    const parsed = stageLayerSchema.safeParse(clone(normalizeComponentChild(raw, ctx)));
     if (!parsed.success) return;
     const layer = parsed.data as StageLayer;
     const sourceId = typeof (raw as { id?: unknown }).id === 'string' ? (raw as { id: string }).id : `part-${index + 1}`;
     layer.id = `${carrier.id}-${sourceId}`;
     layer.groupId = carrier.id;
-    layer.x = layer.x + dx;
-    layer.y = layer.y + dy;
-    layer.z = (layer.z ?? 0) + dz;
-    // Slot text substitution: slot name matches layer id tail, widgetTitle, or name.
-    const slotValue = overrides?.slots?.[sourceId] ?? overrides?.slots?.[layer.name ?? ''] ?? overrides?.slots?.[carrier.id];
-    if (slotValue !== undefined && typeof (layer as { text?: unknown }).text === 'string') {
-      (layer as { text?: unknown }).text = slotValue;
+    if (relativeFrame) {
+      const rawX = typeof (raw as { x?: unknown }).x === 'number' ? ((raw as { x: number }).x) : 0;
+      const rawY = typeof (raw as { y?: unknown }).y === 'number' ? ((raw as { y: number }).y) : 0;
+      layer.x = carrierX + rawX;
+      layer.y = carrierY + rawY;
+    } else {
+      layer.x = layer.x + dx;
+      layer.y = layer.y + dy;
+    }
+    layer.z = (layer.z ?? 0) + carrierZ;
+    // Recursive {{slot}} substitution across ALL expanded child layers.
+    substituteSlotFields(layer, slotMap);
+    // Legacy whole-text fill (pre-v0.15 behaviour): a slot keyed by child
+    // id tail / layer name / carrier id replaces the text wholesale when
+    // name-token substitution could not resolve it (e.g. overrides keyed
+    // `location_text` for token `{{location}}`). Fully-resolved text is
+    // never overwritten — spec name semantics win.
+    const slotValue = slotMap[sourceId] ?? slotMap[layer.name ?? ''] ?? slotMap[carrier.id];
+    if (slotValue !== undefined && typeof layer.text === 'string' && /\{\{[^}]*\}\}/.test(layer.text)) {
+      layer.text = slotValue;
     }
     const po = overrides?.partOverrides?.[sourceId];
     if (po) {
@@ -410,6 +481,31 @@ export function hydrateAssetRef(layer: StageLayer, registry: PackRegistry, ctx: 
       carrier.assembly3d = 'Group3D';
       carrier.parts3d = materializeGroup3dParts(asset, overrides, ctx);
       applyPackMaterial(carrier, asset.defaultMaterial3d);
+      // v0.15.0 (§B.1/B.2): world-meters scale inherits from the asset, and
+      // declared `walkJoints` auto-wire the stride-locked walk driver —
+      // film authors never repeat joint names the Pack already declares.
+      if (carrier.worldScaleMeters === undefined && asset.worldScaleMeters !== undefined) {
+        carrier.worldScaleMeters = asset.worldScaleMeters;
+      }
+      if (asset.walkJoints && !carrier.walkDriver3d?.joints) {
+        const existing = carrier.walkDriver3d;
+        carrier.walkDriver3d = {
+          enabled: existing?.enabled ?? true,
+          strideLengthM: existing?.strideLengthM ?? asset.walkJoints.strideLengthM,
+          legSwingDeg: existing?.legSwingDeg ?? 28,
+          armSwingDeg: existing?.armSwingDeg ?? 20,
+          pelvisBobM: existing?.pelvisBobM ?? 0.03,
+          settleIdleSec: existing?.settleIdleSec ?? 0.25,
+          joints: {
+            legL: asset.walkJoints.legL,
+            legR: asset.walkJoints.legR,
+            ...(asset.walkJoints.armL ? { armL: asset.walkJoints.armL } : {}),
+            ...(asset.walkJoints.armR ? { armR: asset.walkJoints.armR } : {}),
+            ...(asset.walkJoints.head ? { head: asset.walkJoints.head } : {}),
+            ...(asset.walkJoints.accessoryBounce ? { accessoryBounce: asset.walkJoints.accessoryBounce } : {}),
+          },
+        } as NonNullable<StageLayer['walkDriver3d']>;
+      }
       if (overrides?.explodeProgress !== undefined) carrier.explodeProgress = overrides.explodeProgress;
       return { layer: carrier, extraLayers: [] };
     }
@@ -441,7 +537,9 @@ export function hydrateAssetRef(layer: StageLayer, registry: PackRegistry, ctx: 
       return { layer: materializeCutoutCarrier(carrier, asset, overrides), extraLayers: [] };
     case 'vector':
     case 'component': {
-      const extras = materializeExtraLayers(carrier, asset.layers, overrides);
+      const extras = materializeExtraLayers(carrier, asset.layers, overrides, ctx);
+      // §A.2.1: substitution also covers the carrier-merged layer itself.
+      substituteSlotFields(carrier, mergedSlotMap(carrier, overrides));
       // Carrier becomes an invisible group anchor; extras carry the pixels.
       carrier.opacity = 0;
       const carrierOpacity = overrides?.partOverrides?.[carrier.id]?.opacity;
