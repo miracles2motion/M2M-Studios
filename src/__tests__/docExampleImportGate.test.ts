@@ -262,3 +262,116 @@ describe('hotfix §4 — anti-drift gate: shipped doc examples import through im
     });
   }
 });
+
+
+describe('v0.15.01 hotfix — procedural fields on referenced (assetRef/thingInstance) model3d layers', () => {
+  const spline = [
+    { x: 0, y: 0, z: -2.5 },
+    { x: 0, y: 0, z: 2.5 },
+  ];
+
+  it('worldMeters + assetRef without assembly3d carries spline/orient/walk/collision/grounding through import', () => {
+    const doc = importProjectJson(
+      JSON.stringify({
+        title: 'Walker Import Probe',
+        beats: [
+          {
+            id: 'beat-1',
+            role: 'hook',
+            durationSec: 6,
+            coordinateSpace: 'worldMeters',
+            worldFloorY: 0,
+            layers: [
+              {
+                id: 'walker',
+                kind: 'model3d',
+                assetRef: 'deskbot-studio/group3d/deskbot_mk1',
+                worldPosition: [0, 0, 0],
+                groundSnap: 'surfaceRaycast',
+                splinePath3dPoints: spline,
+                splinePath3dDurationSec: 6,
+                splinePath3dOrient: { mode: 'tangentY' },
+                walkDriver3d: { enabled: true },
+                actorCollision: { mode: 'warn' },
+              },
+            ],
+          },
+        ],
+      }),
+    ).doc;
+    const layer = doc.beats[0].layers[0];
+    expect(layer.kind).toBe('model3d');
+    expect(layer.assembly3d).toBeUndefined();
+    expect(layer.assetRef).toBe('deskbot-studio/group3d/deskbot_mk1');
+    expect(layer.splinePath3dPoints).toHaveLength(2);
+    expect(layer.splinePath3dOrient?.mode).toBe('tangentY');
+    expect(layer.walkDriver3d?.enabled).toBe(true);
+    expect(layer.actorCollision?.mode).toBe('warn');
+    expect(layer.groundSnap).toBe('surfaceRaycast');
+  });
+
+  it('thingInstance model3d without assembly3d also qualifies for spline paths', () => {
+    // A well-formed thing document: the definition resolves in-file, which
+    // is what the retired-preset guard's thingInstance exemption requires.
+    const doc = importProjectJson(
+      filmWith([{ id: 'hero', kind: 'model3d', thingInstance: { thingId: 'hero-bot' }, splinePath3dPoints: spline }], {
+        thingDefinitions: [
+          { id: 'hero-bot', parts: [{ id: 'body', kind: 'Primitive3D', primitiveShape: 'capsule', scale: [0.25, 0.7, 0.25] }] },
+        ],
+      }),
+    ).doc;
+    expect(doc.beats[0].layers[0].splinePath3dPoints).toHaveLength(2);
+  });
+
+  it('explicit procedural Group3D still imports with splinePath3dPoints', () => {
+    const doc = importProjectJson(
+      filmWith([
+        {
+          id: 'grp',
+          kind: 'model3d',
+          assembly3d: 'Group3D',
+          parts3d: [{ id: 'core', kind: 'Primitive3D', primitiveShape: 'sphere', position: [0, 0, 0], scale: [1, 1, 1] }],
+          splinePath3dPoints: spline,
+        },
+      ]),
+    ).doc;
+    expect(doc.beats[0].layers[0].assembly3d).toBe('Group3D');
+  });
+
+  it('still rejects splinePath3dPoints on a 2D text layer', () => {
+    expect(() =>
+      importProjectJson(filmWith([{ id: 't', kind: 'text', text: 'Hi', splinePath3dPoints: spline }])),
+    ).toThrow(/splinePath3dPoints/);
+  });
+
+  it('still rejects splinePath3dPoints on CustomGlb — with or without an assetRef', () => {
+    expect(() =>
+      importProjectJson(filmWith([{ id: 'g', kind: 'model3d', assembly3d: 'CustomGlb', splinePath3dPoints: spline }])),
+    ).toThrow(/splinePath3dPoints/);
+    expect(() =>
+      importProjectJson(
+        filmWith([
+          {
+            id: 'g2',
+            kind: 'model3d',
+            assembly3d: 'CustomGlb',
+            assetRef: 'deskbot-studio/group3d/deskbot_mk1',
+            splinePath3dPoints: spline,
+          },
+        ]),
+      ),
+    ).toThrow(/splinePath3dPoints/);
+  });
+
+  it('the unified gate also rejects the v0.15.00 procedural fields on non-model3d layers', () => {
+    expect(() =>
+      importProjectJson(filmWith([{ id: 't', kind: 'text', text: 'Hi', walkDriver3d: { enabled: true } }])),
+    ).toThrow(/walkDriver3d/);
+    expect(() =>
+      importProjectJson(filmWith([{ id: 't', kind: 'text', text: 'Hi', actorCollision: { mode: 'stop' } }])),
+    ).toThrow(/actorCollision/);
+    expect(() =>
+      importProjectJson(filmWith([{ id: 't', kind: 'text', text: 'Hi', worldPosition: [0, 0, 0] }])),
+    ).toThrow(/worldPosition/);
+  });
+});

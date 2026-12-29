@@ -1863,11 +1863,18 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       stats.samples = [];
       stats.maxMs = 0;
     }
-    if (stats.frame0Ms === null) stats.frame0Ms = frameMs;
-    if (frameMs > stats.maxMs) stats.maxMs = frameMs;
-    stats.samples.push(frameMs);
-    if (stats.samples.length > FRAME_SAMPLE_WINDOW) {
-      stats.samples.shift();
+    const isColdOpenFrame = stats.frame0Ms === null;
+    if (isColdOpenFrame) stats.frame0Ms = frameMs;
+    // v0.15.01: cold-open Frame 0 (session-first frame; compile/PMREM
+    // warm-up) never enters the rolling playback window or the beat max —
+    // it previously poisoned `frameMaxMs` for ~120 samples, firing false
+    // `3D beat-cut hitch exceeded budget` warnings on healthy frames.
+    if (!isColdOpenFrame) {
+      if (frameMs > stats.maxMs) stats.maxMs = frameMs;
+      stats.samples.push(frameMs);
+      if (stats.samples.length > FRAME_SAMPLE_WINDOW) {
+        stats.samples.shift();
+      }
     }
     const sampleTelemetry = (cutBreakdownMs?: CutBreakdownMs) => {
       const sorted = [...stats.samples].sort((a, b) => a - b);
