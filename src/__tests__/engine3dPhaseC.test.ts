@@ -73,7 +73,8 @@ describe('Phase C: toon look', () => {
 
   it('Stage and Export build toon meshes from one shared builder (static check)', () => {
     for (const file of ['src/stage/three/ThreeVolumetricStage.tsx', 'src/export/videoExportEngine.ts']) {
-      expect(readFileSync(file, 'utf8')).toContain('buildProceduralForegroundGroup(layer, silState, frame)');
+      // v0.15.02: call now carries the coordinateSpace opts as a 4th argument.
+      expect(readFileSync(file, 'utf8')).toContain('buildProceduralForegroundGroup(layer, silState, frame');
     }
   });
 

@@ -38,6 +38,119 @@ export function unionAabb(a: WorldAabb, b: WorldAabb): WorldAabb {
 }
 
 /** Uniform scale that makes a resting local height match `worldScaleMeters`. */
+/**
+ * v0.15.02 — the ONE canonical table of Primitive3D part base dimensions.
+ *
+ * `proceduralForeground3d.getPrimitiveGeometry` lives on the render side
+ * (its `torusKnotGeometry` helper is defined beside it) and imports this
+ * table; the collider extractor imports the same table. Part of the
+ * parity the hotfix guarantees: rendered surfaces and collision AABBs are
+ * the same geometry, so they agree to sub-millimetre precision.
+ */
+export const PRIMITIVE_PART_BASE_DIMS: Readonly<Record<string, readonly [number, number, number]>> = {
+  roundedCube: [1.68, 1.68, 1.68],
+  sphere: [1.68, 1.68, 1.68],
+  // PlaneGeometry is flat; 0.015 is the decal lift the builder has always
+  // used, kept so face decals sit exactly where they did.
+  plane: [1.65, 1.65, 0.015],
+  // CylinderGeometry(0.78, 0.78, 1.46) — radius-derived, not the old decal dims.
+  cylinder: [1.56, 1.46, 1.56],
+  coin: [1.72, 1.72, 0.22],
+  // TorusGeometry(0.61, 0.17): outer diameter 1.56, tube depth 0.34.
+  torus: [1.56, 1.56, 0.34],
+  torusKnot: [1.68, 1.68, 1.68],
+  // CapsuleGeometry(0.52, 0.78): width 1.04, total height 0.78 + 2·0.52 = 1.82.
+  capsule: [1.04, 1.82, 1.04],
+  phone: [0.96, 1.76, 0.16],
+};
+
+/** Base [w,h,d] for one part shape tag; new tags fall back to the roundedCube. */
+export function primitivePartBaseDims(
+  shape: string | null | undefined,
+): readonly [number, number, number] {
+  return PRIMITIVE_PART_BASE_DIMS[shape ?? ''] ?? PRIMITIVE_PART_BASE_DIMS.roundedCube;
+}
+
+/** Half-extents of a part whose authoring shape is `shape` at `scale`. */
+export function primitivePartHalfExtents(
+  shape: string | null | undefined,
+  scale: number,
+): Vec3Tuple {
+  const [w, h, d] = primitivePartBaseDims(shape);
+  return [(w * scale) / 2, (h * scale) / 2, (d * scale) / 2];
+}
+
+/**
+ * Rotate a vector by Euler angles (degrees) in THREE's default 'XYZ' order
+ * (q = qx·qy·qz, so Z applies first). Single-axis cases are unambiguous;
+ * multi-axis authored parts match `Box3.setFromObject` on the built mesh.
+ */
+export function rotateVec3Euler(
+  v: readonly [number, number, number],
+  rxDeg = 0,
+  ryDeg = 0,
+  rzDeg = 0,
+): Vec3Tuple {
+  let [x, y, z] = v;
+  if (rzDeg) {
+    const a = (rzDeg * Math.PI) / 180;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const nx = x * c - y * sn;
+    const ny = x * sn + y * c;
+    x = nx;
+    y = ny;
+  }
+  if (ryDeg) {
+    const a = (ryDeg * Math.PI) / 180;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const nx = x * c + z * sn;
+    const nz = -x * sn + z * c;
+    x = nx;
+    z = nz;
+  }
+  if (rxDeg) {
+    const a = (rxDeg * Math.PI) / 180;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const ny = y * c - z * sn;
+    const nz = y * sn + z * c;
+    y = ny;
+    z = nz;
+  }
+  return [x, y, z];
+}
+
+/** AABB of `box` after rotating all 8 corners about `center` (Euler XYZ). */
+export function rotateAabbAroundCenter(
+  box: WorldAabb,
+  center: Vec3Tuple,
+  rxDeg = 0,
+  ryDeg = 0,
+  rzDeg = 0,
+): WorldAabb {
+  if (!rxDeg && !ryDeg && !rzDeg) return box;
+  const min: Vec3Tuple = [Infinity, Infinity, Infinity];
+  const max: Vec3Tuple = [-Infinity, -Infinity, -Infinity];
+  for (const cx of [box.min[0], box.max[0]])
+    for (const cy of [box.min[1], box.max[1]])
+      for (const cz of [box.min[2], box.max[2]]) {
+        const r = rotateVec3Euler(
+          [cx - center[0], cy - center[1], cz - center[2]],
+          rxDeg,
+          ryDeg,
+          rzDeg,
+        );
+        for (let i = 0; i < 3; i++) {
+          const v = center[i] + r[i];
+          if (v < min[i]) min[i] = v;
+          if (v > max[i]) max[i] = v;
+        }
+      }
+  return { min, max };
+}
+
 export function worldLayerScale(restHeightLocal: number, worldScaleMeters: number): number {
   if (!Number.isFinite(restHeightLocal) || restHeightLocal <= 0) return 1;
   if (!Number.isFinite(worldScaleMeters) || worldScaleMeters <= 0) return 1;

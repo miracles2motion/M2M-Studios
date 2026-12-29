@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PRIMITIVE_PART_BASE_DIMS } from './worldGrounding3d';
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh-csg';
 import { textToSvgPath } from './text3d';
@@ -100,7 +101,7 @@ export function torusKnotGeometry(p = 2, q = 3, tubeRadius = 0.06): THREE.TorusK
   geometry.center(); geometry.computeBoundingBox();
   const size = geometry.boundingBox!.getSize(new THREE.Vector3());
   const longest = Math.max(size.x, size.y, size.z);
-  if (longest > 1e-6) geometry.scale(1.68 / longest, 1.68 / longest, 1.68 / longest);
+  if (longest > 1e-6) geometry.scale(PRIMITIVE_PART_BASE_DIMS.torusKnot[0] / longest, PRIMITIVE_PART_BASE_DIMS.torusKnot[0] / longest, PRIMITIVE_PART_BASE_DIMS.torusKnot[0] / longest);
   geometry.computeBoundingBox(); geometry.computeBoundingSphere();
   return geometry;
 }

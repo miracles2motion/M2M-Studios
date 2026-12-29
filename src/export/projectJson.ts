@@ -22,7 +22,8 @@ import { parseAssetLibrary } from '../assets/projectAssetLibrary';
 import { layerAuthoringBounds } from '../types/layerBounds';
 import { migrateLegacyVectorMacros } from './legacyVectorMacros';
 import { collectParametricDiagnostics } from '../parametric/scriptDiagnostics';
-import { lintDocActorCollisions } from '../stage/three/actorCollision3d';
+import { lintDocActorCollisionsHydrated } from '../stage/three/actorCollision3d';
+import { getInstalledPackRegistry } from '../packs/packStore';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 
 export interface BuildExportOptions {
@@ -135,7 +136,8 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
             // Workstream 2 — new (optional on the schema so older docs parse).
             scriptErrors: parametric.scriptErrors,
             // v0.15.0 (B.3): <2 ms pre-flight actor path lint over authored data.
-            actorCollisions: lintDocActorCollisions(normalizedDoc),
+            // v0.15.02: lint the HYDRATED doc so Pack environment/actor colliders evaluate.
+            actorCollisions: lintDocActorCollisionsHydrated(normalizedDoc, getInstalledPackRegistry()),
             parametricPreFlight: parametric.parametricPreFlight,
             warnings: [...scriptErrorWarnings, ...preFlightWarnings, ...zeroTriangleWarnings],
           };

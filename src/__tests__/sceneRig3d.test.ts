@@ -57,11 +57,11 @@ describe('shared 3D scene rig (Phases 2 and 5)', () => {
     expect(resolveCameraPose({ camPitchDeg: 0, camYawDeg: 0, camRollDeg: 0, splinePoints: points, localProgress: -4 }).position[0]).toBeCloseTo(-2, 4);
   });
 
-  it('validates camera spline points: 2 to 8 points, each within -12..12', () => {
+  it('validates camera spline points: 2 to 8 points, each within -500..500 (v0.15.02)', () => {
     const ok = cameraRigSchema.safeParse({ splinePoints: [{ x: 0, y: 0, z: 5 }, { x: 1, y: 0, z: 5 }] });
     expect(ok.success).toBe(true);
     expect(cameraRigSchema.safeParse({ splinePoints: [{ x: 0, y: 0, z: 5 }] }).success).toBe(false);
-    expect(cameraRigSchema.safeParse({ splinePoints: [{ x: 13, y: 0, z: 5 }, { x: 0, y: 0, z: 5 }] }).success).toBe(false);
+    expect(cameraRigSchema.safeParse({ splinePoints: [{ x: 501, y: 0, z: 5 }, { x: 0, y: 0, z: 5 }] }).success).toBe(false);
     expect(cameraRigSchema.parse({}).splinePoints).toBeUndefined();
     expect(stageLayerSchema).toBeDefined();
   });

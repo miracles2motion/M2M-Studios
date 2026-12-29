@@ -342,7 +342,7 @@ function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE
  * uniformly fitted to a unit max-extent (Stage convention) WITHOUT breaking
  * relative part placement; mesh.name = part name for glbNodeOverrides.
  */
-export function buildParametricGroup(compiled: CompiledParametric, layer?: StageLayer): THREE.Group {
+export function buildParametricGroup(compiled: CompiledParametric, layer?: StageLayer, opts?: { coordinateSpace?: 'stageNormalized' | 'worldMeters' }): THREE.Group {
   const group = new THREE.Group();
   group.name = 'parametric-script3d';
   if (!compiled.ok || compiled.parts.length === 0) {
@@ -524,19 +524,28 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
     }
   }
 
-  // uniform fit: max extent -> 1, centred on the origin (unit-box convention)
+  // uniform fit: max extent -> 1, centred on the origin (unit-box convention).
+  // v0.15.02: in a `worldMeters` beat the script's coordinates ARE metres —
+  // skip the fit entirely (no scale, no re-centring, no m2mUnitFitScale tag,
+  // so glbNodeOverrides apply at authored-metre scale). The placement solver
+  // still owns any uniform worldScaleMeters scale.
+  const worldMeters = opts?.coordinateSpace === 'worldMeters';
   const box = new THREE.Box3().setFromObject(group);
   const size = box.getSize(new THREE.Vector3());
   const maxExtent = Math.max(size.x, size.y, size.z, 1e-9);
-  const s = 1 / maxExtent;
+  const s = worldMeters ? 1 : 1 / maxExtent;
   const center = box.getCenter(new THREE.Vector3());
+  if (!worldMeters) {
     group.scale.setScalar(s);
     // v0.14.14: the fit above is what makes the model read as a 1-unit box, but
     // it also multiplies every authored translation under this root by `s`.
     // Record it so `applyGlbNodeOverrides` can divide frame-local part deltas
     // (explode offsets, `pos*` keyframes) back out — see glbNodes.ts.
     group.userData.m2mUnitFitScale = s;
-  group.position.set(-center.x * s, -center.y * s, -center.z * s);
+    group.position.set(-center.x * s, -center.y * s, -center.z * s);
+  } else {
+    group.userData.m2mWorldMeters = true;
+  }
   group.userData.parametricParts = [
     ...compiled.parts.map((p) => p.name),
     ...authoredGroups.map((spec) => spec.path),
@@ -567,10 +576,10 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
  * and return a pending (empty) group. The signature flip on completion
  * triggers the rebuild.
  */
-export function buildParametricGroupFromLayer(layer: StageLayer): THREE.Group {
+export function buildParametricGroupFromLayer(layer: StageLayer, opts?: { coordinateSpace?: 'stageNormalized' | 'worldMeters' }): THREE.Group {
   const script = layer.parametricScript3d ?? '';
   const hit = peekParametric(script);
-  if (hit) return buildParametricGroup(hit, layer);
+  if (hit) return buildParametricGroup(hit, layer, opts);
   void compileParametric(script);
   const pending = new THREE.Group();
   pending.name = 'parametric-script3d-pending';

@@ -120,6 +120,7 @@ import { rigPartWithContrastStroke } from '../stage/rigPartContrast';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteColors, vignetteGradient, darkStudioVignetteMood, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
 import { prepareWorldBeat, resolveActorWorldPlacement } from '../stage/three/worldPlacement3d';
+import { lintDocActorCollisions } from '../stage/three/actorCollision3d';
 import { EXPORT_VERTEX_BUDGET, withVertexBudget } from '../stage/three/proceduralGeometry3d';
 import { getDefaultWidgetData, widgetBorderColorWithOpacity } from '../stage/widgets/MotionWidgets';
 import { countdownParts, formatAnimatedNumber, formatCountdownParts } from '../stage/numericMotion';
@@ -652,7 +653,7 @@ export class OffscreenThreeExportRig {
       stopProgress: stopList?.progress,
     });
     const fov = pose.focalMm !== undefined ? focalVerticalFovDeg(pose.focalMm) : 38 / Math.max(0.65, camZoom);
-    const planes = resolveCameraPlanes(filmStopsActive ? doc.camera3dPath : beat.camera, macroActive);
+    const planes = resolveCameraPlanes(filmStopsActive ? doc.camera3dPath : beat.camera, macroActive, doc.beats.some((b) => b.coordinateSpace === 'worldMeters'));
     this.bgCamera.fov = fov;
     this.bgCamera.updateProjectionMatrix();
     this.fgCamera.fov = fov;
@@ -780,7 +781,7 @@ export class OffscreenThreeExportRig {
       activeIds.add(layer.id);
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
-      const signature = isProcedural ? proceduralForegroundSignature(layer, silState, frame) : '';
+      const signature = isProcedural ? proceduralForegroundSignature(layer, silState, frame, beat.coordinateSpace) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
       const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null), JSON.stringify(layer.gltfHeroRig ?? null)].join('|');
 
@@ -793,7 +794,7 @@ export class OffscreenThreeExportRig {
           disposeObject3dResources(entry.group);
         }
         const built = isProcedural
-          ? withVertexBudget(EXPORT_VERTEX_BUDGET, () => buildProceduralForegroundGroup(layer, silState, frame))
+          ? withVertexBudget(EXPORT_VERTEX_BUDGET, () => buildProceduralForegroundGroup(layer, silState, frame, { coordinateSpace: beat.coordinateSpace }))
           : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
         this.layersGroup.add(built);
         entry = { sig, group: built };
@@ -5366,6 +5367,16 @@ export async function exportStudioDeliverable(
       );
     } else if (packHydration.hydratedRefs.length > 0) {
       warnings.push(`Pack hydration: ${packHydration.hydratedRefs.length} assetRef(s) hydrated from installed packs.`);
+    }
+    // v0.15.02: pre-flight actor-path lint over the HYDRATED doc — Pack
+    // environment colliders (setGroup3dParts floors/solids) and Pack actor
+    // capsules are evaluated exactly as rendered, never silently dropped.
+    const actorHits = lintDocActorCollisions(doc);
+    if (actorHits.length > 0) {
+      warnings.push(`Actor collisions: ${actorHits.length} contact(s) pre-flighted against hydrated geometry (full entries in Project JSON diagnostics.actorCollisions[]).`);
+      for (const hit of actorHits.slice(0, 5)) {
+        warnings.push(`  actor ${hit.layerId} (beat ${hit.beatId}) ${hit.modeApplied} vs ${hit.obstaclePartId ?? hit.obstacleLayerId ?? 'obstacle'}${hit.penetrationM > 0 ? ` penetration ${hit.penetrationM.toFixed(3)} m` : ''}`);
+      }
     }
     await Promise.all([...new Set(doc.beats.flatMap((beat) => beat.layers).filter((layer) => layer.assembly3d === 'CustomGlb' && layer.glbDataUrl).map((layer) => layer.glbDataUrl!))].map(preloadUserGlb));
     await preloadParametricScripts(doc); // v0.14.6: settle every script before Frame 0

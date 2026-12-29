@@ -530,10 +530,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           resolveAudioLevelForLayer(doc, startSec + 0.001, rawLayer)
         );
         const frame = sharedFrameForLayer(target.layers, layer);
-        const sig = `${tierProfile.tier}|${proceduralForegroundSignature(layer, 'normal', frame)}`;
+        const sig = `${tierProfile.tier}|${proceduralForegroundSignature(layer, 'normal', frame, target.coordinateSpace)}`;
         const built = withPreview3dTier(
           { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
-          () => buildProceduralForegroundGroup(layer, 'normal', frame)
+          () => buildProceduralForegroundGroup(layer, 'normal', frame, { coordinateSpace: target.coordinateSpace })
         );
         eng.prewarmCache.set(layer.id, { sig, group: built });
       }
@@ -1041,7 +1041,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         const frame = sharedFrameForLayer(target.layers, layer);
         const group = withPreview3dTier(
           { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
-          () => buildProceduralForegroundGroup(layer, 'normal', frame)
+          () => buildProceduralForegroundGroup(layer, 'normal', frame, { coordinateSpace: target.coordinateSpace })
         );
         // Visible (so `compileAsync` traverses it) but far outside the frustum
         // so it is never rasterised and never uploaded into `renderer.info`.
@@ -1226,7 +1226,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     // Stops carry per-stop focal length (24mm-tall sensor FOV); legacy keeps 38/zoom.
     const fov = pose.focalMm !== undefined ? focalVerticalFovDeg(pose.focalMm) : 38 / Math.max(0.65, camZoom);
     // Adaptive near/far: absent = legacy 0.1/60 (bit-identical docs); macro auto-tightens.
-    const planes = resolveCameraPlanes(filmStopsActive ? doc.camera3dPath : beat.camera, macroActive);
+    const planes = resolveCameraPlanes(filmStopsActive ? doc.camera3dPath : beat.camera, macroActive, doc.beats.some((b) => b.coordinateSpace === 'worldMeters'));
 
     bgCamera.aspect = aspect;
     bgCamera.fov = fov;
@@ -1398,7 +1398,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
-      const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState, frame) : '';
+      const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState, frame, beat.coordinateSpace) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
       const sig = isProcedural ? `${tierProfile.tier}|${silhouetteSignature}` : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null), JSON.stringify(layer.gltfHeroRig ?? null)].join('|');
 
@@ -1426,7 +1426,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           built = isProcedural
             ? withPreview3dTier(
                 { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
-                () => buildProceduralForegroundGroup(layer, silState, frame)
+                () => buildProceduralForegroundGroup(layer, silState, frame, { coordinateSpace: beat.coordinateSpace })
               )
             : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
           noteGroupBuild(cutStateRef.current, buildStartedAt);

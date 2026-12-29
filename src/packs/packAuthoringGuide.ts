@@ -6,7 +6,7 @@
  */
 export const M2M_CREATE_PACK_GUIDE_MD = `# M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.15.01 · Pack v1 authoring · State this version first.
+Guide version: v0.15.02 · Pack v1 authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a \`.pack.md\` file (or \`.zip\` bundle) and click **\`+ Import Skill / Pack\`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -140,7 +140,7 @@ Discriminated union on \`kind\`. Every asset shares \`id\`, \`name\`, \`descript
 - \`supportsExplode\` + beat \`explodeProgress\` (0..1) drive exploded views.
 - \`walkJoints\`: name the leg/arm/head parts (\`legL\`/\`legR\` required; \`armL?\`/\`armR?\`/\`head?\`/\`accessoryBounce?\` optional; \`strideLengthM\` default 1.1). On hydration into a film layer they **auto-wire** a \`walkDriver3d\` (joints + stride inherited), giving stride-locked gait on any \`splinePath3d\` — phase = 2π·s(t)/stride from the same arc-length LUT as position/heading, so feet never skate and stopping settles to rest (film project-json spec §14.2). A film layer may still override \`walkDriver3d\` explicitly.
 - \`worldScaleMeters\` (optional, 0.01–1000): declare the asset's resting height in meters. Film layers inheriting a Pack \`group3d\` asset inherit it automatically, so characters land at true scale on \`worldMeters\` beats (film spec §14.1). Author assets in meters when you can; declare it when you can't.
-- Colliders for environment sets: mark ground parts \`collider: "floor"\` and blockers \`collider: "solid"\` (optional \`colliderPaddingM\` 0–2) in part payloads. Actors placed with \`groundSnap: "surfaceRaycast"\` then stand flush on your floors and terraces, and \`actorCollision\` (\`warn\` | \`stop\` | \`slide\`) keeps them out of your walls — pre-flight hits are reported in export \`diagnostics.actorCollisions[]\` (film spec §14.3).
+- Colliders for environment sets: mark ground parts \`collider: "floor"\` and blockers \`collider: "solid"\` (optional \`colliderPaddingM\` 0–2) in part payloads. Actors placed with \`groundSnap: "surfaceRaycast"\` then stand flush on your floors and terraces, and \`actorCollision\` (\`warn\` | \`stop\` | \`slide\`) keeps them out of your walls — pre-flight hits are reported in export \`diagnostics.actorCollisions[]\` (film spec §14.3). Since v0.15.02, \`worldMeters\` beats render parts at authored metres with **no auto-fit/re-centring** (1 unit = 1 m), colliders use the same canonical base dimensions as the meshes (\`roundedCube\`/\`sphere\` are 1.68 wide at scale 1 — author part \`scale\` as \`targetSize / 1.68\`), assemblies may carry up to 256 parts, and diagnostics evaluate your Pack colliders from the hydrated doc.
 
 ### Film usage: a world-metres walker on a Pack character (v0.15.01)
 
