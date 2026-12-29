@@ -532,9 +532,50 @@ export async function exportStoryboardSheetPng(
   // Top title banner
   const totalSec = doc.beats.reduce((sum, b) => sum + b.durationSec, 0);
   ctx.fillStyle = '#F5F5F7';
-  ctx.font = '700 22px system-ui, -apple-system, Segoe UI, sans-serif';
   ctx.textBaseline = 'middle';
-  ctx.fillText(doc.title || 'Untitled Storyboard', outerPad, outerPad + 16);
+  /* v0.16.0 (A.5): the banner title must never clip — shrink first (at most
+     22%, floor 14px), then wrap to two measured lines, then ellipsis. */
+  const bannerFont = (px: number) => `700 ${px}px system-ui, -apple-system, Segoe UI, sans-serif`;
+  const titleText = doc.title || 'Untitled Storyboard';
+  const titleAvailW = Math.max(48, sheetW - outerPad * 2);
+  let titlePx = 22;
+  ctx.font = bannerFont(titlePx);
+  if (ctx.measureText(titleText).width > titleAvailW) {
+    titlePx = Math.max(14, 22 * 0.78, (22 * titleAvailW) / Math.max(1, ctx.measureText(titleText).width));
+    ctx.font = bannerFont(titlePx);
+  }
+  if (ctx.measureText(titleText).width <= titleAvailW) {
+    ctx.fillText(titleText, outerPad, outerPad + 16);
+  } else {
+    const words = titleText.split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    let current = '';
+    for (const word of words) {
+      const trial = current ? `${current} ${word}` : word;
+      if (ctx.measureText(trial).width <= titleAvailW || !current) current = trial;
+      else {
+        lines.push(current);
+        current = word;
+      }
+      if (lines.length === 2) break;
+    }
+    if (current && lines.length < 2) lines.push(current);
+    if (lines.length === 2) {
+      const shown = lines.join(' ');
+      const rest = titleText.startsWith(shown) ? titleText.slice(shown.length).trim() : '';
+      if (rest) {
+        let clipped = lines[1];
+        while (clipped && ctx.measureText(`${clipped}…`).width > titleAvailW) clipped = clipped.slice(0, -1).trimEnd();
+        lines[1] = clipped ? `${clipped}…` : '…';
+      }
+    } else if (lines.length === 1 && ctx.measureText(lines[0]).width > titleAvailW) {
+      let clipped = lines[0];
+      while (clipped.length > 1 && ctx.measureText(`${clipped}…`).width > titleAvailW) clipped = clipped.slice(0, -1);
+      lines[0] = `${clipped}…`;
+    }
+    ctx.fillText(lines[0] ?? '', outerPad, outerPad + 8);
+    if (lines[1]) ctx.fillText(lines[1], outerPad, outerPad + 25);
+  }
 
   ctx.fillStyle = '#A1A1AA';
   ctx.font = '500 13px ui-monospace, SFMono-Regular, Menlo, monospace';

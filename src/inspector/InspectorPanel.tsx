@@ -3082,6 +3082,30 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                   ))}
                 </div>
 
+                {/* v0.16.0: custom anchor pivot quick grid (0.5/0.5 = legacy centre). */}
+                <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginTop: '2px' }}>
+                  <span className="m2m-label" style={{ margin: 0 }}>Anchor pivot</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 22px)', gap: '3px' }} role="group" aria-label="Quick anchor pivot">
+                    {[0, 0.5, 1].map((ay) => [0, 0.5, 1].map((ax) => {
+                      const active = Math.abs((selectedLayer.anchorX ?? 0.5) - ax) < 0.001 && Math.abs((selectedLayer.anchorY ?? 0.5) - ay) < 0.001;
+                      return (
+                        <button
+                          key={`${ax}-${ay}`}
+                          type="button"
+                          className="m2m-icon-btn"
+                          aria-pressed={active}
+                          style={{ width: '22px', height: '22px', padding: 0, ...(active ? { outline: '2px solid var(--m2m-accent)' } : {}) }}
+                          title={`Anchor pivot ${ax}, ${ay}`}
+                          onClick={() => updateSelectedLayer('Set anchor pivot', { anchorX: ax, anchorY: ay })}
+                        >
+                          <span style={{ display: 'block', width: '5px', height: '5px', margin: 'auto', borderRadius: '50%', background: active ? 'var(--m2m-accent)' : 'currentColor' }} />
+                        </button>
+                      );
+                    }))}
+                  </div>
+                  <span className="m2m-mono" style={{ fontSize: '11px' }}>{(selectedLayer.anchorX ?? 0.5).toFixed(2)}, {(selectedLayer.anchorY ?? 0.5).toFixed(2)}</span>
+                </div>
+
                 {/* D. ENTRANCE, EASING CURVES, MARQUEE / LOOP & EXIT MOTION */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '2px' }}>
                   <span className="m2m-label">ENTRANCE, KINETIC TEXT & EXIT MOTION</span>

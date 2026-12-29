@@ -878,8 +878,62 @@ export const vectorGradientStopSchema = z.object({
   opacityTo: z.number().min(0).max(1).optional(),
 });
 
-export const vectorPaintSchema = z.object({
-  kind: z.enum(['none', 'solid', 'linearGradient', 'radialGradient', 'conicGradient']).default('solid'),
+/* v0.16.0 (Living 2.5D Phase 1): variable-width tapered stroke profile.
+   Absent (or kind 'uniform') = legacy constant-width stroke. `t` is
+   normalized arc length; widths are multipliers on vectorStrokeWidth. */
+export const vectorStrokePressureStopSchema = z.object({
+  t: z.number().min(0).max(1),
+  widthRatio: z.number().min(0).max(4),
+}).strict();
+export type VectorStrokePressureStop = z.infer<typeof vectorStrokePressureStopSchema>;
+
+export const vectorStrokeProfileSchema = z.object({
+  kind: z.enum(['uniform', 'taperBoth', 'taperStart', 'taperEnd', 'calligraphic', 'pressureCurve']).default('uniform'),
+  minWidthRatio: z.number().min(0).max(1).default(0.08),
+  maxWidthRatio: z.number().min(0.1).max(4).default(1.0),
+  taperPower: z.number().min(0.3).max(4).default(1.2),
+  nibAngleDeg: z.number().min(-180).max(180).default(35),
+  pressureStops: z.array(vectorStrokePressureStopSchema).min(2).max(24).optional(),
+  samplesPerSegment: z.number().int().min(4).max(32).default(12),
+  miterLimitRatio: z.number().min(1).max(6).default(2.5),
+  trimRemapPressure: z.boolean().default(true),
+}).strict();
+export type VectorStrokeProfile = z.infer<typeof vectorStrokeProfileSchema>;
+
+/* v0.16.0: deterministic procedural brush grain over vector fills/strokes.
+   'cleanInk' (or absent) = no pass, byte-identical legacy rendering. */
+export const vectorBrushSchema = z.object({
+  kind: z.enum(['cleanInk', 'dryCharcoal', 'softAirbrush', 'risographEdge']).default('cleanInk'),
+  grainAmount: z.number().min(0).max(1).default(0.35),
+  grainScale: z.number().min(0.5).max(8).default(2.0),
+  edgeFeatherPx: z.number().min(0).max(12).default(0),
+  grainSeed: z.number().int().min(0).max(999999).default(1),
+  boilFps: z.number().min(0).max(24).default(0),
+}).strict();
+export type VectorBrush = z.infer<typeof vectorBrushSchema>;
+
+/* v0.16.0: multi-point Coons mesh gradient paint. Node u/v are normalized
+   layer-bbox coordinates (slight bleed allowed). nodes.length MUST equal
+   cols*rows (enforced on the paint refine below). */
+export const meshGradientNodeSchema = z.object({
+  u: z.number().min(-0.25).max(1.25),
+  v: z.number().min(-0.25).max(1.25),
+  color: vectorColorSchema,
+  opacity: z.number().min(0).max(1).default(1),
+}).strict();
+export type MeshGradientNode = z.infer<typeof meshGradientNodeSchema>;
+
+export const meshGradientSpecSchema = z.object({
+  cols: z.number().int().min(2).max(6),
+  rows: z.number().int().min(2).max(6),
+  nodes: z.array(meshGradientNodeSchema).min(4).max(36),
+  colorSpace: z.enum(['oklab', 'srgb']).default('oklab'),
+  interpolation: z.enum(['bicubic', 'bilinear']).default('bicubic'),
+}).strict();
+export type MeshGradientSpec = z.infer<typeof meshGradientSpecSchema>;
+
+export const vectorPaintObjectSchema = z.object({
+  kind: z.enum(['none', 'solid', 'linearGradient', 'radialGradient', 'conicGradient', 'meshGradient']).default('solid'),
   color: vectorColorSchema.default('#FFFFFF'),
   secondaryColor: vectorColorSchema.default('#7BC5D8'),
   angleDeg: z.number().min(-360).max(360).default(0),
@@ -899,6 +953,20 @@ export const vectorPaintSchema = z.object({
      read from stroke paints (fill ignores it); `conicGradient` reuses
      `angleDeg` as the conic start angle. */
   strokeTaper: z.enum(['none', 'taperBoth', 'taperEnd', 'calligraphy']).optional(),
+  /* v0.16.0: Coons mesh-gradient control grid. Required (with the exact
+     cols*rows node count) iff kind === 'meshGradient'; ignored otherwise. */
+  meshGradient: meshGradientSpecSchema.optional(),
+});
+/* v0.16.0: meshGradient paints must carry a complete cols*rows node grid.
+   The object schema above stays effects-free so `.partial()` patch schemas
+   (vectorCommands) keep working; full documents parse through this refine. */
+export const vectorPaintSchema = vectorPaintObjectSchema.superRefine((paint, ctx) => {
+  if (paint.kind !== 'meshGradient') return;
+  if (!paint.meshGradient) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['meshGradient'], message: 'meshGradient paint requires a meshGradient spec.' });
+  } else if (paint.meshGradient.nodes.length !== paint.meshGradient.cols * paint.meshGradient.rows) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['meshGradient', 'nodes'], message: `meshGradient.nodes.length (${paint.meshGradient.nodes.length}) must equal cols * rows (${paint.meshGradient.cols} * ${paint.meshGradient.rows}).` });
+  }
 });
 export type VectorPaint = z.infer<typeof vectorPaintSchema>;
 
@@ -1522,6 +1590,17 @@ export const stageLayerSchema = z.object({
   x: z.number().min(-500).max(600).default(50),
   y: z.number().min(-500).max(600).default(50),
   z: z.number().min(-240).max(240).default(0),
+  /* v0.16.0 (Living 2.5D): custom 2D pivot, normalized layer-box coords
+     (0 = left/top edge, 0.5 = centre = legacy, 1 = right/bottom edge).
+     Absent = (0.5, 0.5) exactly, so legacy docs keep their centre pivot
+     byte-for-byte. rotation/scale/rot3d pivot around the anchor. */
+  anchorX: z.number().min(-1).max(2).optional(),
+  anchorY: z.number().min(-1).max(2).optional(),
+  /* v0.16.0: per-layer 2.5D camera overrides. parallaxWeight replaces the
+     auto depth factor (0 = pinned HUD); dofExempt keeps the layer sharp
+     during camera.dof2d rack focus. */
+  parallaxWeight: z.number().min(0).max(3).optional(),
+  dofExempt: z.boolean().optional(),
   renderPlane: z.enum(['behind2d', 'above2d']).optional(),
   widthPct: z.number().min(0.5).max(LAYER_WIDE_WIDTH_MAX).default(82),
   heightScale: z.number().min(0.1).max(3.0).default(1),
@@ -1870,6 +1949,11 @@ export const stageLayerSchema = z.object({
      primitives (`0` = legacy sharp path, byte-identical; `1` = full
      superellipse). Only rect/roundedRectangle/superellipse read it. */
   vectorCornerSmoothing: z.number().min(0).max(1).default(0),
+  /* v0.16.0: variable-width stroke profile + deterministic brush grain.
+     Absent = legacy uniform stroke (and any legacy strokeTaper on the
+     stroke paint still applies). Only read for vector/rig_part layers. */
+  vectorStrokeProfile: vectorStrokeProfileSchema.optional(),
+  vectorBrush: vectorBrushSchema.optional(),
   /* Phase 6 (C1b): appearance stacks. Absent/empty = legacy single
      `vectorFill`/`vectorStroke` rendering, byte-identical. When present,
      entries render bottom-to-top (index 0 first) with per-entry opacity. */
@@ -2366,10 +2450,32 @@ export const cameraRigSchema = z.object({
     rotZDeg: z.number().min(-45).max(45).optional(),
     /** Damped follow of a named layer (Wave 3C §3.5). */
     followTarget: z.string().max(120).optional(),
+    /* v0.16.0: rack-focus plane interpolated along the path (absent stops
+       inherit the beat-level camera2dParallax/dof2d focusZ). */
+    focusZ: z.number().min(-240).max(240).optional(),
     easing: layerEasingSchema.default('easeInOut'),
     bezier: easingBezierSchema.optional(),
     spring: springSpecSchema.optional(),
   })).min(2).max(8).optional(),
+  /* v0.16.0 (Living 2.5D): Z-coupled multi-plane 2D camera parallax.
+     Disabled/absent = legacy uniform camera2dPath for every layer. */
+  camera2dParallax: z.object({
+    enabled: z.boolean().default(false),
+    focusZ: z.number().min(-240).max(240).default(20),
+    depthStrength: z.number().min(0).max(4).default(1.0),
+    focalLengthMm: z.number().min(18).max(200).default(50),
+    preserveRestFraming: z.boolean().default(true),
+    tiltParallaxGain: z.number().min(0).max(2).default(0.6),
+  }).strict().optional(),
+  /* v0.16.0: automatic thin-lens 2D circle-of-confusion bokeh by layer z. */
+  dof2d: z.object({
+    enabled: z.boolean().default(false),
+    focusZ: z.number().min(-240).max(240).default(20),
+    aperture: z.number().min(1.2).max(22).default(2.8),
+    maxBlurPx: z.number().min(0).max(48).default(18),
+    nearBlurScale: z.number().min(0).max(2).default(1.2),
+    farBlurScale: z.number().min(0).max(2).default(1.0),
+  }).strict().optional(),
   // Milestone B (Phase 5 item 5): OneTake C1 spline lookAt + focal companions.
   // Sampled with the same Catmull-Rom progress as `splinePoints` (lookAt) or
   // piecewise-linearly (focalMm); absent = static `lookAt` / `focalLengthMm`.

@@ -39,6 +39,13 @@ const FORBIDDEN_SRC: Array<{ match: RegExp; why: string }> = [
   { match: /\/data\/alien3dTemplates(?:\.ts|\.tsx)$/, why: 'alien fixture JSON is an async chunk' },
   { match: /\/data\/nextGenShowcaseTemplates(?:\.ts|\.tsx)$/, why: 'showcase fixture JSON is an async chunk' },
   { match: /\/vector\/traceV2\//, why: 'Vector Trace engine is studio-only' },
+  /* v0.16.0 Living 2.5D runtime: evaluators + pooled WebGL2 compositor are
+     studio-only; the boot shell must never statically pull them in. */
+  { match: /\/vector\/strokeProfileExpand(?:\.ts|\.tsx)$/, why: 'stroke-profile expander is studio-only' },
+  { match: /\/vector\/meshGradientEval(?:\.ts|\.tsx)$/, why: 'mesh-gradient evaluator is studio-only' },
+  { match: /\/vector\/vectorBrushPass(?:\.ts|\.tsx)$/, why: 'vector brush pass is studio-only' },
+  { match: /\/stage\/camera2dParallax(?:\.ts|\.tsx)$/, why: '2.5D camera evaluator is studio-only' },
+  { match: /\/stage\/compositor25d\//, why: 'pooled WebGL2 compositor is studio-only' },
   { match: /\/ai\/studioEdits(?:\.ts|\.tsx)$/, why: 'studio edit registry (trace) is studio-only' },
   { match: /\/ai\/coDirectorBrain(?:\.ts|\.tsx)$/, why: 'Co-Director prompt brain is studio-only' },
   { match: /\/ai\/planParser(?:\.ts|\.tsx)$/, why: 'StoryboardBlueprint parser is studio-only' },

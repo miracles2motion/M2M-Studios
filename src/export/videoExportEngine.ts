@@ -90,6 +90,7 @@ import {
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { loadExportSafeImage, loadExportSafeVideo } from '../media/mediaUrlLoader';
 import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame, plane2dForegroundBlurPx } from '../stage/cameraEvaluator';
+import { buildCamera25dContext, evaluateLayer25dCameraTransform, type Camera25dContext } from '../stage/camera2dParallax';
 import { cameraWantsMacroFrustum, resolveCameraPlanes } from '../stage/macroCamera3d';
 import { evaluateDynamicFocus, resolveCameraRefWorld, resolveCameraSpaceMatrix, resolveCameraStopList, resolveRefWorldData } from '../stage/three/cameraStops3d';
 import { evaluateParticles } from '../stage/particleEvaluator';
@@ -3447,7 +3448,8 @@ export function renderMotionDocSubframeToCtx(params: {
     skipMotionBlur = false,
     groupInnerParentId?: string,
     scopeLayers?: StageLayer[],
-    matteSkipIds?: ReadonlySet<string>
+    matteSkipIds?: ReadonlySet<string>,
+    camera25dCtx?: Camera25dContext | null
   ): void => {
     // Phase 6 (C2a): per-layer paint targets `dst` so matte content/source can
     // be isolated to pooled offscreen canvases; the main pass uses the frame ctx.
@@ -3528,17 +3530,36 @@ export function renderMotionDocSubframeToCtx(params: {
       const driftScale = mt ? 1 + mt.dScale * driftCurve : 1;
       const driftRot = mt ? mt.dRotDeg * driftCurve : 0;
 
-      const finalScale = effectiveLayer.scale * ent.scaleMul * driftScale;
+      let finalScale = effectiveLayer.scale * ent.scaleMul * driftScale;
       const finalRotDeg = effectiveLayer.rotationDeg + driftRot + ent.rotAddDeg;
 
       const box = estimateLayerBoxPct(effectiveLayer, doc.format.aspectRatio, { archetype: passDoc.typography.archetype, customFontName: passDoc.brandKit.customFontName });
-      const cx = ((effectiveLayer.x + driftDxPct) / 100) * width + ent.dxPx * (mu / 3.4);
-      const cy = ((effectiveLayer.y + driftDyPct) / 100) * height + ent.dyPx * (mu / 3.4);
+      let cx = ((effectiveLayer.x + driftDxPct) / 100) * width + ent.dxPx * (mu / 3.4);
+      let cy = ((effectiveLayer.y + driftDyPct) / 100) * height + ent.dyPx * (mu / 3.4);
       if (effectiveLayer.particleBurst && !target) {
         particleBursts.push({ layer: effectiveLayer, cx, cy, localSec: passLocalSec, palette: passPalette });
       }
       const bw = Math.max(1, (effectiveLayer.widthPct / 100) * width);
       const bh = Math.max(1, (box.heightPct / 100) * height);
+      /* v0.16.0: custom anchor offsets + shared 2.5D camera. Pan deltas are
+         relative to the camera plane applied outside this pass, matching
+         the Stage plane exactly; inactive settings leave cx/cy untouched. */
+      const anchorOffX = ((effectiveLayer.anchorX ?? 0.5) - 0.5) * bw;
+      const anchorOffY = ((effectiveLayer.anchorY ?? 0.5) - 0.5) * bh;
+      const cam25d = camera25dCtx
+        ? evaluateLayer25dCameraTransform(
+            { z: effectiveLayer.z ?? 0, parallaxWeight: effectiveLayer.parallaxWeight, dofExempt: effectiveLayer.dofExempt, blurPx: (ent.blurPx + (effectiveLayer.blurPx ?? 0)) * (mu / 3.8) },
+            camera25dCtx.state,
+            camera25dCtx.parallax,
+            camera25dCtx.dof,
+          )
+        : null;
+      if (cam25d?.active) {
+        cx += ((cam25d.effectivePanXPct - camera25dCtx!.state.panXPct) / 100) * width;
+        cy += ((cam25d.effectivePanYPct - camera25dCtx!.state.panYPct) / 100) * height;
+        if (camera25dCtx!.state.zoom > 0.01) finalScale *= cam25d.effectiveZoom / camera25dCtx!.state.zoom;
+      }
+      const containerBlurPx = cam25d?.active ? cam25d.finalBlurPx : (effectiveLayer.blurPx + ent.blurPx) * (mu / 3.8);
       // Phase B (Bug 1): frame decoration must hug the layer's intrinsic box, not the
       // rotation-expanded AABB in `box` (which detached dots on rotated layers).
       // Intrinsic = unscaledLayerBoxPx at this frame size; vectors keep ink-box bh via box when smaller.
@@ -3568,24 +3589,24 @@ export function renderMotionDocSubframeToCtx(params: {
         if (scratch && groupCtx) {
           resetScratchTarget(groupCtx);
           if (clip) { groupCtx.save(); drawRoundedRect(groupCtx, rawCx - plane.width / 2, rawCy - plane.height / 2, plane.width, plane.height, containerRadius(rawLayer, plane.height)); groupCtx.clip(); }
-          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, flat, alreadyEvaluated, groupCtx, false, true, rawLayer.id, siblings, matteSkipIds);
+          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, flat, alreadyEvaluated, groupCtx, false, true, rawLayer.id, siblings, matteSkipIds, null);
           if (clip) groupCtx.restore();
-          const pad = Math.max(8, mu * 2);
+          const pad = Math.max(8, mu * 2) + Math.max(Math.abs(((effectiveLayer.anchorX ?? 0.5) - 0.5) * plane.width), Math.abs(((effectiveLayer.anchorY ?? 0.5) - 0.5) * plane.height)) * Math.abs(finalScale);
           const descendants = (parent: StageLayer, visited = new Set<string>()): StageLayer[] => { if (visited.has(parent.id)) return []; visited.add(parent.id); return containerChildren(parent, siblings).flatMap((child) => [child, ...descendants(child, visited)]); };
           const extent = descendants(rawLayer).reduce((acc, child) => { const pos = containerStagePosition(child, siblings, width, height); const box = containerBoxPx(child, width, height, undefined, pos.width); return { x: Math.min(acc.x, pos.x - pos.width / 2), y: Math.min(acc.y, pos.y - box.height / 2), right: Math.max(acc.right, pos.x + pos.width / 2), bottom: Math.max(acc.bottom, pos.y + box.height / 2) }; }, { x: rawCx - plane.width / 2, y: rawCy - plane.height / 2, right: rawCx + plane.width / 2, bottom: rawCy + plane.height / 2 });
           const rect = { x: Math.max(0, Math.floor(extent.x - pad)), y: Math.max(0, Math.floor(extent.y - pad)), width: Math.max(1, Math.min(width, Math.ceil(extent.right + pad)) - Math.max(0, Math.floor(extent.x - pad))), height: Math.max(1, Math.min(height, Math.ceil(extent.bottom + pad)) - Math.max(0, Math.floor(extent.y - pad))) };
           dst.save(); dst.globalAlpha *= clamp(ent.opacity, 0, 1); dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
-          if (effectiveLayer.blurPx + ent.blurPx > 0.35 && typeof dst.filter === 'string') dst.filter = `blur(${((effectiveLayer.blurPx + ent.blurPx) * (mu / 3.8)).toFixed(1)}px)`;
-          dst.translate(cx, cy); dst.rotate(finalRotDeg * Math.PI / 180); dst.scale(finalScale, finalScale); dst.translate(-rawCx, -rawCy);
+          if (containerBlurPx > 0.35 && typeof dst.filter === 'string') dst.filter = `blur(${containerBlurPx.toFixed(1)}px)`;
+          dst.translate(cx, cy); dst.rotate(finalRotDeg * Math.PI / 180); dst.scale(finalScale, finalScale); dst.translate(-(rawCx + ((effectiveLayer.anchorX ?? 0.5) - 0.5) * plane.width), -(rawCy + ((effectiveLayer.anchorY ?? 0.5) - 0.5) * plane.height));
           if (layerProjectionActive(projectionPose)) warpProjectedCanvas(dst, scratch, rect, { x: rawCx, y: rawCy }, projectionPose); else dst.drawImage(scratch, 0, 0);
           dst.restore(); continue;
         }
         // No scratch context (headless/recording): still paint the complete group in order.
         dst.save(); dst.globalAlpha *= clamp(ent.opacity, 0, 1); dst.globalCompositeOperation = canvasCompositeForBlend(effectiveLayer.blendMode);
-        if (effectiveLayer.blurPx + ent.blurPx > 0.35 && typeof dst.filter === 'string') dst.filter = `blur(${((effectiveLayer.blurPx + ent.blurPx) * (mu / 3.8)).toFixed(1)}px)`;
-        dst.translate(cx, cy); if (Math.abs(finalRotDeg) > 0.05) dst.rotate(finalRotDeg * Math.PI / 180); dst.scale(finalScale, finalScale); dst.translate(-rawCx, -rawCy);
+        if (containerBlurPx > 0.35 && typeof dst.filter === 'string') dst.filter = `blur(${containerBlurPx.toFixed(1)}px)`;
+        dst.translate(cx, cy); if (Math.abs(finalRotDeg) > 0.05) dst.rotate(finalRotDeg * Math.PI / 180); dst.scale(finalScale, finalScale); dst.translate(-(rawCx + ((effectiveLayer.anchorX ?? 0.5) - 0.5) * plane.width), -(rawCy + ((effectiveLayer.anchorY ?? 0.5) - 0.5) * plane.height));
         if (clip) { dst.save(); drawRoundedRect(dst, rawCx - plane.width / 2, rawCy - plane.height / 2, plane.width, plane.height, containerRadius(rawLayer, plane.height)); dst.clip(); }
-        drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, flat, alreadyEvaluated, target, false, true, rawLayer.id, siblings, matteSkipIds);
+        drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, flat, alreadyEvaluated, target, false, true, rawLayer.id, siblings, matteSkipIds, null);
         if (clip) dst.restore(); dst.restore(); continue;
       }
       const projection = !skipProjection && effectiveLayer.kind !== 'model3d' && layerProjectionActive(projectionPose);
@@ -3594,7 +3615,7 @@ export function renderMotionDocSubframeToCtx(params: {
         const projectedCtx = projected?.getContext('2d');
         if (projected && projectedCtx) {
           resetScratchTarget(projectedCtx);
-          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, [rawLayer], alreadyEvaluated, projectedCtx, true, true, groupInnerParentId, siblings, matteSkipIds);
+          drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, [rawLayer], alreadyEvaluated, projectedCtx, true, true, groupInnerParentId, siblings, matteSkipIds, camera25dCtx);
           let source = projected;
           if (hasGhosts && blurPlan) {
             const composite = getPooledCanvas(`layer-motion-blur-${rawLayer.id}`, width, height); const compositeCtx = composite?.getContext('2d');
@@ -3620,7 +3641,7 @@ export function renderMotionDocSubframeToCtx(params: {
               source = filtered;
             }
           }
-          const pad = Math.max(16, mu * 2, (effectiveLayer.blurPx + (resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent)?.blur ?? 0)) * (mu / 3.8), motionBlurPx * 3);
+          const pad = Math.max(16, mu * 2, (effectiveLayer.blurPx + (resolveLayerShadow(effectiveLayer.shadow, passPalette.fgAccent)?.blur ?? 0)) * (mu / 3.8), motionBlurPx * 3) + Math.max(Math.abs(anchorOffX), Math.abs(anchorOffY)) * Math.abs(finalScale);
           // The source is painted after scale/rotation. Box estimates already include the authored
           // scale and may include a rotated AABB; recover a conservative unscaled box before
           // applying the actual final pose, so enlarged/rotated projected art cannot be cropped.
@@ -3656,14 +3677,17 @@ export function renderMotionDocSubframeToCtx(params: {
       dst.globalAlpha *= clamp(ent.opacity, 0, 1);
       const effectScale = mu / 3.8;
       // Backdrop blur MUST run before setting dst.shadow* so drop shadows do not contaminate the frosted glass pass.
+      const backdropRotRad = (finalRotDeg * Math.PI) / 180;
+      const backdropCx = cx + (Math.cos(backdropRotRad) * -anchorOffX - Math.sin(backdropRotRad) * -anchorOffY) * finalScale;
+      const backdropCy = cy + (Math.sin(backdropRotRad) * -anchorOffX + Math.cos(backdropRotRad) * -anchorOffY) * finalScale;
       const glassBlur = effectiveLayer.glassmorphic?.enabled ? effectiveLayer.glassmorphic.blurPx : 0;
       const effectiveBackdropBlur = Math.max(effectiveLayer.backdropBlurPx, glassBlur);
       if (effectiveBackdropBlur > 0.2) {
-        paintBackdropBlurRegion(dst, cx, cy, bw * finalScale, bh * finalScale, effectiveBackdropBlur * effectScale);
+        paintBackdropBlurRegion(dst, backdropCx, backdropCy, bw * finalScale, bh * finalScale, effectiveBackdropBlur * effectScale);
       }
       // Phase 2a: velocity motion blur — same sampler math + value as Stage.
       const motionBlurPx = skipMotionBlur ? 0 : (blurPlan?.amountPx ?? 0);
-      const totalBlurPx = (ent.blurPx + effectiveLayer.blurPx) * effectScale + motionBlurPx;
+      const totalBlurPx = cam25d?.active ? cam25d.finalBlurPx + motionBlurPx : (ent.blurPx + effectiveLayer.blurPx) * effectScale + motionBlurPx;
       if (totalBlurPx > 0.35 && typeof dst.filter === 'string') {
         dst.filter = `blur(${totalBlurPx.toFixed(1)}px)`;
       }
@@ -3709,6 +3733,9 @@ export function renderMotionDocSubframeToCtx(params: {
         dst.rotate((finalRotDeg * Math.PI) / 180);
       }
       dst.scale(finalScale, finalScale);
+      /* v0.16.0: rotation/scale pivot at the authored anchor point (the
+         anchor lands exactly on the authored x/y; default = centred). */
+      if (anchorOffX || anchorOffY) dst.translate(-anchorOffX, -anchorOffY);
 
       if (ent.clipInsetPct > 0 && ent.clipInsetPct < 100) {
         const visRatio = 1 - ent.clipInsetPct / 100;
@@ -3716,7 +3743,7 @@ export function renderMotionDocSubframeToCtx(params: {
         // (1em ~= fontSizeMu*mu; text layers) so glyphs never slice mid-glyph.
         const headroomPx = effectiveLayer.kind === 'text' ? 0.25 * (effectiveLayer.fontSizeMu || 4.8) * mu : bh * 0.08;
         dst.beginPath();
-        dst.rect(-bw * 0.55, -bh * 0.55 - headroomPx, bw * 1.1, bh * 1.1 * visRatio + headroomPx);
+        dst.rect(-bw * 0.55 - anchorOffX, -bh * 0.55 - headroomPx - anchorOffY, bw * 1.1, bh * 1.1 * visRatio + headroomPx);
         dst.clip();
       }
 
@@ -4790,14 +4817,18 @@ export function renderMotionDocSubframeToCtx(params: {
     ctx.restore();
   }
 
+  /* v0.16.0: shared 2.5D camera context for the active beat pass (the
+     outgoing pass and global overlays keep their legacy framing). */
+  const activeCamera25d = buildCamera25dContext(currentBeat, camMoveFrame, camZoom * camMoveFrame.scaleMul);
+
   // Active Beat Pass
   const activeBeatLayers = [...currentBeat.layers]
     .filter((l) => l.kind !== 'model3d' && !dualComp.suppressedIncomingIds.has(l.id))
     .sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
   ctx.save();
   applyTransitionContainerToCtx(ctx, dualComp.incomingParams, width, height, mu);
-  if (splitZ === undefined) drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers);
-  else { drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers.filter((l) => l.z <= splitZ)); if (!dualComp.outgoingBeat || !dualComp.outgoingParams || dualComp.outgoingParams.opacity <= 0.005) paintAbove3d(); drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers.filter((l) => l.z > splitZ)); }
+  if (splitZ === undefined) drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers, false, null, false, false, undefined, undefined, undefined, activeCamera25d);
+  else { drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers.filter((l) => l.z <= splitZ), false, null, false, false, undefined, undefined, undefined, activeCamera25d); if (!dualComp.outgoingBeat || !dualComp.outgoingParams || dualComp.outgoingParams.opacity <= 0.005) paintAbove3d(); drawStageLayersPass(currentBeat, effectiveBeatDoc, palette, localSec, localProgress, activeBeatLayers.filter((l) => l.z > splitZ), false, null, false, false, undefined, undefined, undefined, activeCamera25d); }
   ctx.restore();
 
   // Matched `morphId` Cross-Beat Layers
