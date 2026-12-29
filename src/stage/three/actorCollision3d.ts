@@ -102,6 +102,10 @@ export interface SimulateOptions {
   heightM: number;
   stepHeightM: number;
   obstacles: ReadonlyArray<ObstacleBox>;
+  /** v0.15.03: soleY lift window below the previous sole (default 1.0 m). */
+  stepDownM?: number;
+  /** v0.15.03: added to every lifted tread top (default 0). */
+  groundOffsetM?: number;
 }
 
 export interface SimulateResult {
@@ -153,6 +157,28 @@ export function simulateActorPath(samples: ReadonlyArray<PathSample>, opts: Simu
     return hit;
   };
 
+  // v0.15.03 — continuous stair climb: soleY lifts tread-by-tread from the
+  // PREVIOUS resolved sole, never from an authored anchor. The window is
+  // [soleY - stepDownM, soleY + stepHeightM]; a floor tread inside it is
+  // stepped onto (and, via obstacleActive, never blocks horizontally),
+  // while a floor taller than soleY + stepHeightM stays a sheer wall.
+  // With no tread in window the authored sample minY stands (ledge drops,
+  // authored descents), preserving pre-hotfix behaviour everywhere else.
+  const floors = opts.obstacles.filter((o) => o.kind === 'floor' && o.layerId !== opts.layerId);
+  const stepDownM = opts.stepDownM ?? 1.0;
+  const groundOffsetM = opts.groundOffsetM ?? 0;
+  let soleY = samples[0]?.minY ?? 0;
+  const liftSoleY = (x: number, z: number, fallback: number): number => {
+    let best: number | null = null;
+    for (const f of floors) {
+      if (x < f.min[0] || x > f.max[0] || z < f.min[2] || z > f.max[2]) continue;
+      const top = f.max[1];
+      if (top < soleY - stepDownM || top > soleY + opts.stepHeightM) continue;
+      if (best === null || top > best) best = top;
+    }
+    return best === null ? fallback : best + groundOffsetM;
+  };
+
   let halted: PathSample | null = null;
   for (let i = 0; i < samples.length; i++) {
     const s = samples[i];
@@ -163,9 +189,10 @@ export function simulateActorPath(samples: ReadonlyArray<PathSample>, opts: Simu
 
     if (opts.mode === 'warn') {
       // The authored path is sacred: record penetration, never move the actor.
-      const hit = deepestHit(s.x, s.z, s.minY);
+      soleY = liftSoleY(s.x, s.z, s.minY);
+      const hit = deepestHit(s.x, s.z, soleY);
       if (hit) record(hit.ob, s.t, hit.res.penetrationM);
-      resolved.push({ ...s });
+      resolved.push({ ...s, minY: soleY });
       continue;
     }
 
@@ -176,9 +203,13 @@ export function simulateActorPath(samples: ReadonlyArray<PathSample>, opts: Simu
     const prevAuthored = i > 0 ? samples[i - 1] : s;
     const candX = prev.x + (s.x - prevAuthored.x);
     const candZ = prev.z + (s.z - prevAuthored.z);
-    const hit = deepestHit(candX, candZ, s.minY);
+    // Lift BEFORE hit-testing: climbable treads raise the sole and can
+    // never push the actor back as walls (pre-hotfix order tested hits at
+    // the authored snap Y, sinking the actor under the staircase).
+    soleY = liftSoleY(candX, candZ, s.minY);
+    const hit = deepestHit(candX, candZ, soleY);
     if (!hit) {
-      resolved.push({ t: s.t, x: candX, z: candZ, minY: s.minY });
+      resolved.push({ t: s.t, x: candX, z: candZ, minY: soleY });
       continue;
     }
 
@@ -206,12 +237,13 @@ export function simulateActorPath(samples: ReadonlyArray<PathSample>, opts: Simu
     let rx = prev.x + tx * along;
     let rz = prev.z + tz * along;
     for (let pass = 0; pass < 2; pass++) {
-      const again = deepestHit(rx, rz, s.minY);
+      const again = deepestHit(rx, rz, soleY);
       if (!again) break;
       rx += again.res.pushX * again.res.penetrationM;
       rz += again.res.pushZ * again.res.penetrationM;
     }
-    resolved.push({ t: s.t, x: rx, z: rz, minY: s.minY });
+    soleY = liftSoleY(rx, rz, soleY);
+    resolved.push({ t: s.t, x: rx, z: rz, minY: soleY });
   }
   return { resolved, collisions };
 }
@@ -225,6 +257,9 @@ export interface LintBeatInput {
   heightM: number;
   stepHeightM: number;
   obstacles: ReadonlyArray<ObstacleBox>;
+  /** v0.15.03: stair-climb lift window / offset (see SimulateOptions). */
+  stepDownM?: number;
+  groundOffsetM?: number;
   /** Authored actor centre at time t (world XZ + sole Y). */
   sampleAt: (t: number) => { x: number; z: number; minY: number };
 }
@@ -252,6 +287,8 @@ export function lintBeatActorCollisions(input: LintBeatInput): ActorCollisionEnt
     heightM: input.heightM,
     stepHeightM: input.stepHeightM,
     obstacles: input.obstacles,
+    stepDownM: input.stepDownM,
+    groundOffsetM: input.groundOffsetM,
   }).collisions;
 }
 
@@ -455,15 +492,18 @@ export function lintDocActorCollisions(doc: MotionDoc): ActorCollisionEntry[] {
       const durationSec = layer.splinePath3dDurationSec ?? beat.durationSec ?? 4;
       const sampleAt = (t: number) => {
         if (!lut) return { x: origin[0], z: origin[2], minY: worldFloorY };
+        // v0.15.03: lint only runs on worldMeters beats, where spline
+        // points are unscaled world meters — arc length and offsets are
+        // true meters regardless of the actor's worldScaleMeters scale.
         const kin = evaluateWalkKinematics({
           lut,
           durationSec,
           timeSec: t,
           strideLengthM: layer.walkDriver3d?.strideLengthM ?? 1,
-          metersPerUnit: scale,
+          metersPerUnit: 1,
         });
-        const lx = kin.position.x * scale;
-        const lz = kin.position.z * scale;
+        const lx = kin.position.x;
+        const lz = kin.position.z;
         return {
           x: origin[0] + lx * cosY + lz * sinY,
           z: origin[2] - lx * sinY + lz * cosY,
@@ -480,6 +520,8 @@ export function lintDocActorCollisions(doc: MotionDoc): ActorCollisionEntry[] {
           heightM,
           stepHeightM: actor.stepHeightM ?? 0.28,
           obstacles,
+          stepDownM: 1.0,
+          groundOffsetM: layer.groundOffsetM ?? 0,
           sampleAt,
         }),
       );

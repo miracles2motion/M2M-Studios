@@ -56,7 +56,9 @@ describe('Wave 1 · Gate G3 · pooled WebGL + PMREM + lookahead (structural)', (
 
   it('stage pre-builds the next beat, preloads GLBs and compiles before the cut', () => {
     expect(stageSrc).toContain("window.addEventListener('m2m:prewarm-beat', onPrewarm)");
-    expect(stageSrc).toContain('eng.prewarmCache.set(layer.id, { sig, group: built });');
+    // v0.15.03: prewarm entries carry poolable so retired groups feed the
+    // cross-beat procedural pool instead of being disposed.
+    expect(stageSrc).toContain('eng.prewarmCache.set(layer.id, { sig, group: built, poolable: true });');
     expect(stageSrc).toContain('eng.renderer.compile(eng.fgScene, eng.fgCamera);');
     expect(stageSrc).toContain('void preloadUserGlb(rawLayer.glbDataUrl)');
     // the cut consumes pre-built groups on a signature match

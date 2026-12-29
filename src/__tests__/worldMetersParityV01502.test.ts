@@ -185,6 +185,7 @@ describe('v0.15.02 Fix 4a — no-shrink + strict snap (real THREE geometry)', ()
 
     const group = buildProceduralForegroundGroup(env, 'normal', undefined, {
       coordinateSpace: 'worldMeters',
+      disableStaticBatching: true,
     });
     const bb = new THREE.Box3().setFromObject(group);
     const size = bb.getSize(new THREE.Vector3());
@@ -215,6 +216,7 @@ describe('v0.15.02 Fix 4a — no-shrink + strict snap (real THREE geometry)', ()
     const env = beat.layers.find((l) => l.id === 'env')!;
     const envGroup = buildProceduralForegroundGroup(env, 'normal', undefined, {
       coordinateSpace: 'worldMeters',
+      disableStaticBatching: true,
     });
     const plazaTop = partBox(envGroup, 'plaza').max.y;
     const terraceTop = partBox(envGroup, 'terrace').max.y;
@@ -370,6 +372,7 @@ describe('v0.15.02 Fix 4d — extractor vs mesh parity (rotation + parent chain)
     } as never;
     const group = buildProceduralForegroundGroup(layer, 'normal', undefined, {
       coordinateSpace: 'worldMeters',
+      disableStaticBatching: true,
     });
     const boxes = authoredPartLocalBoxes(layer as never);
     for (const id of ['tilt', 'parent', 'kid']) {

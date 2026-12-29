@@ -154,9 +154,39 @@ function noteGroupBuild(cut: CutState | null, startedAt: number): void {
  * compile still swaps within the same frame while a cold program keeps the
  * prior frame on screen until the link lands.
  */
+/** v0.15.03: park a procedural group in the content pool (bounded, FIFO-evicts). */
+const PROCEDURAL_POOL_CAP = 24;
+function poolParkGroup(eng: StageEngine, sig: string, group: THREE.Group): void {
+  const existing = eng.proceduralPool.get(sig);
+  if (existing && existing !== group) {
+    existing.removeFromParent();
+    disposeObject3dResources(existing);
+  }
+  eng.proceduralPool.delete(sig);
+  eng.proceduralPool.set(sig, group);
+  while (eng.proceduralPool.size > PROCEDURAL_POOL_CAP) {
+    const oldest = eng.proceduralPool.keys().next().value;
+    if (oldest === undefined) break;
+    const evicted = eng.proceduralPool.get(oldest)!;
+    eng.proceduralPool.delete(oldest);
+    evicted.removeFromParent();
+    disposeObject3dResources(evicted);
+  }
+}
+
+/** v0.15.03: take a pooled group by signature (ownership transfer; never steals a live group). */
+function poolTakeGroup(eng: StageEngine, sig: string, layersGroup: THREE.Group): THREE.Group | undefined {
+  const group = eng.proceduralPool.get(sig);
+  if (!group || group.parent === layersGroup) return undefined;
+  eng.proceduralPool.delete(sig);
+  group.removeFromParent();
+  group.visible = true;
+  return group;
+}
+
 function flushPendingRetention(
   eng: StageEngine,
-  layerCache: Map<string, { sig: string; group: THREE.Group }>,
+  layerCache: Map<string, { sig: string; group: THREE.Group; poolable?: boolean }>,
   layersGroup: THREE.Group,
   dormantGroup: THREE.Group
 ): void {
@@ -195,6 +225,9 @@ function flushPendingRetention(
       entry.group.visible = false;
       dormantGroup.add(entry.group);
     }
+    // v0.15.03: parked procedural groups join the content pool so an
+    // identical signature under any layer id can claim them at the next cut.
+    if (entry.poolable) poolParkGroup(eng, entry.sig, entry.group);
   }
   eng.pendingDetach.clear();
   for (const id of eng.pendingDispose) {
@@ -216,6 +249,9 @@ function flushPendingRetention(
     if (gltfHeroHandle) {
       gltfHeroHandle.dispose();
       eng.gltfHeroHandles.delete(id);
+    }
+    if (entry.poolable && eng.proceduralPool.get(entry.sig) === entry.group) {
+      eng.proceduralPool.delete(entry.sig);
     }
     disposeObject3dResources(entry.group);
     layerCache.delete(id);
@@ -244,7 +280,7 @@ interface StageEngine {
     keyLight: THREE.DirectionalLight;
     rimLight: THREE.DirectionalLight;
     fillLight: THREE.HemisphereLight;
-    layerCache: Map<string, { sig: string; group: THREE.Group }>;
+    layerCache: Map<string, { sig: string; group: THREE.Group; poolable?: boolean }>;
     /** Ink-Story-Shorts cut-out rig handles by layer id (retained with their cache entries). */
     cutoutHandles: Map<string, CutoutRig3dHandle>;
     /** v0.14.20 Layer 2 parametric 3D character handles by layer id. */
@@ -261,8 +297,19 @@ interface StageEngine {
      * materials and COMPILED programs — a cut is then a `visible` toggle.
      */
     dormantGroup: THREE.Group;
+    /**
+     * v0.15.03: content-addressed pool of parked procedural groups, keyed by
+     * the full pool signature (`tier|proceduralForegroundSignature(...)`,
+     * which includes the coordinateSpace discriminator). The id-keyed
+     * layerCache alone can never reuse a group parked under a different
+     * layer id — identical Pack environments duplicated across beats (new
+     * id each time) rebuilt from scratch per cut: geometries 190→382→569
+     * and ~900 ms cuts on mobile. A signature hit here is a wholesale
+     * group transfer (already compiled, already uploaded).
+     */
+    proceduralPool: Map<string, THREE.Group>;
     /** G3: Beat N+1 pre-built groups awaiting the cut (moved into layerCache on hit). */
-    prewarmCache: Map<string, { sig: string; group: THREE.Group }>;
+    prewarmCache: Map<string, { sig: string; group: THREE.Group; poolable?: boolean }>;
     /** Frames that blew the 250 ms stall budget since mount (Fix 1c). */
     frameStalls: number;
     lastStallMs: number;
@@ -531,11 +578,14 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         );
         const frame = sharedFrameForLayer(target.layers, layer);
         const sig = `${tierProfile.tier}|${proceduralForegroundSignature(layer, 'normal', frame, target.coordinateSpace)}`;
-        const built = withPreview3dTier(
+        // v0.15.03: an identical group parked by an earlier beat (any layer
+        // id) is reused wholesale instead of rebuilt for the lookahead.
+        const pooled = poolTakeGroup(eng, sig, eng.layersGroup);
+        const built = pooled ?? withPreview3dTier(
           { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
           () => buildProceduralForegroundGroup(layer, 'normal', frame, { coordinateSpace: target.coordinateSpace })
         );
-        eng.prewarmCache.set(layer.id, { sig, group: built });
+        eng.prewarmCache.set(layer.id, { sig, group: built, poolable: true });
       }
       if (eng.prewarmCache.size > 0) {
         const parked: THREE.Group[] = [];
@@ -787,7 +837,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const layersGroup = new THREE.Group();
     fgScene.add(layersGroup);
 
-    const layerCache = new Map<string, { sig: string; group: THREE.Group }>();
+    const layerCache = new Map<string, { sig: string; group: THREE.Group; poolable?: boolean }>();
     // Not added to any scene: dormant groups are detached but retained.
     const dormantGroup = new THREE.Group();
     dormantGroup.name = 'm2m-layer-cache-dormant';
@@ -811,7 +861,8 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       char3dHandles: new Map<string, Char3dHandle>(),
       gltfHeroHandles: new Map<string, GltfHeroRigHandle>(),
       dormantGroup,
-      prewarmCache: new Map<string, { sig: string; group: THREE.Group }>(),
+      proceduralPool: new Map<string, THREE.Group>(),
+      prewarmCache: new Map<string, { sig: string; group: THREE.Group; poolable?: boolean }>(),
       frameStalls: 0,
       lastStallMs: 0,
       compileQueue: [],
@@ -840,6 +891,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         disposeObject3dResources(entry.group);
       }
       layerCache.clear();
+      engineRef.current?.proceduralPool.clear();
       for (const handle of engineRef.current?.cutoutHandles.values() ?? []) handle.dispose();
       engineRef.current?.cutoutHandles.clear();
       for (const handle of engineRef.current?.char3dHandles.values() ?? []) handle.dispose();
@@ -1407,13 +1459,23 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       if (entry && entry.sig === sig && entry.group.parent !== layersGroup) {
         eng.dormantGroup.remove(entry.group);
         layersGroup.add(entry.group);
+        if (eng.proceduralPool.get(sig) === entry.group) eng.proceduralPool.delete(sig);
       }
       if (!entry || entry.sig !== sig) {
         if (entry) {
           layersGroup.remove(entry.group);
           eng.gltfHeroHandles.get(layer.id)?.dispose();
           eng.gltfHeroHandles.delete(layer.id);
-          disposeObject3dResources(entry.group);
+          // v0.15.03: a superseded procedural group parks in the content
+          // pool (its signature may recur under another layer id/beat)
+          // instead of being disposed and rebuilt at the next cut.
+          if (entry.poolable) {
+            entry.group.visible = false;
+            eng.dormantGroup.add(entry.group);
+            poolParkGroup(eng, entry.sig, entry.group);
+          } else {
+            disposeObject3dResources(entry.group);
+          }
         }
         // G3: the Beat N+1 lookahead may have pre-built this exact group.
         const prewarm = eng.prewarmCache.get(layer.id);
@@ -1422,17 +1484,25 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           built = prewarm.group;
           eng.prewarmCache.delete(layer.id);
         } else {
-          const buildStartedAt = performance.now();
-          built = isProcedural
-            ? withPreview3dTier(
-                { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
-                () => buildProceduralForegroundGroup(layer, silState, frame, { coordinateSpace: beat.coordinateSpace })
-              )
-            : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
-          noteGroupBuild(cutStateRef.current, buildStartedAt);
+          // v0.15.03: content-addressed pool — an identical procedural group
+          // parked by an earlier beat under a different layer id transfers
+          // wholesale (compiled + uploaded) instead of a full rebuild.
+          const pooled = isProcedural ? poolTakeGroup(eng, sig, layersGroup) : undefined;
+          if (pooled) {
+            built = pooled;
+          } else {
+            const buildStartedAt = performance.now();
+            built = isProcedural
+              ? withPreview3dTier(
+                  { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
+                  () => buildProceduralForegroundGroup(layer, silState, frame, { coordinateSpace: beat.coordinateSpace })
+                )
+              : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
+            noteGroupBuild(cutStateRef.current, buildStartedAt);
+          }
         }
         layersGroup.add(built);
-        entry = { sig, group: built };
+        entry = { sig, group: built, poolable: isProcedural };
         layerCache.set(layer.id, entry);
         // v0.14.21: bind the CustomGlb hero rig once at build (boneMap →
         // rigMath, optional toon restyle + face3d); update runs per frame

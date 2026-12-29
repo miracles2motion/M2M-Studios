@@ -128,8 +128,9 @@ export function createParametricBatch(members: readonly ParametricPartGeometry[]
     maxVertices += m.geo.getAttribute('position').count;
     maxIndices += m.geo.getIndex()?.count ?? 0;
   }
-  if (maxVertices === 0 || maxIndices === 0) return null;
-  const batch = new THREE.BatchedMesh(members.length, maxVertices, maxIndices, members[0].material);
+  // Non-indexed geometries are valid BatchedMesh inputs (v0.15.03).
+  if (maxVertices === 0) return null;
+  const batch = new THREE.BatchedMesh(members.length, maxVertices, Math.max(1, maxIndices), members[0].material);
   batch.name = 'parametric-script3d-batch';
   batch.castShadow = members[0].castShadow;
   batch.receiveShadow = members[0].receiveShadow;
@@ -183,8 +184,10 @@ export function batchStaticGroupParts(entries: readonly StaticBatchEntry[]): THR
     maxVertices += pos.count;
     maxIndices += e.geometry.getIndex()?.count ?? 0;
   }
-  if (maxVertices === 0 || maxIndices === 0) return null;
-  const batch = new THREE.BatchedMesh(entries.length, maxVertices, maxIndices, material);
+  // v0.15.03: non-indexed geometries (RoundedBoxGeometry) are valid
+  // BatchedMesh inputs — only an empty vertex set is a hard bail.
+  if (maxVertices === 0) return null;
+  const batch = new THREE.BatchedMesh(entries.length, maxVertices, Math.max(1, maxIndices), material);
   batch.name = 'group3d-static-batch';
   batch.castShadow = entries[0].castShadow;
   batch.receiveShadow = entries[0].receiveShadow;

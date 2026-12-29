@@ -140,10 +140,15 @@ function getPrimitiveDimensions(shape: Primitive3DShape): PrimitiveDimensions {
   return { width, height, depth };
 }
 
-function getPrimitiveGeometry(shape: Primitive3DShape, bevelRadius: number, knotP = 2, knotQ = 3, tubeRadius = 0.06): THREE.BufferGeometry {
+function getPrimitiveGeometry(shape: Primitive3DShape, bevelRadius: number, knotP = 2, knotQ = 3, tubeRadius = 0.06, geometrySegments?: number): THREE.BufferGeometry {
   switch (shape) {
     case 'roundedCube':
-      return new RoundedBoxGeometry(1.68, 1.68, 1.68, 5, Math.min(0.6, Math.max(0.001, bevelRadius)));
+      // v0.15.03: lean bevel tessellation — geometrySegments maps to
+      // RoundedBox segments (authored default 12 in multi-part sets -> 2,
+      // hero Primitive3D layers at 32 -> 4), so 150 architectural blocks
+      // stop emitting 300k+ triangles on mobile WebGL2.
+      const cubeSeg = Math.max(1, Math.min(5, Math.round((geometrySegments ?? 32) / 8)));
+      return new RoundedBoxGeometry(1.68, 1.68, 1.68, cubeSeg, Math.min(0.6, Math.max(0.001, bevelRadius)));
     case 'sphere': return new THREE.SphereGeometry(0.84, 40, 28);
     case 'cylinder': return new THREE.CylinderGeometry(0.78, 0.78, 1.46, 48, 1, false);
     case 'coin': {
@@ -303,7 +308,35 @@ function acquireGroup3dMaterial(
   input: SurfaceMaterialInput,
   silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'
 ): THREE.Material {
-  const key = `${silhouetteState}|${JSON.stringify(input)}`;
+  // v0.15.03: key on the MATERIAL fields only. Callers pass the whole
+  // resolved part (id/position/scale vary per part), so stringifying the
+  // input object never shared a material across parts — every part minted
+  // its own, and static batching (which buckets by material) could never
+  // fire in production. Deform/custom-shader parts attach per-material
+  // shader state downstream, so they keep private materials.
+  const partLike = input as SurfaceMaterialInput & {
+    deform3d?: StageLayer['deform3d'];
+    customVertexShader?: string;
+    customFragmentShader?: string;
+  };
+  if (isDeformActive(partLike.deform3d) || partLike.customVertexShader || partLike.customFragmentShader) {
+    return createSurfaceMaterial(input, silhouetteState);
+  }
+  const key = `${silhouetteState}|${JSON.stringify({
+    material3d: input.material3d,
+    primitiveColor: input.primitiveColor,
+    opacity: input.opacity,
+    emissiveColor: input.emissiveColor,
+    emissiveIntensity: input.emissiveIntensity,
+    transmission: input.transmission,
+    tipFade: input.tipFade,
+    doubleSided: input.doubleSided,
+    alphaMaskSvgPath: input.alphaMaskSvgPath,
+    surfaceRelief: input.surfaceRelief,
+    surfaceGradient: input.surfaceGradient,
+    surfaceMap: input.surfaceMap,
+    pbr: input.pbr,
+  })}`;
   const hit = group3dMaterialCache.get(key);
   if (hit) return hit;
   const mat = createSurfaceMaterial(input, silhouetteState);
@@ -772,6 +805,13 @@ function text3dFontReadyFlag(layer: StageLayer): string {
  */
 export interface ProceduralForegroundBuildOptions {
   coordinateSpace?: 'stageNormalized' | 'worldMeters';
+  /**
+   * v0.15.03: skip static part batching (per-part meshes stay addressable
+   * for Box3 measurement in tests/tooling). Production builds always batch
+   * — colliders are authored-data-only, never scene queries, so merging
+   * static meshes cannot desync collision from render.
+   */
+  disableStaticBatching?: boolean;
 }
 
 export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame, coordinateSpace?: 'stageNormalized' | 'worldMeters'): string {
@@ -1000,7 +1040,7 @@ function resolveGroup3dPart(
     tubePoints: m.tubePoints,
     tubeRadius: m.tubeRadius ?? (m.primitiveShape === 'torusKnot' ? 0.06 : 0.04),
     tubeTaper: m.tubeTaper ?? 0,
-    geometrySegments: m.geometrySegments ?? 32,
+    geometrySegments: m.geometrySegments ?? (m.primitiveShape === 'roundedCube' ? 12 : 32),
     pointWeight: m.pointWeight,
     text3d: m.text3dString ? { text: m.text3dString, fontFamily: m.text3dFontFamily ?? 'system-ui', fontSize: m.text3dFontSize ?? 120, fontWeight: m.text3dFontWeight ?? 700, letterSpacingEm: m.text3dLetterSpacingEm, fontStyle: m.text3dFontStyle } : undefined,
     csgOperation: m.csgOperation,
@@ -1041,7 +1081,7 @@ function resolveGroup3dPart(
 
 function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry | null {
   if (part.kind === 'Pivot3D') return null;
-  if (part.kind === 'Primitive3D') return getPrimitiveGeometry(part.primitiveShape, part.bevelRadius, part.knotP, part.knotQ, part.tubeRadius);
+  if (part.kind === 'Primitive3D') return getPrimitiveGeometry(part.primitiveShape, part.bevelRadius, part.knotP, part.knotQ, part.tubeRadius, part.geometrySegments);
   const spec: ProceduralGeometrySpec = {
     assembly3d: part.kind,
     geometryPathData: part.geometryPathData,
@@ -1430,11 +1470,14 @@ function buildGroup3dAssembly(
     }
   }
 
-  // v0.15.02: worldMeters keeps authored metres verbatim — no static
-  // batching (merged meshes would erase per-part Box3s) and no 1.6-unit
+  // v0.15.02: worldMeters keeps authored metres verbatim — no 1.6-unit
   // auto-fit / origin re-centring wrapper below. The placement solver owns
   // the uniform worldScaleMeters scale; nothing here double-applies it.
-  if (!worldMeters) batchStaticGroup3dParts(assemblyGroup);
+  // v0.15.03: static batching is back ON for worldMeters too (colliders
+  // derive from authored parts + canonical dims, never scene queries, so
+  // merged meshes cannot desync collision). A 150-part courtyard batched
+  // is ~10-20 draw calls, not 150; measurement builds opt out explicitly.
+  if (!opts?.disableStaticBatching) batchStaticGroup3dParts(assemblyGroup);
   assemblyGroup.updateMatrixWorld(true);
   if (worldMeters) {
     assemblyGroup.userData.m2mWorldMeters = true;
@@ -1466,6 +1509,9 @@ function buildGroup3dAssembly(
 /** Creates a stage/export-identical local group. The caller owns position, scale and camera transform. */
 export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame, opts?: ProceduralForegroundBuildOptions): THREE.Group {
   const root = new THREE.Group();
+  // v0.15.03: the update pass reads this to keep spline offsets in
+  // unscaled world meters on worldMeters beats (see below).
+  if (opts?.coordinateSpace === 'worldMeters') root.userData.m2mCoordinateSpace = 'worldMeters';
   const pivot = new THREE.Group();
   pivot.name = 'procedural-foreground-pivot';
   root.add(pivot);
@@ -1473,7 +1519,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   // separate ShaderMaterial that the bend does not reach, so it would sit in the wrong place.
   let deformApplied = false;
   if (layer.assembly3d === 'Primitive3D') {
-    const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius, layer.knotP, layer.knotQ, layer.tubeRadius);
+    const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius, layer.knotP, layer.knotQ, layer.tubeRadius, layer.geometrySegments);
     if (layer.surfaceGradient) applySurfaceGradientToGeometry(geometry, layer.surfaceGradient);
     const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
     // World engine Phase H + V2: deform3d applies across all Primitive3D shapes, Lathe3D, Tube3D, CSG3D, and Extrude3D.
@@ -1701,9 +1747,22 @@ export function updateProceduralForegroundGroup(
   const walkDriver = layer.walkDriver3d;
   const walkActive = Boolean(walkDriver?.enabled && walkDriver.joints && layer.splinePath3dPoints && layer.splinePath3dPoints.length >= 2);
   if (layer.splinePath3dPoints && layer.splinePath3dPoints.length >= 2) {
+    // v0.15.03: on worldMeters beats spline points are unscaled world
+    // meters — stride arc length measures true meters (metersPerUnit 1)
+    // and the pivot offset is divided by the group scale so the WORLD
+    // contribution equals the authored metres (pre-hotfix the pivot rode
+    // the curve in local units inside the scaled group, shrinking every
+    // path by the layer scale: (-1, 3.1) m rendered as (-0.431, 1.337)).
+    const worldMeters = group.userData.m2mCoordinateSpace === 'worldMeters';
+    const groupScaleX = Math.max(1e-4, group.scale.x || 1);
+    const groupScaleY = Math.max(1e-4, group.scale.y || 1);
+    const dividePivotToWorldMeters = (v: THREE.Vector3): THREE.Vector3 => {
+      if (!worldMeters) return v;
+      return v.set(v.x / groupScaleX, v.y / groupScaleY, v.z / groupScaleX);
+    };
     if (walkActive && walkDriver) {
       const lut = splineArcLutFor(layer.splinePath3dPoints);
-      const metersPerUnit = Math.max(1e-4, group.scale.x || 1);
+      const metersPerUnit = worldMeters ? 1 : groupScaleX;
       const durationSec = Math.max(0.5, layer.splinePath3dDurationSec);
       const kin = evaluateWalkKinematics({
         lut,
@@ -1714,9 +1773,9 @@ export function updateProceduralForegroundGroup(
         settleIdleSec: walkDriver.settleIdleSec ?? 0.25,
         smoothingM: 0.05,
       });
-      pivot.position.copy(kin.position);
-      // Pelvis bob at double frequency, in local units.
-      pivot.position.y += ((walkDriver.pelvisBobM ?? 0.03) * Math.abs(Math.sin(kin.phaseRad)) * kin.moveWeight) / metersPerUnit;
+      pivot.position.copy(dividePivotToWorldMeters(kin.position.clone()));
+      // Pelvis bob at double frequency, in local units (metres -> local).
+      pivot.position.y += ((walkDriver.pelvisBobM ?? 0.03) * Math.abs(Math.sin(kin.phaseRad)) * kin.moveWeight) / (worldMeters ? groupScaleY : metersPerUnit);
       const orient = layer.splinePath3dOrient;
       if (orient && orient.mode !== 'none') {
         const heading = evaluateTangentHeading({
@@ -1740,11 +1799,13 @@ export function updateProceduralForegroundGroup(
         kin.moveWeight,
         walkDriver.legSwingDeg ?? 28,
         walkDriver.armSwingDeg ?? 20,
-        metersPerUnit,
+        // metres->local divisor for accessory bounce (stride metersPerUnit
+        // on legacy; group Y scale on worldMeters so bounce stays in metres)
+        worldMeters ? groupScaleY : metersPerUnit,
       );
     } else {
       const progress = localTimeSec / Math.max(0.5, layer.splinePath3dDurationSec);
-      pivot.position.copy(sampleSplinePath3d(layer.splinePath3dPoints, progress));
+      pivot.position.copy(dividePivotToWorldMeters(sampleSplinePath3d(layer.splinePath3dPoints, progress)));
     }
   } else {
     pivot.position.set(0, 0, 0);
