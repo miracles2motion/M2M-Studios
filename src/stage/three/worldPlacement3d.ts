@@ -23,7 +23,8 @@ import { evaluateWalkKinematics, type ArcLut } from './worldLocomotion3d';
 import { splineArcLutFor } from './proceduralForeground3d';
 
 export interface WorldBeatPrep {
-  floors: WorldAabb[];
+  // ObstacleBox[] (kind/layerId retained) so the sim can lift soleY from tread tops.
+  floors: ObstacleBox[];
   solids: ObstacleBox[];
   byLayer: Map<string, { scale: number; localBox: WorldAabb | null }>;
 }
@@ -39,7 +40,7 @@ export function prepareWorldBeat(beat: BeatNode): WorldBeatPrep {
 }
 
 function buildWorldBeatPrep(beat: BeatNode): WorldBeatPrep {
-  const floors: WorldAabb[] = [];
+  const floors: ObstacleBox[] = [];
   const solids: ObstacleBox[] = [];
   const byLayer = new Map<string, { scale: number; localBox: WorldAabb | null }>();
   for (const layer of beat.layers) {
@@ -61,10 +62,14 @@ function buildWorldBeatPrep(beat: BeatNode): WorldBeatPrep {
 const lutCacheByLayer = new Map<string, ArcLut>();
 function lutFor(layer: StageLayer): ArcLut | null {
   if (!layer.splinePath3dPoints?.length) return null;
-  const hit = lutCacheByLayer.get(layer.id);
+  // v0.15.03: key on id AND the authored points. Keying by id alone served
+  // one layer's path to every later layer sharing the id (cross-document
+  // 'pip' collisions, and stale paths after editing a spline in place).
+  const cacheKey = `${layer.id}|${layer.splinePath3dPoints.map((pt) => `${pt.x},${pt.y},${pt.z}`).join(';')}`;
+  const hit = lutCacheByLayer.get(cacheKey);
   if (hit) return hit;
   const lut = splineArcLutFor(layer.splinePath3dPoints);
-  lutCacheByLayer.set(layer.id, lut);
+  lutCacheByLayer.set(cacheKey, lut);
   if (lutCacheByLayer.size > 32) {
     const oldest = lutCacheByLayer.keys().next().value;
     if (oldest) lutCacheByLayer.delete(oldest);
@@ -72,29 +77,42 @@ function lutFor(layer: StageLayer): ArcLut | null {
   return lut;
 }
 
-/** Authored actor centre (world XZ + spline offset) at time t, local pivot offset included. */
+/**
+ * Authored actor centre (world XZ + spline offset) at time t, local pivot
+ * offset included.
+ *
+ * v0.15.03: on `worldMeters` beats `splinePath3dPoints` coordinates are
+ * ALREADY world meters (offset by `worldPosition`) — pass `unscaled = true`
+ * and they are NEVER multiplied by the layer scale. (Pre-hotfix they were
+ * scaled by `s = worldScaleMeters / authoredHeight`, shrinking every walk
+ * path to e.g. 43% when a 2.90-unit character declared 1.25 m.) Stride arc
+ * length then also measures true world meters. Legacy beats keep the
+ * scaled-local behaviour (`unscaled = false`).
+ */
 export function authoredActorOffsetAt(
   layer: StageLayer,
   scale: number,
   timeSec: number,
+  unscaled = false,
 ): { offsetLocal: [number, number, number]; offsetWorld: [number, number, number] } {
   const lut = lutFor(layer);
   if (!lut) return { offsetLocal: [0, 0, 0], offsetWorld: [0, 0, 0] };
+  const unit = unscaled ? 1 : scale;
   const kin = evaluateWalkKinematics({
     lut,
     durationSec: Math.max(0.5, layer.splinePath3dDurationSec ?? 4),
     timeSec,
     strideLengthM: layer.walkDriver3d?.strideLengthM ?? 1,
-    metersPerUnit: scale,
+    metersPerUnit: unit,
   });
   const yaw = ((layer.rot3dY ?? 0) * Math.PI) / 180;
   const cosY = Math.cos(yaw);
   const sinY = Math.sin(yaw);
-  const lx = kin.position.x * scale;
-  const lz = kin.position.z * scale;
+  const lx = kin.position.x * unit;
+  const lz = kin.position.z * unit;
   return {
     offsetLocal: [kin.position.x, kin.position.y, kin.position.z],
-    offsetWorld: [lx * cosY + lz * sinY, kin.position.y * scale, -lx * sinY + lz * cosY],
+    offsetWorld: [lx * cosY + lz * sinY, kin.position.y * unit, -lx * sinY + lz * cosY],
   };
 }
 
@@ -139,7 +157,8 @@ function actorSim(
   if (hit) return hit;
   const restMinY = localBox?.min[1] ?? 0;
   const sampleAt = (t: number) => {
-    const { offsetWorld, offsetLocal } = authoredActorOffsetAt(layer, scale, t);
+    // v0.15.03: worldMeters splines are unscaled world meters.
+    const { offsetWorld, offsetLocal } = authoredActorOffsetAt(layer, scale, t, beat.coordinateSpace === 'worldMeters');
     const x = origin[0] + offsetWorld[0];
     const z = origin[2] + offsetWorld[2];
     const snap = resolveGroundSnapY({
@@ -148,10 +167,11 @@ function actorSim(
       x,
       z,
       // Pivot-compensated anchor (matches placement below): the pivot
-      // rides the spline at offsetLocal[1], so the snap window is relative
-      // to the pivot base. stepUp/stepDown keep solver defaults (0.5/1.0 m);
-      // actorCollision.stepHeightM governs capsule climb-over instead.
-      anchorY: origin[1] + offsetLocal[1] * scale,
+      // rides the spline at offsetWorld[1], so the snap window is relative
+      // to the pivot base. stepUp/stepDown keep solver defaults (0.5/1.0 m)
+      // for the AUTHORED samples; the sim loop itself re-lifts soleY
+      // continuously from the previous resolved sole (v0.15.03 stair climb).
+      anchorY: origin[1] + offsetWorld[1],
       restMinYLocal: restMinY,
       scale,
       worldFloorY,
@@ -174,7 +194,11 @@ function actorSim(
     radiusM,
     heightM,
     stepHeightM: actor.stepHeightM ?? 0.28,
-    obstacles: prep.solids,
+    // v0.15.03: floors ride along so the sim can lift soleY tread-by-tread
+    // (continuous stair climb) and treat sheer floor faces as blockers.
+    obstacles: [...prep.solids, ...prep.floors],
+    stepDownM: 1.0,
+    groundOffsetM: layer.groundOffsetM ?? 0,
   });
   const sim: CachedActorSim = { samples, resolved };
   actorSimCache.set(key, sim);
@@ -210,38 +234,51 @@ export function resolveActorWorldPlacement(
   const restMinY = localBox?.min[1] ?? 0;
   const origin = layer.worldPosition;
   const worldFloorY = beat.worldFloorY ?? 0;
-  const { offsetWorld, offsetLocal } = authoredActorOffsetAt(layer, scale, timeSec);
+  // v0.15.03: worldMeters spline points are unscaled world meters.
+  const { offsetWorld } = authoredActorOffsetAt(layer, scale, timeSec, beat.coordinateSpace === 'worldMeters');
   const authoredX = origin[0] + offsetWorld[0];
   const authoredZ = origin[2] + offsetWorld[2];
 
   // Collision-corrected actor centre (pure lookup in the cached simulation).
   let resolvedX = authoredX;
   let resolvedZ = authoredZ;
+  let simSoleY: number | null = null;
   const sim = actorSim(layer, beat, prep, scale, localBox, worldFloorY);
   if (sim && sim.resolved.length > 1) {
     const durationSec = Math.max(0.05, beat.durationSec ?? 4);
     const idx = Math.min(sim.resolved.length - 1, Math.max(0, Math.round((timeSec / durationSec) * (sim.resolved.length - 1))));
     resolvedX = sim.resolved[idx].x;
     resolvedZ = sim.resolved[idx].z;
+    simSoleY = sim.resolved[idx].minY;
   }
 
-  const snap = resolveGroundSnapY({
-    mode: layer.groundSnap ?? 'off',
-    floors: prep.floors,
-    x: resolvedX,
-    z: resolvedZ,
-    // The pivot rides the spline at offsetLocal[0]; its anchor base sits at
-    // authored Y + that offset, so step windows compare against the right
-    // world Y (pivot-compensated group origin uses the same base).
-    anchorY: origin[1] + offsetLocal[1] * scale,
-    restMinYLocal: restMinY,
-    scale,
-    worldFloorY,
-    groundOffsetM: layer.groundOffsetM ?? 0,
-  });
-  // Group origin: actor centre minus the pivot's world offset; Y accounts
-  // for the pivot's local spline height so soles sit flush on the surface.
-  const originY = snap.originY - offsetLocal[1] * scale;
+  // v0.15.03: when the collision sim ran, IT owns soleY — it lifts tread by
+  // tread from the previous resolved sole, so a flat authored path climbs a
+  // whole staircase (the authored-anchor snap window only reaches +0.5 m
+  // and fell back to the floor plane mid-stairs). Snap-only actors (no
+  // actorCollision) keep the authored-anchor snap below.
+  let originY: number;
+  if (simSoleY !== null) {
+    originY = simSoleY - restMinY * scale - offsetWorld[1];
+  } else {
+    const snap = resolveGroundSnapY({
+      mode: layer.groundSnap ?? 'off',
+      floors: prep.floors,
+      x: resolvedX,
+      z: resolvedZ,
+      // The pivot rides the spline at offsetWorld[1]; its anchor base sits
+      // at authored Y + that offset, so step windows compare against the
+      // right world Y (pivot-compensated group origin uses the same base).
+      anchorY: origin[1] + offsetWorld[1],
+      restMinYLocal: restMinY,
+      scale,
+      worldFloorY,
+      groundOffsetM: layer.groundOffsetM ?? 0,
+    });
+    // Group origin: actor centre minus the pivot's world offset; Y accounts
+    // for the pivot's local spline height so soles sit flush on the surface.
+    originY = snap.originY - offsetWorld[1];
+  }
   return {
     position: [resolvedX - offsetWorld[0], originY, resolvedZ - offsetWorld[2]],
     scale,
