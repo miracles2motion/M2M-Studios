@@ -253,3 +253,24 @@ describe('v0.14.11 (f) procedural-PBR texture reuse (Watch 153 textures)', () =>
     expect(STAGE_SRC).toContain('releaseProceduralPbrTextures();');
   });
 });
+
+
+describe('v0.15.01 — cold-open Frame 0 excluded from the rolling playback window', () => {
+  it('a 3090 ms cold-open sample never poisons frameMaxMs for later steady frames', () => {
+    const win = createFrameSampleWindow();
+    pushFrameSample(win, 'b1', 3090.2, 120, { coldOpen: true });
+    for (let i = 0; i < 10; i += 1) pushFrameSample(win, 'b1', 11.8);
+    expect(windowFrameMaxMs(win)).toBe(11.8);
+    // Steady 11.8 ms frames after a cold open must not fire the hitch warning.
+    expect(frameBudgetWarnings(30, 11.8, windowFrameMaxMs(win))).not.toContain('3D beat-cut hitch exceeded budget');
+    expect(frameBudgetWarnings(30, 11.8, windowFrameMaxMs(win))).toEqual([]);
+  });
+
+  it('non-cold-open samples still enter the window unchanged', () => {
+    const win = createFrameSampleWindow();
+    pushFrameSample(win, 'b1', 3090.2);
+    expect(windowFrameMaxMs(win)).toBe(3090.2);
+    pushFrameSample(win, 'b1', 11.8, 120, { coldOpen: true });
+    expect(windowFrameMaxMs(win)).toBe(3090.2);
+  });
+});

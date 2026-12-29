@@ -2575,6 +2575,44 @@ export const beatNodeObjectSchema = z.object({
   locked: z.boolean().default(false),
 });
 
+/**
+ * v0.15.01 hotfix — ONE procedural-3D applicability gate for every
+ * procedural-only layer field (`splinePath3dPoints`, `splinePath3dOrient`,
+ * `walkDriver3d`, `actorCollision`, `worldPosition`, `worldScaleMeters`,
+ * `groundSnap`, `groundOffsetM`, `collider`, `colliderPaddingM`).
+ *
+ * A layer qualifies when it is `kind: 'model3d'` AND either its explicit
+ * `assembly3d` is a procedural geometry mode, or it is a *referenced*
+ * model3d layer — a Pack `assetRef` (which omits `assembly3d` by design;
+ * hydration supplies the geometry) or a `thingInstance` — with no
+ * incompatible explicit assembly. `CustomGlb` / `Scene3D` / `ShaderStage3D`
+ * never qualify, even when an `assetRef` rides along (mirrors the
+ * retired-preset guard exemption in `creationPolicy.isRetiredAsset`).
+ */
+const PROCEDURAL_3D_ASSEMBLIES: ReadonlySet<string> = new Set([
+  'Primitive3D', 'VoxelSwarm3D', 'Group3D', 'Extrude3D', 'Sheet3D',
+  'Lathe3D', 'Tube3D', 'CSG3D', 'Text3D', 'ParametricScript3D',
+]);
+const NON_PROCEDURAL_3D_ASSEMBLIES: ReadonlySet<string> = new Set(['CustomGlb', 'Scene3D', 'ShaderStage3D']);
+// Mirrors the layer `assetRef` schema regex (Pack v1 contract).
+const PACK_ASSET_REF_RE = /^[a-z0-9][a-z0-9-]*\/(group3d|char3d|vector|prop3d|component|cutout|environment)\/[a-z0-9][a-z0-9-_]*$/;
+
+export function isProceduralOrReferencedModel3d(
+  layer: Pick<StageLayer, 'kind' | 'assembly3d' | 'assetRef' | 'thingInstance'>,
+): boolean {
+  if (layer.kind !== 'model3d') return false;
+  const assembly = layer.assembly3d;
+  if (assembly !== undefined) {
+    if (PROCEDURAL_3D_ASSEMBLIES.has(assembly)) return true;
+    if (NON_PROCEDURAL_3D_ASSEMBLIES.has(assembly)) return false;
+    // Other explicit assemblies (e.g. Asset3D) fall through to the
+    // referenced-layer branches below.
+  }
+  if (typeof layer.assetRef === 'string' && PACK_ASSET_REF_RE.test(layer.assetRef.trim())) return true;
+  const thingId = layer.thingInstance?.thingId;
+  return typeof thingId === 'string' && thingId.trim().length > 0;
+}
+
 export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
   // Phase 5 rig/path references must resolve inside the same beat and parent chains must be acyclic.
   const ids = new Set(beat.layers.map((layer) => layer.id));
@@ -2599,7 +2637,24 @@ export const beatNodeSchema = beatNodeObjectSchema.superRefine((beat, ctx) => {
     if (layer.pathMotion && !ids.has(layer.pathMotion.pathLayerId)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'pathMotion'], message: `Path-motion layer ${layer.pathMotion.pathLayerId} does not exist in this beat.` });
     // Alien-3D Phase 3: each parametric geometry mode needs its own input.
     if (layer.assembly3d === 'Extrude3D' && !layer.geometryPathData) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'geometryPathData'], message: 'Extrude3D needs geometryPathData (a closed SVG path).' });
-    if (layer.splinePath3dPoints && !(layer.kind === 'model3d' && (layer.assembly3d === 'Primitive3D' || layer.assembly3d === 'VoxelSwarm3D' || layer.assembly3d === 'Extrude3D' || layer.assembly3d === 'Lathe3D' || layer.assembly3d === 'Tube3D' || layer.assembly3d === 'CSG3D' || layer.assembly3d === 'Group3D' || layer.assembly3d === 'ShaderStage3D'))) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'splinePath3dPoints'], message: 'splinePath3dPoints only applies to procedural 3D layers (model3d with Primitive3D, VoxelSwarm3D, Group3D or a parametric geometry mode).' });
+    // v0.15.01 hotfix: every procedural-only field shares the ONE
+    // referenced-or-procedural model3d gate (`isProceduralOrReferencedModel3d`):
+    // Pack assetRef / thingInstance layers qualify without an explicit
+    // assembly3d; CustomGlb/Scene3D/ShaderStage3D never do.
+    if (!isProceduralOrReferencedModel3d(layer)) {
+      const proceduralOnly = (field: string) =>
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, field], message: `${field} only applies to procedural 3D layers (model3d with Primitive3D, VoxelSwarm3D, Group3D or a parametric geometry mode, a Pack assetRef model3d layer, or a thingInstance layer).` });
+      if (layer.splinePath3dPoints) proceduralOnly('splinePath3dPoints');
+      if (layer.splinePath3dOrient) proceduralOnly('splinePath3dOrient');
+      if (layer.walkDriver3d) proceduralOnly('walkDriver3d');
+      if (layer.actorCollision) proceduralOnly('actorCollision');
+      if (layer.worldPosition) proceduralOnly('worldPosition');
+      if (layer.worldScaleMeters !== undefined) proceduralOnly('worldScaleMeters');
+      if (layer.groundOffsetM !== undefined) proceduralOnly('groundOffsetM');
+      if (layer.groundSnap && layer.groundSnap !== 'off') proceduralOnly('groundSnap');
+      if (layer.collider && layer.collider !== 'none') proceduralOnly('collider');
+      if (layer.colliderPaddingM !== undefined) proceduralOnly('colliderPaddingM');
+    }
     if (layer.assembly3d === 'Group3D' && (!layer.parts3d || layer.parts3d.length === 0)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'parts3d'], message: 'Group3D needs at least one part in parts3d.' });
     if (layer.assembly3d === 'Lathe3D' && !layer.latheProfile) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'latheProfile'], message: 'Lathe3D needs latheProfile points.' });
     if (layer.assembly3d === 'CSG3D' && !layer.csgOperation) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['layers', layer.id, 'csgOperation'], message: 'CSG3D needs csgOperation: union, subtract or intersect.' });

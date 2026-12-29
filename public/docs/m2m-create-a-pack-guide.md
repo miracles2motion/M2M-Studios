@@ -1,6 +1,6 @@
 # M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.15.00 · Pack v1 authoring · State this version first.
+Guide version: v0.15.01 · Pack v1 authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a `.pack.md` file (or `.zip` bundle) and click **`+ Import Skill / Pack`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -135,6 +135,42 @@ Discriminated union on `kind`. Every asset shares `id`, `name`, `description`, `
 - `walkJoints`: name the leg/arm/head parts (`legL`/`legR` required; `armL?`/`armR?`/`head?`/`accessoryBounce?` optional; `strideLengthM` default 1.1). On hydration into a film layer they **auto-wire** a `walkDriver3d` (joints + stride inherited), giving stride-locked gait on any `splinePath3d` — phase = 2π·s(t)/stride from the same arc-length LUT as position/heading, so feet never skate and stopping settles to rest (film project-json spec §14.2). A film layer may still override `walkDriver3d` explicitly.
 - `worldScaleMeters` (optional, 0.01–1000): declare the asset's resting height in meters. Film layers inheriting a Pack `group3d` asset inherit it automatically, so characters land at true scale on `worldMeters` beats (film spec §14.1). Author assets in meters when you can; declare it when you can't.
 - Colliders for environment sets: mark ground parts `collider: "floor"` and blockers `collider: "solid"` (optional `colliderPaddingM` 0–2) in part payloads. Actors placed with `groundSnap: "surfaceRaycast"` then stand flush on your floors and terraces, and `actorCollision` (`warn` | `stop` | `slide`) keeps them out of your walls — pre-flight hits are reported in export `diagnostics.actorCollisions[]` (film spec §14.3).
+
+### Film usage: a world-metres walker on a Pack character (v0.15.01)
+
+A Pack `assetRef` `model3d` layer omits `assembly3d` entirely — hydration supplies the geometry — yet the full procedural field set still applies: spline path, tangent orientation, stride-locked walk driver, raycast grounding and actor collision all ride the layer (project-json spec §14). This film imports exactly as written:
+
+```json
+{
+  "title": "World-Meters Walker",
+  "packDependencies": [{ "packId": "deskbot-studio", "packName": "Deskbot Studio", "minRevision": 1 }],
+  "beats": [
+    {
+      "id": "beat-1",
+      "role": "hook",
+      "durationSec": 6,
+      "coordinateSpace": "worldMeters",
+      "worldFloorY": 0,
+      "layers": [
+        {
+          "id": "walker",
+          "kind": "model3d",
+          "assetRef": "deskbot-studio/group3d/deskbot_mk1",
+          "worldPosition": [0, 0, 0],
+          "groundSnap": "surfaceRaycast",
+          "splinePath3dPoints": [{ "x": 0, "y": 0, "z": -2.5 }, { "x": 0, "y": 0, "z": 2.5 }],
+          "splinePath3dDurationSec": 6,
+          "splinePath3dOrient": { "mode": "tangentY" },
+          "walkDriver3d": { "enabled": true },
+          "actorCollision": { "mode": "warn" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+With the pack installed, `walkJoints` auto-wire the gait and `worldScaleMeters` lands the character at true scale; without it, the layer renders as a Smart Placeholder and the procedural fields simply wait for hydration.
 
 ## 7. A full worked example
 

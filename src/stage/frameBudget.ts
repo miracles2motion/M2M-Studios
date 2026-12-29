@@ -59,13 +59,19 @@ export function pushFrameSample(
   win: FrameSampleWindow,
   beatId: string | null | undefined,
   frameMs: number,
-  windowSize: number = FRAME_SAMPLE_WINDOW_SIZE
+  windowSize: number = FRAME_SAMPLE_WINDOW_SIZE,
+  opts: { coldOpen?: boolean } = {}
 ): void {
   const key = beatId ?? null;
   if (win.beatId !== key) {
     win.beatId = key;
     win.samples = [];
   }
+  // v0.15.01: cold-open Frame 0 is compile/PMREM warm-up, not playback —
+  // it must never enter the rolling window (a 3090 ms cold open otherwise
+  // poisons `frameMaxMs` for the next ~120 samples and fires false
+  // beat-cut hitch warnings on healthy steady frames).
+  if (opts.coldOpen) return;
   if (Number.isFinite(frameMs)) win.samples.push(frameMs);
   while (win.samples.length > windowSize) win.samples.shift();
 }
