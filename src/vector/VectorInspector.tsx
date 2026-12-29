@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useStudioStore } from '../store/studioStore';
-import { vectorPaintSchema, type StageLayer, type VectorPaint } from '../types/motionDoc';
+import { vectorPaintSchema, type MeshGradientSpec, type StageLayer, type VectorBrush, type VectorPaint, type VectorStrokeProfile } from '../types/motionDoc';
 import { listVectorNodes, parseVectorViewBox } from './pathEditing';
 import { vectorPathError } from './pathValidation';
 import { vectorPath, vectorGradientPoints } from './vectorScene';
@@ -123,6 +123,96 @@ export function VectorViewBoxField({ layer }: { layer: StageLayer }) {
   );
 }
 
+/* v0.16.0: Coons mesh-gradient paint controls. Resizing resamples node
+   colours by nearest node so authored colours survive grid changes. */
+function defaultMeshSpec(cols: number, rows: number, from: string, to: string): MeshGradientSpec {
+  const nodes: MeshGradientSpec['nodes'] = [];
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const u = cols === 1 ? 0.5 : c / (cols - 1);
+      const v = rows === 1 ? 0.5 : r / (rows - 1);
+      nodes.push({ u, v, color: u + v < 1 ? from : to, opacity: 1 });
+    }
+  return { cols, rows, nodes, colorSpace: 'oklab', interpolation: 'bicubic' };
+}
+
+function MeshPaintControls({
+  label,
+  paint,
+  onChange,
+}: {
+  label: string;
+  paint: VectorPaint;
+  onChange: (paint: VectorPaint) => void;
+}) {
+  const spec = paint.meshGradient;
+  if (!spec) return null;
+  const setSpec = (next: MeshGradientSpec) => onChange({ ...paint, kind: 'meshGradient', meshGradient: next });
+  const resize = (cols: number, rows: number) => {
+    const nodes: MeshGradientSpec['nodes'] = [];
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const u = cols === 1 ? 0.5 : c / (cols - 1);
+        const v = rows === 1 ? 0.5 : r / (rows - 1);
+        let best = spec.nodes[0] ?? { u, v, color: paint.color, opacity: 1 };
+        let bd = Infinity;
+        for (const n of spec.nodes) {
+          const d = (n.u - u) ** 2 + (n.v - v) ** 2;
+          if (d < bd) { bd = d; best = n; }
+        }
+        nodes.push({ u, v, color: best.color, opacity: best.opacity });
+      }
+    setSpec({ ...spec, cols, rows, nodes });
+  };
+  return (
+    <div className="m2m-vector-stack">
+      <div className="m2m-vector-grid">
+        <label className="m2m-vector-field">
+          <span>{label} Mesh Columns</span>
+          <select className="m2m-input" aria-label={`${label} Mesh Columns`} value={spec.cols} onChange={(e) => resize(Number(e.target.value), spec.rows)}>
+            {[2, 3, 4, 5, 6].map((n) => (<option key={n} value={n}>{n}</option>))}
+          </select>
+        </label>
+        <label className="m2m-vector-field">
+          <span>{label} Mesh Rows</span>
+          <select className="m2m-input" aria-label={`${label} Mesh Rows`} value={spec.rows} onChange={(e) => resize(spec.cols, Number(e.target.value))}>
+            {[2, 3, 4, 5, 6].map((n) => (<option key={n} value={n}>{n}</option>))}
+          </select>
+        </label>
+        <label className="m2m-vector-field">
+          <span>{label} Mesh Colour Space</span>
+          <select className="m2m-input" aria-label={`${label} Mesh Colour Space`} value={spec.colorSpace} onChange={(e) => setSpec({ ...spec, colorSpace: e.target.value as MeshGradientSpec['colorSpace'] })}>
+            <option value="oklab">OKLab</option>
+            <option value="srgb">sRGB</option>
+          </select>
+        </label>
+        <label className="m2m-vector-field">
+          <span>{label} Mesh Interpolation</span>
+          <select className="m2m-input" aria-label={`${label} Mesh Interpolation`} value={spec.interpolation} onChange={(e) => setSpec({ ...spec, interpolation: e.target.value as MeshGradientSpec['interpolation'] })}>
+            <option value="bicubic">Bicubic</option>
+            <option value="bilinear">Bilinear</option>
+          </select>
+        </label>
+      </div>
+      <div className="m2m-vector-grid" style={{ gridTemplateColumns: `repeat(${spec.cols}, 1fr)` }}>
+        {spec.nodes.map((node, i) => (
+          <label key={i} className="m2m-vector-field">
+            <span className="m2m-sr-only">
+              {label} mesh node {i + 1} colour
+            </span>
+            <input
+              aria-label={`${label} mesh node ${i + 1} colour`}
+              type="color"
+              value={/^#[\da-f]{6}$/i.test(node.color) ? node.color : '#ffffff'}
+              onChange={(e) => setSpec({ ...spec, nodes: spec.nodes.map((n, j) => (j === i ? { ...n, color: e.target.value } : n)) })}
+            />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function PaintDetail({
   label,
   paint,
@@ -172,7 +262,9 @@ function PaintDetail({
         step={0.01}
         onChange={(opacity) => onChange({ ...paint, opacity })}
       />
-      {gradient && (
+      {gradient && paint.kind === 'meshGradient' && paint.meshGradient ? (
+        <MeshPaintControls label={label} paint={paint} onChange={onChange} />
+      ) : gradient && (
         <>
           <VectorNumber
             label={`${label} Gradient Angle`}
@@ -288,6 +380,13 @@ export function VectorInspector({ layer }: { layer: StageLayer }) {
     execute(operation, options);
   const paint = target === 'fill' ? layer.vectorFill : layer.vectorStroke;
   const box = parseVectorViewBox(layer.vectorViewBox);
+  /* v0.16.0 Living Ink: stroke-profile + brush authoring helpers. */
+  const strokeProfile = layer.vectorStrokeProfile;
+  const setStrokeProfile = (patch: Partial<VectorStrokeProfile>) =>
+    update('Edited stroke profile', { vectorStrokeProfile: { ...strokeProfile!, ...patch } });
+  const vectorBrush = layer.vectorBrush;
+  const setVectorBrush = (patch: Partial<VectorBrush>) =>
+    update('Edited vector brush', { vectorBrush: { ...vectorBrush!, ...patch } });
   return (
     <section className="m2m-vector-panel" aria-label="Vector Authoring Workbench">
       <div className="m2m-vector-section-title">
@@ -595,6 +694,161 @@ export function VectorInspector({ layer }: { layer: StageLayer }) {
           >
             Drag Gradient Handles
           </button>
+          <button
+            type="button"
+            className="m2m-btn"
+            aria-pressed={paint.kind === 'meshGradient'}
+            onClick={() =>
+              update(
+                'Set mesh gradient',
+                target === 'fill'
+                  ? { vectorFill: { ...paint, kind: 'meshGradient', meshGradient: defaultMeshSpec(3, 3, paint.color, paint.secondaryColor) } }
+                  : { vectorStroke: { ...paint, kind: 'meshGradient', meshGradient: defaultMeshSpec(3, 3, paint.color, paint.secondaryColor) } },
+              )
+            }
+          >
+            Use Mesh Gradient Grid
+          </button>
+        </details>
+        <details>
+          <summary>Stroke Profile &amp; Brush (Living Ink)</summary>
+          <div className="m2m-vector-stack">
+            <label className="m2m-vector-field">
+              <span>Stroke Width Profile</span>
+              <select
+                className="m2m-input"
+                aria-label="Stroke Width Profile"
+                value={strokeProfile?.kind ?? ''}
+                onChange={(e) => {
+                  const kind = e.target.value;
+                  if (!kind) update('Cleared stroke profile', { vectorStrokeProfile: undefined });
+                  else
+                    update('Set stroke profile', {
+                      vectorStrokeProfile: {
+                        kind: kind as VectorStrokeProfile['kind'],
+                        minWidthRatio: 0.08,
+                        maxWidthRatio: 1,
+                        taperPower: 1.2,
+                        nibAngleDeg: 35,
+                        samplesPerSegment: 12,
+                        miterLimitRatio: 2.5,
+                        trimRemapPressure: true,
+                        pressureStops:
+                          kind === 'pressureCurve'
+                            ? [
+                                { t: 0, widthRatio: 0.25 },
+                                { t: 0.5, widthRatio: 1 },
+                                { t: 1, widthRatio: 0.25 },
+                              ]
+                            : strokeProfile?.pressureStops,
+                      },
+                    });
+                }}
+              >
+                <option value="">Legacy constant width</option>
+                <option value="taperBoth">Taper both ends</option>
+                <option value="taperStart">Taper start</option>
+                <option value="taperEnd">Taper end</option>
+                <option value="calligraphic">Calligraphic nib</option>
+                <option value="pressureCurve">Pressure curve</option>
+              </select>
+            </label>
+            {strokeProfile && strokeProfile.kind !== 'uniform' && (
+              <>
+                <div className="m2m-vector-grid">
+                  <VectorNumber label="Min Width Ratio" value={strokeProfile.minWidthRatio} min={0} max={1} step={0.01} onChange={(v) => setStrokeProfile({ minWidthRatio: v })} />
+                  <VectorNumber label="Max Width Ratio" value={strokeProfile.maxWidthRatio} min={0.1} max={4} step={0.05} onChange={(v) => setStrokeProfile({ maxWidthRatio: v })} />
+                  <VectorNumber label="Taper Power" value={strokeProfile.taperPower} min={0.3} max={4} step={0.05} onChange={(v) => setStrokeProfile({ taperPower: v })} />
+                  <VectorNumber label="Samples / Segment" value={strokeProfile.samplesPerSegment} min={4} max={32} step={1} onChange={(v) => setStrokeProfile({ samplesPerSegment: Math.round(v) })} />
+                  <VectorNumber label="Miter Limit Ratio" value={strokeProfile.miterLimitRatio} min={1} max={6} step={0.1} onChange={(v) => setStrokeProfile({ miterLimitRatio: v })} />
+                  {strokeProfile.kind === 'calligraphic' && (
+                    <VectorNumber label="Nib Angle (deg)" value={strokeProfile.nibAngleDeg} min={-180} max={180} step={1} onChange={(v) => setStrokeProfile({ nibAngleDeg: v })} />
+                  )}
+                </div>
+                <label className="m2m-vector-field">
+                  <span>Remap Pressure Across Trim</span>
+                  <input
+                    aria-label="Remap Pressure Across Trim"
+                    type="checkbox"
+                    checked={strokeProfile.trimRemapPressure}
+                    onChange={(e) => setStrokeProfile({ trimRemapPressure: e.target.checked })}
+                  />
+                </label>
+                {strokeProfile.kind === 'pressureCurve' && (
+                  <>
+                    {(strokeProfile.pressureStops ?? []).map((stop, i) => (
+                      <div className="m2m-vector-stop" key={i}>
+                        <VectorNumber
+                          label={`Pressure Stop ${i + 1} At`}
+                          value={stop.t}
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          onChange={(t) => setStrokeProfile({ pressureStops: (strokeProfile.pressureStops ?? []).map((s, j) => (j === i ? { ...s, t } : s)) })}
+                        />
+                        <VectorNumber
+                          label={`Pressure Stop ${i + 1} Width`}
+                          value={stop.widthRatio}
+                          min={0}
+                          max={4}
+                          step={0.05}
+                          onChange={(widthRatio) => setStrokeProfile({ pressureStops: (strokeProfile.pressureStops ?? []).map((s, j) => (j === i ? { ...s, widthRatio } : s)) })}
+                        />
+                        <button
+                          type="button"
+                          className="m2m-btn"
+                          aria-label={`Remove pressure stop ${i + 1}`}
+                          disabled={(strokeProfile.pressureStops?.length ?? 0) <= 2}
+                          onClick={() => setStrokeProfile({ pressureStops: (strokeProfile.pressureStops ?? []).filter((_, j) => j !== i) })}
+                        >
+                          x
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="m2m-btn"
+                      disabled={(strokeProfile.pressureStops?.length ?? 0) >= 24}
+                      onClick={() =>
+                        setStrokeProfile({
+                          pressureStops: [...(strokeProfile.pressureStops ?? []), { t: 0.5, widthRatio: 0.6 }].sort((a, b) => a.t - b.t),
+                        })
+                      }
+                    >
+                      Add Pressure Stop
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+            <label className="m2m-vector-field">
+              <span>Brush Texture</span>
+              <select
+                className="m2m-input"
+                aria-label="Brush Texture"
+                value={vectorBrush?.kind ?? ''}
+                onChange={(e) => {
+                  const kind = e.target.value;
+                  if (!kind) update('Cleared vector brush', { vectorBrush: undefined });
+                  else update('Set vector brush', { vectorBrush: { kind: kind as VectorBrush['kind'], grainAmount: 0.35, grainScale: 2, edgeFeatherPx: 0, grainSeed: 1, boilFps: 0 } });
+                }}
+              >
+                <option value="">Legacy clean ink</option>
+                <option value="dryCharcoal">Dry charcoal</option>
+                <option value="softAirbrush">Soft airbrush</option>
+                <option value="risographEdge">Risograph edge</option>
+              </select>
+            </label>
+            {vectorBrush && vectorBrush.kind !== 'cleanInk' && (
+              <div className="m2m-vector-grid">
+                <VectorNumber label="Grain Amount" value={vectorBrush.grainAmount} min={0} max={1} step={0.01} onChange={(v) => setVectorBrush({ grainAmount: v })} />
+                <VectorNumber label="Grain Scale" value={vectorBrush.grainScale} min={0.5} max={8} step={0.1} onChange={(v) => setVectorBrush({ grainScale: v })} />
+                <VectorNumber label="Edge Feather (px)" value={vectorBrush.edgeFeatherPx} min={0} max={12} step={0.5} onChange={(v) => setVectorBrush({ edgeFeatherPx: v })} />
+                <VectorNumber label="Grain Seed" value={vectorBrush.grainSeed} min={0} max={999999} step={1} onChange={(v) => setVectorBrush({ grainSeed: Math.round(v) })} />
+                <VectorNumber label="Boil FPS (0=static)" value={vectorBrush.boilFps} min={0} max={24} step={0.5} onChange={(v) => setVectorBrush({ boilFps: v })} />
+              </div>
+            )}
+          </div>
         </details>
         <details open>
           <summary>Masks and Clipping</summary>

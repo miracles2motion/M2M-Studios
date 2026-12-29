@@ -3,7 +3,17 @@ import type { StageLayer, VectorPaint } from '../types/motionDoc';
 import { compoundVectorPaths, createVectorGeometry, parseVectorViewBox, pointsToCubicSvgPath } from './pathEditing';
 import type { VectorPoint } from './pathEditing';
 import { MAX_VECTOR_NODES, MAX_VECTOR_PATH_LENGTH } from './pathValidation';
-import { cssToOklab, mixOklab, oklabToCss } from './oklab';
+import { cssToOklab, mixOklab, oklabToCss, srgbToHex } from './oklab';
+import { expandStrokeProfilePath } from './strokeProfileExpand';
+import {
+  evaluateMeshGradient,
+  getMeshGradientTile,
+  meshGradientCacheKey,
+  meshGradientWorkingNodes,
+} from './meshGradientEval';
+import { applyBrushToPixels, brushBoilStep } from './vectorBrushPass';
+import { getCompositor25dPool } from '../stage/compositor25d/Compositor25dPool';
+import type { MeshGradientSpec } from '../types/motionDoc';
 import { applyVectorModifiers, liveBlendGhostFills, liveBlendGhosts, liveBlendTargetColor } from './vectorModifiers';
 import {
   applyNodeKeys,
@@ -19,6 +29,63 @@ import {
   vectorPath,
   vectorRenderPath,
 } from './vectorScene';
+
+/* v0.16.0: shared mesh-gradient tile canvases. The pooled WebGL2
+   compositor renders the tile when a context is live; otherwise the CPU
+   evaluator rasterizes the identical math. Null = no canvas available
+   (headless) — callers fall back to the gradient's mid colour. */
+const meshTileCanvasCache = new Map<string, HTMLCanvasElement>();
+
+function meshGradientTileCanvas(spec: MeshGradientSpec): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = meshGradientCacheKey(spec, 256);
+  const hit = meshTileCanvasCache.get(key);
+  if (hit) return hit;
+  try {
+    const { grid, tile } = getMeshGradientTile(spec, 256);
+    const canvas = document.createElement('canvas');
+    let glOk = false;
+    try {
+      glOk = getCompositor25dPool().tryDrawMeshGradient(grid, spec.interpolation, 256, canvas);
+    } catch {
+      glOk = false;
+    }
+    if (!glOk) {
+      const tctx = canvas.getContext('2d');
+      if (!tctx) return null;
+      canvas.width = tile.width;
+      canvas.height = tile.height;
+      const img = tctx.createImageData(tile.width, tile.height);
+      img.data.set(tile.data);
+      tctx.putImageData(img, 0, 0);
+    }
+    meshTileCanvasCache.set(key, canvas);
+    if (meshTileCanvasCache.size > 6) {
+      const oldest = meshTileCanvasCache.keys().next().value;
+      if (oldest) meshTileCanvasCache.delete(oldest);
+    }
+    return canvas;
+  } catch {
+    return null;
+  }
+}
+
+function meshGradientTileDataUrl(spec: MeshGradientSpec): string | null {
+  const canvas = meshGradientTileCanvas(spec);
+  if (!canvas) return null;
+  try {
+    return canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+}
+
+/** Flat fallback colour (gradient centre) when no tile raster is available. */
+function meshGradientMidColor(spec: MeshGradientSpec): string {
+  const grid = meshGradientWorkingNodes(spec);
+  const c = evaluateMeshGradient(grid, spec.interpolation, 0.5, 0.5);
+  return srgbToHex({ r: c.r, g: c.g, b: c.b });
+}
 
 export const escapeSvg = (value: unknown): string =>
   String(value ?? '').replace(
@@ -316,6 +383,13 @@ export function vectorSvgMarkup(
   if (!path) return '';
   const b = parseVectorViewBox(layer.vectorViewBox);
   const gradient = (paint: VectorPaint, name: string, forcedColor?: string) => {
+    /* v0.16.0: mesh gradients rasterize to a pattern tile (WebGL2 fast path
+       or the deterministic CPU evaluator — same math either way). */
+    if (paint.kind === 'meshGradient' && paint.meshGradient) {
+      const href = meshGradientTileDataUrl(paint.meshGradient);
+      if (!href) return '';
+      return `<pattern id="${id}-${name}" patternUnits="userSpaceOnUse" x="${b.minX}" y="${b.minY}" width="${b.width}" height="${b.height}"><image href="${href}" x="${b.minX}" y="${b.minY}" width="${b.width}" height="${b.height}" preserveAspectRatio="none"/></pattern>`;
+    }
     if (!paint.kind.endsWith('Gradient') || paint.kind === 'conicGradient') return '';
     const p = vectorGradientPoints(paint, layer.vectorViewBox);
     // Phase B (R3.5): stops can sweep and fade across the beat.
@@ -332,11 +406,15 @@ export function vectorSvgMarkup(
   const paintValue = (paint: VectorPaint, name: string, forcedColor?: string) =>
     paint.kind === 'none' || paint.color === 'none'
       ? 'none'
-      : paint.kind === 'conicGradient'
-        ? escapeSvg(forcedColor ?? resolveVectorColor(conicFallbackColor(paint), fallbackColor))
-        : paint.kind.endsWith('Gradient')
+      : paint.kind === 'meshGradient'
+        ? paint.meshGradient && meshGradientTileDataUrl(paint.meshGradient)
           ? `url(#${id}-${name})`
-          : escapeSvg(forcedColor ?? resolveVectorColor(paint.color, fallbackColor));
+          : escapeSvg(paint.meshGradient ? meshGradientMidColor(paint.meshGradient) : resolveVectorColor(paint.color, fallbackColor))
+        : paint.kind === 'conicGradient'
+          ? escapeSvg(forcedColor ?? resolveVectorColor(conicFallbackColor(paint), fallbackColor))
+          : paint.kind.endsWith('Gradient')
+            ? `url(#${id}-${name})`
+            : escapeSvg(forcedColor ?? resolveVectorColor(paint.color, fallbackColor));
   const masked = Boolean(layer.vectorClipPathData && layer.vectorMaskMode !== 'none');
   const maskColor =
     layer.vectorMaskMode === 'luminance'
@@ -379,6 +457,15 @@ export function vectorSvgMarkup(
     layer.vectorStrokeWidth > 0;
   const taperOutline =
     strokeTaper !== 'none' && strokeVisible ? taperedStrokeOutline(path, layer.vectorStrokeWidth, strokeTaper) : '';
+  /* v0.16.0: a non-uniform vectorStrokeProfile wins over legacy strokeTaper.
+     The ribbon bakes trim into the outline, so dash no longer applies
+     (same rule as legacy tapered outlines). Empty ribbon -> legacy taper. */
+  const strokeProfile =
+    layer.vectorStrokeProfile && layer.vectorStrokeProfile.kind !== 'uniform' ? layer.vectorStrokeProfile : null;
+  const effectiveOutline =
+    (strokeProfile && strokeVisible
+      ? expandStrokeProfilePath(path, layer.vectorStrokeWidth, strokeProfile, layer.vectorTrimStart, layer.vectorTrimEnd)
+      : '') || taperOutline;
   /* Phase 6 (C1b): appearance stacks + live paint effects. `vectorFills[]` /
      `vectorStrokes[]` render bottom-to-top (index 0 first) with per-entry
      opacity; absent/empty arrays keep the legacy single-paint path exactly.
@@ -407,7 +494,7 @@ export function vectorSvgMarkup(
             : ''
         }</filter>`;
   const fxAttr = fxDef ? ` filter="url(#${id}-fx)"` : '';
-  const taperDrawn = taperOutline !== '' && !stacked;
+  const taperDrawn = effectiveOutline !== '' && !stacked;
   /* Phase 6 (C1b): conic fills render as shared sampled wedges (no native
      SVG conic). liveBlend ghosts force solid fills and bypass conic. */
   const fillConicSegs =
@@ -443,7 +530,7 @@ export function vectorSvgMarkup(
     /* The taper outline is built from the combined render path, so one
        filled outline covers every ghost/copy with the same transform. */
     const taperFor = () =>
-      `<path d="${escapeSvg(taperOutline)}"${effect}${fxAttr} fill="${paintValue(layer.vectorStroke, 'stroke')}" fill-opacity="${layer.vectorStroke.opacity * opacity}" fill-rule="${layer.vectorFillRule}" stroke="none" transform="${tr}"/>`;
+      `<path d="${escapeSvg(effectiveOutline)}"${effect}${fxAttr} fill="${paintValue(layer.vectorStroke, 'stroke')}" fill-opacity="${layer.vectorStroke.opacity * opacity}" fill-rule="${layer.vectorFillRule}" stroke="none" transform="${tr}"/>`;
     const taperSuffix = taperDrawn ? taperFor() : '';
     /* Phase 6 (C1b): stacked appearance — fills bottom-to-top, then
        strokes bottom-to-top, each entry carrying its own paint + opacity.
@@ -480,7 +567,38 @@ export function vectorSvgMarkup(
     if (!overlay) return ghostFor(path) + conicSuffix + taperSuffix;
     return overlay.paths.map((ghost, g) => ghostFor(ghost, overlay.fills[g])).join('') + taperSuffix;
   }).join('');
-  return `<defs>${fills.map((entry, fi) => gradient(entry, fillDefName(fi))).join('')}${strokes.map((entry, si) => gradient(entry, strokeDefName(si))).join('')}${gradient(layer.vectorMaskPaint, 'mask-paint', maskColor)}${fxDef}${mask}</defs>${copies}`;
+  /* v0.16.0: deterministic brush grain on Stage via a seeded SVG filter
+     (the Canvas2D/MP4 path runs the exact pixel pass in vectorBrushPass;
+     this is the documented live-SVG approximation sharing seed/boil). */
+  const vectorBrush =
+    layer.vectorBrush && layer.vectorBrush.kind !== 'cleanInk' && layer.vectorBrush.grainAmount > 0 ? layer.vectorBrush : null;
+  const brushDef = !vectorBrush
+    ? ''
+    : (() => {
+        const boilStep = brushBoilStep(vectorBrush, timeSec);
+        const seed = Math.abs((vectorBrush.grainSeed + boilStep * 7919) % 99991);
+        const amt = vectorBrush.grainAmount;
+        const freq = Math.max(0.001, (vectorBrush.grainScale * 0.02 * (100 / Math.max(1, b.width)))).toFixed(4);
+        const turb = `<feTurbulence type="fractalNoise" baseFrequency="${freq}" numOctaves="2" seed="${seed}" stitchTiles="stitch" result="n"/>`;
+        const wrap = (inner: string) => `<filter id="${id}-brush" x="-8%" y="-8%" width="116%" height="116%">${inner}</filter>`;
+        if (vectorBrush.kind === 'softAirbrush') {
+          const std = Math.min(5, Math.max(0, (vectorBrush.edgeFeatherPx * b.width) / 800)).toFixed(2);
+          const stipple = 1 - amt * 0.35;
+          return wrap(
+            `<feGaussianBlur in="SourceGraphic" stdDeviation="${std}" result="b"/>${turb}<feColorMatrix in="n" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${stipple.toFixed(3)} ${stipple.toFixed(3)} ${stipple.toFixed(3)} 0 -0.2" result="g"/>` +
+              `<feComposite in="b" in2="g" operator="in"/>`,
+          );
+        }
+        if (vectorBrush.kind === 'risographEdge') {
+          return wrap(
+            `${turb}<feDisplacementMap in="SourceGraphic" in2="n" scale="${(amt * 7).toFixed(2)}" result="d"/><feColorMatrix in="d" type="saturate" values="1.5" result="s"/><feComponentTransfer in="s"><feFuncA type="linear" slope="${(1 - amt * 0.4).toFixed(3)}" intercept="${(amt * 0.06).toFixed(3)}"/></feComponentTransfer>`,
+          );
+        }
+        return wrap(
+          `${turb}<feDisplacementMap in="SourceGraphic" in2="n" scale="${(amt * 5).toFixed(2)}" result="d"/><feComponentTransfer in="d"><feFuncA type="linear" slope="${(1 - amt * 0.45).toFixed(3)}" intercept="${(amt * 0.08).toFixed(3)}"/></feComponentTransfer>`,
+        );
+      })();
+  return `<defs>${fills.map((entry, fi) => gradient(entry, fillDefName(fi))).join('')}${strokes.map((entry, si) => gradient(entry, strokeDefName(si))).join('')}${gradient(layer.vectorMaskPaint, 'mask-paint', maskColor)}${fxDef}${brushDef}${mask}</defs>${brushDef ? `<g filter="url(#${id}-brush)">${copies}</g>` : copies}`;
 }
 
 function colorWithAlpha(
@@ -519,7 +637,7 @@ function canvasPaint(
   fallback: string,
   mask = false,
   progress = 1
-): string | CanvasGradient {
+): string | CanvasGradient | CanvasPattern {
   if (paint.kind === 'none' || paint.color === 'none') return 'transparent';
   const color = (value: string, opacity = 1) =>
     colorWithAlpha(ctx, mask ? '#FFFFFF' : value, opacity, fallback);
@@ -527,6 +645,28 @@ function canvasPaint(
      in both renderers (fills render sampled wedges instead). */
   if (paint.kind === 'conicGradient') return color(conicFallbackColor(paint), paint.opacity);
   if (paint.kind === 'solid') return color(paint.color);
+  /* v0.16.0: mesh-gradient tile pattern clipped by the caller's path fill.
+     Pattern space is the paint-time user space (viewBox units), so the tile
+     maps [0,1]² onto the viewBox bbox exactly like the SVG pattern. */
+  if (paint.kind === 'meshGradient' && paint.meshGradient) {
+    const tileCanvas = meshGradientTileCanvas(paint.meshGradient);
+    if (tileCanvas) {
+      try {
+        const pattern = ctx.createPattern(tileCanvas, 'no-repeat');
+        if (pattern && typeof DOMMatrix !== 'undefined') {
+          const pb = parseVectorViewBox(viewBox);
+          const m = new DOMMatrix();
+          m.translate(pb.minX, pb.minY);
+          m.scale(pb.width / tileCanvas.width, pb.height / tileCanvas.height);
+          pattern.setTransform(m);
+          return pattern;
+        }
+      } catch {
+        /* fall through to the flat mid colour */
+      }
+    }
+    return color(meshGradientMidColor(paint.meshGradient), paint.opacity);
+  }
   const p = vectorGradientPoints(paint, viewBox);
   const gradient =
     paint.kind === 'radialGradient'
@@ -537,7 +677,66 @@ function canvasPaint(
   return gradient;
 }
 
+const brushScratch = { canvas: null as HTMLCanvasElement | null };
+
+function brushScratchCanvas(widthPx: number, heightPx: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (!brushScratch.canvas) brushScratch.canvas = document.createElement('canvas');
+  const canvas = brushScratch.canvas;
+  if (canvas.width !== widthPx) canvas.width = widthPx;
+  if (canvas.height !== heightPx) canvas.height = heightPx;
+  return canvas;
+}
+
+/**
+ * v0.16.0: public canvas painter. With an active vectorBrush (non-cleanInk)
+ * the layer rasterizes into a pooled scratch canvas, the deterministic
+ * pixel grain pass runs, and the result blits back under the caller's CTM —
+ * the exact Canvas2D fallback of the spec's brush evaluator. cleanInk (or
+ * any failure) paints directly, byte-identical to legacy.
+ */
 export function paintVectorCanvas(
+  ctx: CanvasRenderingContext2D,
+  layer: StageLayer,
+  width: number,
+  height: number,
+  progress: number,
+  fallbackColor = '#FFFFFF',
+  timeSec = 0,
+  layerScale?: number
+): void {
+  const brush = layer.vectorBrush;
+  if (!brush || brush.kind === 'cleanInk' || brush.grainAmount <= 0 || !(width > 0) || !(height > 0)) {
+    paintVectorCanvasInner(ctx, layer, width, height, progress, fallbackColor, timeSec, layerScale);
+    return;
+  }
+  try {
+    const off = brushScratchCanvas(Math.round(width), Math.round(height));
+    const octx = off?.getContext('2d');
+    if (!off || !octx) {
+      paintVectorCanvasInner(ctx, layer, width, height, progress, fallbackColor, timeSec, layerScale);
+      return;
+    }
+    octx.clearRect(0, 0, off.width, off.height);
+    octx.save();
+    octx.translate(off.width / 2, off.height / 2);
+    paintVectorCanvasInner(octx, layer, width, height, progress, fallbackColor, timeSec, layerScale);
+    octx.restore();
+    const img = octx.getImageData(0, 0, off.width, off.height);
+    const modulated = applyBrushToPixels(img.data, img.width, img.height, brush, timeSec);
+    const outImg = octx.createImageData(img.width, img.height);
+    outImg.data.set(modulated);
+    octx.putImageData(outImg, 0, 0);
+    ctx.save();
+    ctx.drawImage(off, -width / 2, -height / 2, width, height);
+    ctx.restore();
+  } catch {
+    // Tainted canvas / headless contexts: paint unmodulated rather than fail.
+    paintVectorCanvasInner(ctx, layer, width, height, progress, fallbackColor, timeSec, layerScale);
+  }
+}
+
+function paintVectorCanvasInner(
   ctx: CanvasRenderingContext2D,
   layer: StageLayer,
   width: number,
@@ -570,7 +769,22 @@ export function paintVectorCanvas(
     layer.vectorStrokeWidth > 0
       ? taperedStrokeOutline(data, layer.vectorStrokeWidth, canvasTaper)
       : '';
-  const canvasTaperPath = canvasTaperData ? new Path2D(canvasTaperData) : null;
+  /* v0.16.0: non-uniform vectorStrokeProfile ribbon beats legacy taper
+     (trim baked in; dash suppressed exactly like tapered outlines). */
+  const canvasStrokeProfile =
+    layer.vectorStrokeProfile && layer.vectorStrokeProfile.kind !== 'uniform' ? layer.vectorStrokeProfile : null;
+  const canvasProfileData =
+    canvasStrokeProfile &&
+    layer.vectorStroke.kind !== 'none' &&
+    layer.vectorStroke.color !== 'none' &&
+    layer.vectorStrokeWidth > 0
+      ? expandStrokeProfilePath(data, layer.vectorStrokeWidth, canvasStrokeProfile, layer.vectorTrimStart, layer.vectorTrimEnd)
+      : '';
+  const canvasTaperPath = canvasProfileData
+    ? new Path2D(canvasProfileData)
+    : canvasTaperData
+      ? new Path2D(canvasTaperData)
+      : null;
   /* Phase 6 (C1b): appearance stacks + paint effects share the SVG rules —
      stacks bypassed by liveBlend ghosts; glow via shadowBlur; inner shadow
      via a clipped shadowed stroke (documented approximation). */

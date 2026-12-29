@@ -1,7 +1,7 @@
 import { z } from 'zod/v3';
 import {
   motionDocSchema,
-  vectorPaintSchema,
+  vectorPaintObjectSchema,
   stageLayerSchema,
   type MotionDoc,
   type StageLayer,
@@ -101,9 +101,9 @@ export const vectorCommandSchema = z
             vectorMaskPaint: true,
           })
           .extend({
-            vectorFill: vectorPaintSchema.partial().optional(),
-            vectorStroke: vectorPaintSchema.partial().optional(),
-            vectorMaskPaint: vectorPaintSchema.partial().optional(),
+            vectorFill: vectorPaintObjectSchema.partial().optional(),
+            vectorStroke: vectorPaintObjectSchema.partial().optional(),
+            vectorMaskPaint: vectorPaintObjectSchema.partial().optional(),
           })
           .strict()
           .optional(),

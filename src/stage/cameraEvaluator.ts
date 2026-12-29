@@ -23,6 +23,9 @@ export interface CameraMoveFrame {
   /** Wave 3C (W3-G6): authored `camera2dPath.followTarget` pan in stage %. */
   followXpct?: number;
   followYpct?: number;
+  /** v0.16.0: rack-focus plane interpolated along camera2dPath stops
+   *  (per-stop focusZ, falling back to the beat parallax/dof focusZ). */
+  focusZ25d?: number;
 }
 
 /** CSS perspective (px) for a 36mm-full-frame-equivalent focal length. */
@@ -59,6 +62,13 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
   const camera = beat.camera;
   const frame: CameraMoveFrame = { scaleMul: 1, txPct: 0, tyPct: 0, rotYAddDeg: 0, focalMul: 1 };
   if (!camera) return frame;
+  // v0.16.0: per-stop focusZ with beat-level fallback (20 = both schemas'
+  // authored default). Only surfaces when some stop or setting defines it,
+  // so legacy frames stay field-identical.
+  const stopFocusZ = (stop: { focusZ?: number }): number | undefined =>
+    stop.focusZ ?? camera.camera2dParallax?.focusZ ?? camera.dof2d?.focusZ;
+  const anyFocusZ = camera.camera2dParallax !== undefined || camera.dof2d !== undefined
+    || (camera.camera2dPath?.some((stop) => stop.focusZ !== undefined) ?? false);
 
   const duration = Math.max(0.1, beat.durationSec);
   const raw = clamp01(localSec / duration);
@@ -78,6 +88,7 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
         rotZAddDeg: s.rotZDeg,
         followXpct: followTargetPct(beat, s.followTarget, 0).x,
         followYpct: followTargetPct(beat, s.followTarget, 0).y,
+        focusZ25d: anyFocusZ ? stopFocusZ(s) : undefined,
       };
     }
     const last = stops[stops.length - 1];
@@ -92,6 +103,7 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
         rotZAddDeg: last.rotZDeg,
         followXpct: followTargetPct(beat, last.followTarget, duration).x,
         followYpct: followTargetPct(beat, last.followTarget, duration).y,
+        focusZ25d: anyFocusZ ? stopFocusZ(last) : undefined,
       };
     }
     for (let i = 0; i < stops.length - 1; i++) {
@@ -118,6 +130,7 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
           rotZAddDeg: lerpOpt(a.rotZDeg, b.rotZDeg, t),
           followXpct: follow.x,
           followYpct: follow.y,
+          focusZ25d: anyFocusZ ? lerpOpt(stopFocusZ(a), stopFocusZ(b), t) : undefined,
         };
       }
     }

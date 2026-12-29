@@ -112,6 +112,7 @@ export function describeLayerForAI(layer: StageLayer): string {
 
 const COMMON_LAYER_KEYS = new Set([
   'id', 'kind', 'name', 'layerRole', 'x', 'y', 'z', 'widthPct', 'heightScale', 'scale', 'rotationDeg', 'opacity',
+  'anchorX', 'anchorY', 'parallaxWeight', 'dofExempt',
   'cardChrome', 'entrance', 'easing', 'entranceDurationSec', 'exitAnimation', 'exitDurationSec', 'loopMotion', 'loopSpeed',
   'inSec', 'outSec', 'delaySec', 'delayBeats', 'soundCue', 'soundVolume', 'soundPitch', 'morphId', 'groupId',
   'autoLayout', 'layoutParentId', 'layoutWeight', 'alignSelf', 'margin', 'containerCoordinates', 'autoContrastOnBeatGround', 'audioReactive', 'locked', 'motionTarget', 'motionKeyframes', 'parentLayerId',
@@ -135,7 +136,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
     'vectorDashOffset', 'vectorDashOffsetTo', 'vectorDashArray', 'vectorMaskReveal', 'vectorMaskRevealStart', 'vectorMaskRevealEnd', 'vectorTrimStart', 'vectorTrimEnd', 'vectorTrimAnimated', 'vectorPoints',
     'vectorInnerRadius', 'vectorCornerRadius', 'vectorOuterRadius', 'vectorArcStart', 'vectorArcEnd', 'vectorTurns',
     'vectorWaves', 'vectorAmplitude', 'vectorMacro', 'vectorMacroParams', 'vectorRepeaterCopies', 'vectorRepeaterRotation', 'vectorRepeaterScale',
-    'vectorRepeaterOpacityEnd', 'vectorRoughness', 'vectorSeed', 'vectorSemanticParts', 'vectorModifiers', 'vectorFills', 'vectorStrokes', 'vectorCornerSmoothing', 'vectorOuterGlow', 'vectorInnerShadow', 'colorTone', 'customColor',
+    'vectorRepeaterOpacityEnd', 'vectorRoughness', 'vectorSeed', 'vectorSemanticParts', 'vectorModifiers', 'vectorFills', 'vectorStrokes', 'vectorCornerSmoothing', 'vectorStrokeProfile', 'vectorBrush', 'vectorOuterGlow', 'vectorInnerShadow', 'colorTone', 'customColor',
   ]),
   logo: new Set(['logoDataUrl', 'logoAspectRatio', 'logoCaption']),
   media: new Set(['mediaKind', 'mediaUrl', 'placeholderLabel', 'description', 'mediaShape', 'mediaCornerRadius', 'mediaFit', 'mediaAspectRatio', 'mediaZoom', 'mediaOffsetX', 'mediaOffsetY', 'mediaLoop', 'mediaMuted', 'mediaTrimStartSec', 'mediaPlaybackRate', 'mediaClipPathData']),

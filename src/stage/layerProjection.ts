@@ -52,9 +52,14 @@ export function resolveEditorLayerProjection(layer: StageLayer, authored: StageL
 /** Editor-only CSS pose. Use 2D transforms for flat layers; never inherit z stacking as perspective. */
 export function editorLayerTransform(layer: StageLayer, pose: { dxPx: number; dyPx: number; scale: number; rotationDeg: number }, authored: StageLayer = layer, siblings: readonly StageLayer[] = []): string {
   const projection = resolveEditorLayerProjection(layer, authored, siblings);
-  const base = `translate(-50%, -50%) translate(${pose.dxPx.toFixed(1)}px, ${pose.dyPx.toFixed(1)}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(1)}deg)`;
+  /* v0.16.0: (anchorX, anchorY) places the anchor point at the authored
+     position; callers set transform-origin to the same fractions so
+     rotation/scale pivot there. Default 0.5/0.5 == legacy translate. */
+  const aTx = Math.round(-(layer.anchorX ?? 0.5) * 10000) / 100;
+  const aTy = Math.round(-(layer.anchorY ?? 0.5) * 10000) / 100;
+  const base = `translate(${aTx}%, ${aTy}%) translate(${pose.dxPx.toFixed(1)}px, ${pose.dyPx.toFixed(1)}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(1)}deg)`;
   if (!layerProjectionActive(projection)) return base;
-  return `perspective(${projection.perspectivePx}px) translate(-50%, -50%) translate3d(${pose.dxPx.toFixed(1)}px, ${pose.dyPx.toFixed(1)}px, ${projection.zDepth}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(1)}deg) rotateX(${projection.rot3dX.toFixed(1)}deg) rotateY(${projection.rot3dY.toFixed(1)}deg) rotateZ(${projection.rot3dZ.toFixed(1)}deg)`;
+  return `perspective(${projection.perspectivePx}px) translate(${aTx}%, ${aTy}%) translate3d(${pose.dxPx.toFixed(1)}px, ${pose.dyPx.toFixed(1)}px, ${projection.zDepth}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(1)}deg) rotateX(${projection.rot3dX.toFixed(1)}deg) rotateY(${projection.rot3dY.toFixed(1)}deg) rotateZ(${projection.rot3dZ.toFixed(1)}deg)`;
 }
 
 /** CSS rotateX/rotateY/rotateZ order (right-to-left), then perspective and z translation. */

@@ -77,6 +77,7 @@ import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
 import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame, plane2dForegroundBlurPx } from './cameraEvaluator';
+import { buildCamera25dContext, evaluateLayer25dCameraTransform, type Camera25dContext } from './camera2dParallax';
 import { frameBudgetWarnings } from './frameBudget';
 import { evaluateDynamicFocus } from './three/cameraStops3d';
 import { evaluateParticles } from './particleEvaluator';
@@ -688,6 +689,7 @@ export function PassiveStageLayerView({
   zIndex,
   editorCanvas = false,
   nested = false,
+  camera25d = null,
 }: {
   layer: StageLayer;
   beat: BeatNode;
@@ -704,6 +706,7 @@ export function PassiveStageLayerView({
   zIndex?: number;
   editorCanvas?: boolean;
   nested?: boolean;
+  camera25d?: Camera25dContext | null;
 }) {
   const splitZ = foregroundSplitZ(doc, beat);
   const ratio = aspectRatioValue(doc.format.aspectRatio); const width = ratio >= 1 ? mu * 100 * ratio : mu * 100, height = ratio >= 1 ? mu * 100 : mu * 100 / ratio;
@@ -741,6 +744,27 @@ export function PassiveStageLayerView({
   const driftRot = mt ? mt.dRotDeg * driftCurve : 0;
   const finalScale = motionLayer.scale * ent.scaleMul * driftScale;
   const finalRot = motionLayer.rotationDeg + driftRot + ent.rotAddDeg;
+  /* v0.16.0: custom anchor pivot + shared 2.5D camera deltas. The anchor is
+     always honoured (0.5/0.5 == legacy); parallax/DOF only when the beat
+     enables them and a camera context was supplied (in-plane layers). */
+  const anchorX = clamp(motionLayer.anchorX ?? 0.5, -1, 2);
+  const anchorY = clamp(motionLayer.anchorY ?? 0.5, -1, 2);
+  const anchorXPct = Math.round(anchorX * 10000) / 100;
+  const anchorYPct = Math.round(anchorY * 10000) / 100;
+  const cam25d = !editorCanvas && camera25d
+    ? evaluateLayer25dCameraTransform(
+        { z: motionLayer.z ?? layer.z ?? 0, parallaxWeight: motionLayer.parallaxWeight, dofExempt: motionLayer.dofExempt, blurPx: ent.blurPx + (motionLayer.blurPx ?? 0) },
+        camera25d.state,
+        camera25d.parallax,
+        camera25d.dof,
+      )
+    : null;
+  const cam25dActive = Boolean(cam25d?.active);
+  const cam25dExtraX = cam25dActive ? ((cam25d!.effectivePanXPct - (camera25d?.state.panXPct ?? 0)) / 100) * width : 0;
+  const cam25dExtraY = cam25dActive ? ((cam25d!.effectivePanYPct - (camera25d?.state.panYPct ?? 0)) / 100) * height : 0;
+  const cam25dZoomRatio = cam25dActive && (camera25d?.state.zoom ?? 0) > 0.01 ? cam25d!.effectiveZoom / camera25d!.state.zoom : 1;
+  const effFinalScale = finalScale * cam25dZoomRatio;
+  const cam25dPrefix = cam25dActive && (cam25dExtraX || cam25dExtraY) ? `translate(${cam25dExtraX.toFixed(1)}px, ${cam25dExtraY.toFixed(1)}px) ` : '';
 
   // Phase 6 (C2a): hidden matte sources never render (export skips them too).
   // v0.12.12 Part 2.7: the shared set encodes consumer-or-source hideMatteSource.
@@ -811,12 +835,13 @@ export function PassiveStageLayerView({
         ...(plane ? { height: `${plane.height}px`, transformStyle: 'preserve-3d' as const } : {}),
         zIndex: zIndex ?? (layer.layerRole === 'background' ? 1 : beatLayerStackZ(layer, splitZ)),
         transform: editorCanvas
-          ? editorLayerTransform(motionLayer, { dxPx: ent.dxPx, dyPx: ent.dyPx, scale: finalScale, rotationDeg: finalRot }, effectiveLayer, siblings)
-          : `${rotXDeg || rotYDeg || rotZDeg || motionLayer.zDepth ? `perspective(${motionLayer.perspectivePx ?? 960}px) ` : ''}translate(-50%, -50%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${finalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${rotXDeg.toFixed(1)}deg) rotateY(${rotYDeg.toFixed(1)}deg) rotateZ(${rotZDeg.toFixed(1)}deg)`,
+          ? `${cam25dPrefix}${editorLayerTransform(motionLayer, { dxPx: ent.dxPx, dyPx: ent.dyPx, scale: effFinalScale, rotationDeg: finalRot }, effectiveLayer, siblings)}`
+          : `${rotXDeg || rotYDeg || rotZDeg || motionLayer.zDepth ? `perspective(${motionLayer.perspectivePx ?? 960}px) ` : ''}${cam25dPrefix}translate(${-anchorXPct}%, ${-anchorYPct}%) translate3d(${ent.dxPx.toFixed(1)}px, ${ent.dyPx.toFixed(1)}px, ${(motionLayer.zDepth ?? layer.z ?? 0)}px) scale(${effFinalScale.toFixed(3)}) rotate(${finalRot.toFixed(1)}deg) rotateX(${rotXDeg.toFixed(1)}deg) rotateY(${rotYDeg.toFixed(1)}deg) rotateZ(${rotZDeg.toFixed(1)}deg)`,
+        transformOrigin: `${anchorXPct}% ${anchorYPct}%`,
         perspective: editorCanvas ? undefined : (motionLayer.perspectivePx ?? 960) + 'px',
         ...(motionLayer.clipContent || children.length && motionLayer.autoLayout && containerRadius(motionLayer, plane?.height ?? height) > 0 ? { overflow: 'hidden' as const, borderRadius: `${containerRadius(motionLayer, plane?.height ?? height)}px`, ...layerMaskCss(motionLayer) } : {}),
         opacity: ent.opacity,
-        filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && webGlActive && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+        filter: cssLayerFilter(cam25dActive ? cam25d!.finalBlurPx + (blurPlan?.amountPx ?? 0) : ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && webGlActive && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
         backdropFilter: motionLayer.glassmorphic?.enabled
           ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
           : cssBackdropFilter(motionLayer.backdropBlurPx),
@@ -856,7 +881,7 @@ export function PassiveStageLayerView({
         beat={beat}
         beatDurationSec={beat.durationSec}
       />
-      {children.map((child) => <PassiveStageLayerView key={child.id} layer={child} beat={beat} doc={doc} siblings={siblings} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={isPlaying} audioLevel={audioLevel} webGlActive={webGlActive} editorCanvas={editorCanvas} nested />)}
+      {children.map((child) => <PassiveStageLayerView key={child.id} layer={child} beat={beat} doc={doc} siblings={siblings} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={isPlaying} audioLevel={audioLevel} webGlActive={webGlActive} editorCanvas={editorCanvas} nested camera25d={camera25d} />)}
       {(motionLayer.frameDecoration ?? 'none') !== 'none' && (
         <div aria-hidden="true" style={{ position: 'absolute', inset: '-0.25em 0', pointerEvents: 'none' }}>
           <FrameDecorationOverlay layer={motionLayer} />
@@ -2598,6 +2623,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   // rides the same transform as the authored pan so both stay in one plane.
   const camTxPct = camMoveFrame.txPct + (camMoveFrame.followXpct ?? 0);
   const camTyPct = camMoveFrame.tyPct + (camMoveFrame.followYpct ?? 0);
+  /* v0.16.0: shared 2.5D camera context for in-plane beat layers (null
+     unless the beat enables camera2dParallax and/or dof2d). */
+  const camera25dCtx = buildCamera25dContext(currentBeat, camMoveFrame, camZoom * camMoveFrame.scaleMul);
   const camRotXDeg = clamp(camPitch * (doc.renderMode === '2.5dSpatial' ? 0.6 : 0.3), -20, 20) + (camMoveFrame.rotXAddDeg ?? 0);
   const camRotZDeg = clamp(camRoll * 0.5, -14, 14) + (camMoveFrame.rotZAddDeg ?? 0);
   const cameraWantsPlane = cameraWantsPlane2d({
@@ -3669,6 +3697,23 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 const finalScale = isEditing ? 1 : motionLayer.scale * ent.scaleMul * driftScale;
                 const blurPlan = isMotionActive ? stageMotionBlurPlan(layer, doc, currentBeat, localSec, mu, resolveAudioLevelForLayer(doc, evalTimeSec, layer)) : undefined;
                 const finalRot = isEditing ? 0 : motionLayer.rotationDeg + driftRot + ent.rotAddDeg;
+                /* v0.16.0: custom anchor pivot + shared 2.5D camera (same
+                   evaluator as export/showcase; inactive = legacy pose). */
+                const anchorX25 = clamp(motionLayer.anchorX ?? 0.5, -1, 2);
+                const anchorY25 = clamp(motionLayer.anchorY ?? 0.5, -1, 2);
+                const cam25dMain = !isEditing && camera25dCtx
+                  ? evaluateLayer25dCameraTransform(
+                      { z: motionLayer.z ?? layer.z ?? 0, parallaxWeight: motionLayer.parallaxWeight, dofExempt: motionLayer.dofExempt, blurPx: ent.blurPx + (motionLayer.blurPx ?? 0) },
+                      camera25dCtx.state,
+                      camera25dCtx.parallax,
+                      camera25dCtx.dof,
+                    )
+                  : null;
+                const cam25dMainActive = Boolean(cam25dMain?.active);
+                const cam25dMainScale = cam25dMainActive ? finalScale * (cam25dMain!.effectiveZoom / Math.max(0.01, camera25dCtx!.state.zoom)) : finalScale;
+                const cam25dMainPrefix = cam25dMainActive
+                  ? `translate(${(((cam25dMain!.effectivePanXPct - camera25dCtx!.state.panXPct) / 100) * stageSize.w).toFixed(1)}px, ${(((cam25dMain!.effectivePanYPct - camera25dCtx!.state.panYPct) / 100) * stageSize.h).toFixed(1)}px) `
+                  : '';
 
                 // Counter-scale handle sizes so handles stay crisp regardless of layer.scale!
                 const invScale = 1 / Math.max(0.45, finalScale);
@@ -3719,7 +3764,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                   beat: currentBeat,
                   localProgress,
                   contentTransform: {
-                    scale: finalScale,
+                    scale: cam25dMainScale,
                     dxPct: driftDx + ent.dxPx / Math.max(1, stageSize.w) * 100,
                     dyPct: driftDy + ent.dyPx / Math.max(1, stageSize.h) * 100,
                   },
@@ -3806,10 +3851,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       }%`,
                       minHeight: layer.layerRole === 'background' && motionLayer.widthPct >= 95 ? '102%' : undefined,
                       zIndex: layer.layerRole === 'background' ? 1 : isEditing ? 45 : isSelected ? 35 : beatLayerStackZ(layer, splitZ),
-                      transform: editorLayerTransform(motionLayer, { dxPx: ent.dxPx, dyPx: ent.dyPx, scale: finalScale, rotationDeg: finalRot }, layer, currentBeat.layers),
+                      transformOrigin: `${Math.round(anchorX25 * 10000) / 100}% ${Math.round(anchorY25 * 10000) / 100}%`,
+                      transform: `${cam25dMainPrefix}${editorLayerTransform(motionLayer, { dxPx: ent.dxPx, dyPx: ent.dyPx, scale: cam25dMainScale, rotationDeg: finalRot }, layer, currentBeat.layers)}`,
                       ...(motionLayer.clipContent || children.length && motionLayer.autoLayout && containerRadius(motionLayer, plane?.height ?? stageSize.h) > 0 ? { overflow: 'hidden' as const, borderRadius: `${containerRadius(motionLayer, plane?.height ?? stageSize.h)}px`, ...layerMaskCss(motionLayer) } : {}),
                       opacity: ent.opacity,
-                      filter: cssLayerFilter(ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && hasVolumetric3D && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+                      filter: cssLayerFilter(cam25dMainActive ? cam25dMain!.finalBlurPx + (blurPlan?.amountPx ?? 0) : ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && hasVolumetric3D && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
                       backdropFilter: motionLayer.glassmorphic?.enabled
                         ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
                         : cssBackdropFilter(motionLayer.backdropBlurPx),

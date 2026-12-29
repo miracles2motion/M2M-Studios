@@ -9,6 +9,7 @@ import {
 } from '../types/motionDoc';
 import { posterizeTime } from './physics';
 import { evaluateCameraMove, focalToPerspectivePx, cameraFocusBlur, plane2dForegroundBlurPx } from './cameraEvaluator';
+import { buildCamera25dContext } from './camera2dParallax';
 import { evaluateDynamicFocus } from './three/cameraStops3d';
 import { StageBackgroundRenderer } from './StageBackgroundRenderer';
 import { resolveAccessibleStagePalette, resolveBeatEffectiveDoc } from './stageContrast';
@@ -180,6 +181,8 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
   const camRoll = currentBeat.camera.rollZ;
   const camZoom = currentBeat.camera.zoom + localProgress * 0.018;
   const camMoveFrame = evaluateCameraMove(currentBeat, localSec);
+  /* v0.16.0: shared 2.5D camera context for in-plane beat layers. */
+  const camera25dCtx = buildCamera25dContext(currentBeat, camMoveFrame, camZoom * camMoveFrame.scaleMul);
   const focusLive = evaluateDynamicFocus(currentBeat, localSec, {
     fovDeg: 38 / Math.max(0.65, camZoom),
     // Showcase chrome has no measured stage box here; the blur split is tolerant
@@ -448,6 +451,7 @@ export const LiveStageShowcasePlayer: React.FC<LiveStageShowcasePlayerProps> = (
                       <PassiveStageLayerView
                         key={layer.id}
                         layer={layer}
+                        camera25d={camera25dCtx}
                         beat={currentBeat}
                         doc={effectiveBeatDoc}
                         siblings={currentBeat.layers}

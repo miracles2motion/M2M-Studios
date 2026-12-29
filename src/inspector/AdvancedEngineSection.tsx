@@ -94,6 +94,19 @@ export const ADVANCED_FIELDS: Record<'look' | 'camera' | 'props', AdvancedFieldS
     { scope: 'beat', path: ['camera', 'spaceLayerId'], label: 'Path / space layer', type: 'select', options: ['__pick_layer__'], showIf: (b) => (b.camera as { cameraSpace?: string } | undefined)?.cameraSpace === 'localToLayer' },
     { scope: 'beat', path: ['camera', 'cursorFollowZoom', 'enabled'], label: 'Cursor-follow zoom', type: 'checkbox' },
     { scope: 'beat', path: ['camera', 'cursorFollowZoom', 'amount'], label: 'Cursor zoom amount', type: 'number', min: 0, max: 0.6, step: 0.01, showIf: (b) => Boolean((b.camera as { cursorFollowZoom?: { enabled?: boolean } } | undefined)?.cursorFollowZoom?.enabled) },
+    // v0.16.0 Living 2.5D: Z-coupled depth parallax + thin-lens 2.5D DOF.
+    { scope: 'beat', path: ['camera', 'camera2dParallax', 'enabled'], label: '2.5D depth parallax', type: 'checkbox' },
+    { scope: 'beat', path: ['camera', 'camera2dParallax', 'focusZ'], label: 'Parallax focus Z', type: 'number', min: -240, max: 240, step: 1, showIf: (b) => Boolean((b.camera as { camera2dParallax?: { enabled?: boolean } } | undefined)?.camera2dParallax?.enabled) },
+    { scope: 'beat', path: ['camera', 'camera2dParallax', 'depthStrength'], label: 'Parallax depth strength', type: 'number', min: 0, max: 4, step: 0.05, showIf: (b) => Boolean((b.camera as { camera2dParallax?: { enabled?: boolean } } | undefined)?.camera2dParallax?.enabled) },
+    { scope: 'beat', path: ['camera', 'camera2dParallax', 'focalLengthMm'], label: 'Parallax focal length (mm)', type: 'number', min: 18, max: 200, step: 1, showIf: (b) => Boolean((b.camera as { camera2dParallax?: { enabled?: boolean } } | undefined)?.camera2dParallax?.enabled) },
+    { scope: 'beat', path: ['camera', 'camera2dParallax', 'preserveRestFraming'], label: 'Preserve framing at rest', type: 'checkbox', showIf: (b) => Boolean((b.camera as { camera2dParallax?: { enabled?: boolean } } | undefined)?.camera2dParallax?.enabled) },
+    { scope: 'beat', path: ['camera', 'camera2dParallax', 'tiltParallaxGain'], label: 'Tilt parallax gain', type: 'number', min: 0, max: 2, step: 0.05, showIf: (b) => Boolean((b.camera as { camera2dParallax?: { enabled?: boolean } } | undefined)?.camera2dParallax?.enabled) },
+    { scope: 'beat', path: ['camera', 'dof2d', 'enabled'], label: '2.5D depth of field', type: 'checkbox' },
+    { scope: 'beat', path: ['camera', 'dof2d', 'focusZ'], label: 'DOF focus Z', type: 'number', min: -240, max: 240, step: 1, showIf: (b) => Boolean((b.camera as { dof2d?: { enabled?: boolean } } | undefined)?.dof2d?.enabled) },
+    { scope: 'beat', path: ['camera', 'dof2d', 'aperture'], label: 'DOF aperture (f-stop)', type: 'number', min: 1.2, max: 22, step: 0.1, showIf: (b) => Boolean((b.camera as { dof2d?: { enabled?: boolean } } | undefined)?.dof2d?.enabled) },
+    { scope: 'beat', path: ['camera', 'dof2d', 'maxBlurPx'], label: 'DOF max blur (px)', type: 'number', min: 0, max: 48, step: 1, showIf: (b) => Boolean((b.camera as { dof2d?: { enabled?: boolean } } | undefined)?.dof2d?.enabled) },
+    { scope: 'beat', path: ['camera', 'dof2d', 'nearBlurScale'], label: 'DOF near blur scale', type: 'number', min: 0, max: 2, step: 0.05, showIf: (b) => Boolean((b.camera as { dof2d?: { enabled?: boolean } } | undefined)?.dof2d?.enabled) },
+    { scope: 'beat', path: ['camera', 'dof2d', 'farBlurScale'], label: 'DOF far blur scale', type: 'number', min: 0, max: 2, step: 0.05, showIf: (b) => Boolean((b.camera as { dof2d?: { enabled?: boolean } } | undefined)?.dof2d?.enabled) },
     { scope: 'beat', path: ['backgroundOverride', 'enabled'], label: 'Beat background override', type: 'checkbox' },
     { scope: 'beat', path: ['backgroundOverride', 'family'], label: 'Override family', type: 'select', options: ['solid', 'grid', 'materialStock', 'shader', 'threeWorld', 'morphIllustration', 'photo'], showIf: (b) => Boolean((b.backgroundOverride as { enabled?: boolean } | undefined)?.enabled) },
   ],
@@ -103,6 +116,11 @@ export const ADVANCED_FIELDS: Record<'look' | 'camera' | 'props', AdvancedFieldS
     { scope: 'layer', path: ['blurPx'], label: 'Blur (px)', type: 'number', min: 0, max: 60, step: 0.5 },
     { scope: 'layer', path: ['opacity'], label: 'Opacity', type: 'number', min: 0, max: 1, step: 0.05 },
     { scope: 'layer', path: ['heightScale'], label: 'Height scale', type: 'number', min: 0.1, max: 3, step: 0.05 },
+    // v0.16.0 Living 2.5D: custom pivot anchor + per-layer camera overrides.
+    { scope: 'layer', path: ['anchorX'], label: 'Anchor X (-1..2, 0.5=centre)', type: 'number', min: -1, max: 2, step: 0.05 },
+    { scope: 'layer', path: ['anchorY'], label: 'Anchor Y (-1..2, 0.5=centre)', type: 'number', min: -1, max: 2, step: 0.05 },
+    { scope: 'layer', path: ['parallaxWeight'], label: 'Parallax weight (0=pinned HUD)', type: 'number', min: 0, max: 3, step: 0.05 },
+    { scope: 'layer', path: ['dofExempt'], label: 'Keep sharp under DOF', type: 'checkbox' },
     // Ink-Story-Shorts (v0.14.17/18): cut-out billboard rig + face track fields.
     // Shown only when authored on the layer/document — zero clutter otherwise.
     { scope: 'layer', path: ['cutoutRig', 'height'], label: 'Cutout height', type: 'number', min: 0.2, max: 10, step: 0.05, showIf: (l) => Boolean(l.cutoutRig) },
