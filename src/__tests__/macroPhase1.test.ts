@@ -74,7 +74,8 @@ describe('macro camera schema bounds', () => {
     expect(() => beatNodeSchema.parse({ id: 'b', camera: { nearPlane: 0.001 } })).toThrow();
     expect(() => beatNodeSchema.parse({ id: 'b', camera: { nearPlane: 2 } })).toThrow();
     expect(() => beatNodeSchema.parse({ id: 'b', camera: { farPlane: 4 } })).toThrow();
-    expect(() => beatNodeSchema.parse({ id: 'b', camera: { farPlane: 600 } })).toThrow();
+    // v0.15.02: farPlane headroom widened to 2000 for worldMeters scenes.
+    expect(() => beatNodeSchema.parse({ id: 'b', camera: { farPlane: 2001 } })).toThrow();
     const ok = beatNodeSchema.parse({ id: 'b', camera: { nearPlane: 0.002, farPlane: 500 } });
     expect(ok.camera.nearPlane).toBe(0.002);
     expect(ok.camera.farPlane).toBe(500);
@@ -169,13 +170,14 @@ describe('macro camera schema bounds', () => {
     expect(motionChannelValueIssue('explodeProgress', 0.5)).toBeUndefined();
   });
 
-  it('widens geometry caps (parts 128 / tube 128 / segments 128 / bevel 12)', () => {
-    const parts = Array.from({ length: 128 }, (_, i) => ({ id: `p${i}` }));
-    expect(stageLayerSchema.parse({ id: 'g', kind: 'model3d', assembly3d: 'Group3D', parts3d: parts }).parts3d).toHaveLength(128);
+  it('widens geometry caps (parts 256 / tube 128 / segments 128 / bevel 12)', () => {
+    // v0.15.02: parts cap raised 128 -> 256 for worldMeters environments.
+    const parts = Array.from({ length: 256 }, (_, i) => ({ id: `p${i}` }));
+    expect(stageLayerSchema.parse({ id: 'g', kind: 'model3d', assembly3d: 'Group3D', parts3d: parts }).parts3d).toHaveLength(256);
     expect(() =>
       stageLayerSchema.parse({
         id: 'g', kind: 'model3d', assembly3d: 'Group3D',
-        parts3d: Array.from({ length: 129 }, (_, i) => ({ id: `p${i}` })),
+        parts3d: Array.from({ length: 257 }, (_, i) => ({ id: `p${i}` })),
       }),
     ).toThrow();
     const tube = stageLayerSchema.parse({

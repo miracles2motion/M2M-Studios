@@ -207,7 +207,8 @@ describe('Phase A: Asset3D layer integration', () => {
   it('both render paths call buildProceduralForegroundGroup (one shared code path)', () => {
     for (const file of ['src/stage/three/ThreeVolumetricStage.tsx', 'src/export/videoExportEngine.ts']) {
       const src = readFileSync(file, 'utf8');
-      expect(src).toContain('buildProceduralForegroundGroup(layer, silState, frame)');
+      // v0.15.02: call now carries the coordinateSpace opts as a 4th argument.
+      expect(src).toContain('buildProceduralForegroundGroup(layer, silState, frame');
     }
   });
 

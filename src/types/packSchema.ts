@@ -149,7 +149,7 @@ export const group3dAssetSchema = assetMetaBaseSchema.extend({
   /** Forward-compatible world-meters scaling hook (v0.15.0). */
   worldScaleMeters: z.number().min(0.01).max(1000).optional(),
   /** Validated parts (geometrySegments >= 8 hard floor lives in the part schema). */
-  parts3d: z.array(group3dPartSchema).min(1).max(128),
+  parts3d: z.array(group3dPartSchema).min(1).max(256),
   surfaceVariants: z.array(group3dSurfaceVariantGroupSchema).max(8).default([]),
   accessoryToggles: z.array(group3dAccessoryToggleSchema).max(16).default([]),
   exposedPivots: z.array(group3dPivotControlSchema).max(16).default([]),
@@ -243,7 +243,7 @@ export const environmentAssetSchema = assetMetaBaseSchema.extend({
   inkShortProfile: inkShortProfileSchema.optional(),
   backdropLayers: z.array(z.record(z.unknown())).max(24).optional(),
   /** Optional 3D courtyard/stage geometry (Group3D parts). */
-  setGroup3dParts: z.array(group3dPartSchema).max(128).optional(),
+  setGroup3dParts: z.array(group3dPartSchema).max(256).optional(),
 });
 export type EnvironmentAsset = z.infer<typeof environmentAssetSchema>;
 

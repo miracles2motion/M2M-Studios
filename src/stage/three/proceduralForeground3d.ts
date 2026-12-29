@@ -63,6 +63,7 @@ import {
   type PointSamplingMode,
   type SampledSurfaceCloud,
 } from './pointCloud3d';
+import { PRIMITIVE_PART_BASE_DIMS } from './worldGrounding3d';
 import {
   applySurfaceGradientToGeometry,
   applySurfaceMapToMaterial,
@@ -132,17 +133,11 @@ interface VoxelSwarmData {
 }
 
 function getPrimitiveDimensions(shape: Primitive3DShape): PrimitiveDimensions {
-  switch (shape) {
-    case 'phone': return { width: 0.96, height: 1.76, depth: 0.16 };
-    case 'coin': return { width: 1.72, height: 1.72, depth: 0.22 };
-    case 'plane': return { width: 1.65, height: 1.65, depth: 0.015 };
-    case 'cylinder': return { width: 1.58, height: 1.46, depth: 1.58 };
-    case 'torus': return { width: 1.55, height: 1.55, depth: 0.38 };
-    case 'torusKnot': return { width: 1.68, height: 1.68, depth: 1.1 };
-    case 'capsule': return { width: 1.16, height: 1.85, depth: 1.16 };
-    case 'sphere': return { width: 1.68, height: 1.68, depth: 1.68 };
-    case 'roundedCube': return { width: 1.68, height: 1.68, depth: 1.68 };
-  }
+  // v0.15.02: ONE canonical table (worldGrounding3d) — the same numbers the
+  // geometry constructors in this file build and the collision extractor
+  // reads, so mesh, collider and decal overlay can never drift apart again.
+  const [width, height, depth] = PRIMITIVE_PART_BASE_DIMS[shape];
+  return { width, height, depth };
 }
 
 function getPrimitiveGeometry(shape: Primitive3DShape, bevelRadius: number, knotP = 2, knotQ = 3, tubeRadius = 0.06): THREE.BufferGeometry {
@@ -763,7 +758,23 @@ function text3dFontReadyFlag(layer: StageLayer): string {
   }
 }
 
-export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): string {
+/**
+ * v0.15.02 — build-time coordinate-space context. In a `worldMeters` beat
+ * the authored coordinates ARE metres: the legacy 1.6-unit auto-fit and
+ * origin re-centring are skipped entirely (1 unit = 1 m; authored `y=0`
+ * stays world `y=0`) and static part batching is disabled so per-part
+ * Box3s survive for parity measurement. The shared placement solver still
+ * owns the uniform `worldScaleMeters` scale — the builder never applies
+ * it, so there is zero double-offset. Production callers thread
+ * `beat.coordinateSpace` (Stage prewarm/main loop, export rig) and pass it
+ * into the pool signature so a legacy-fit group can never be reused
+ * inside a worldMeters beat (or vice versa).
+ */
+export interface ProceduralForegroundBuildOptions {
+  coordinateSpace?: 'stageNormalized' | 'worldMeters';
+}
+
+export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame, coordinateSpace?: 'stageNormalized' | 'worldMeters'): string {
   return JSON.stringify([frame ?? null,
     layer.assembly3d, layer.primitiveShape, layer.knotP, layer.knotQ, layer.envPreset, layer.envIntensity, layer.envBounceColor, layer.envBounceIntensity, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.assembly3d === 'Group3D' ? null : layer.opacity, layer.castShadow3d, silhouetteState,
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.tipFade, layer.faceDecals,
@@ -780,6 +791,7 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.assembly3d === 'ParametricScript3D'
       ? [layer.parametricScript3d, parametricCompileState(layer.parametricScript3d ?? ''), layer.glbNodeOverrides ?? null]
       : null,
+      ...(coordinateSpace === 'worldMeters' ? ['coordinateSpace:worldMeters'] : []),
   ]);
 }
 
@@ -1064,8 +1076,10 @@ function buildPartGeometry(part: ResolvedGroup3DPart): THREE.BufferGeometry | nu
 
 function buildGroup3dAssembly(
   layer: StageLayer,
-  silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'
+  silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette',
+  opts?: ProceduralForegroundBuildOptions
 ): { assemblyGroup: THREE.Group; updaters: Array<(timeSec: number, bpm?: number, progress?: number) => void>; hasDeform: boolean; macroState: Group3DMacroState; partFades: Map<string, number> } {
+  const worldMeters = opts?.coordinateSpace === 'worldMeters';
   const assemblyGroup = new THREE.Group();
   assemblyGroup.name = 'group3d-assembly';
   const rawParts = layer.parts3d ?? [];
@@ -1416,8 +1430,16 @@ function buildGroup3dAssembly(
     }
   }
 
-  batchStaticGroup3dParts(assemblyGroup);
+  // v0.15.02: worldMeters keeps authored metres verbatim — no static
+  // batching (merged meshes would erase per-part Box3s) and no 1.6-unit
+  // auto-fit / origin re-centring wrapper below. The placement solver owns
+  // the uniform worldScaleMeters scale; nothing here double-applies it.
+  if (!worldMeters) batchStaticGroup3dParts(assemblyGroup);
   assemblyGroup.updateMatrixWorld(true);
+  if (worldMeters) {
+    assemblyGroup.userData.m2mWorldMeters = true;
+    return { assemblyGroup, updaters, hasDeform, macroState, partFades };
+  }
   const box = new THREE.Box3().setFromObject(assemblyGroup);
   // v0.12.13 (Bug 2): a non-finite union (NaN vertex slipped past a part) must
   // never reach the normalisation below — `isEmpty()` is false for NaN bounds,
@@ -1442,7 +1464,7 @@ function buildGroup3dAssembly(
 }
 
 /** Creates a stage/export-identical local group. The caller owns position, scale and camera transform. */
-export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame): THREE.Group {
+export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame, opts?: ProceduralForegroundBuildOptions): THREE.Group {
   const root = new THREE.Group();
   const pivot = new THREE.Group();
   pivot.name = 'procedural-foreground-pivot';
@@ -1534,7 +1556,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     pivot.add(mesh);
     root.userData.proceduralKind = layer.assembly3d;
   } else if (layer.assembly3d === 'Group3D') {
-    const { assemblyGroup, updaters, hasDeform, macroState, partFades } = buildGroup3dAssembly(layer, silhouetteState);
+    const { assemblyGroup, updaters, hasDeform, macroState, partFades } = buildGroup3dAssembly(layer, silhouetteState, opts);
     pivot.add(assemblyGroup);
     root.userData.proceduralKind = 'Group3D';
     deformApplied = hasDeform;
@@ -1555,7 +1577,7 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     // Wave 2 (spec 2.1/2.5): named-node part graph from the pipe DSL. The
     // group is built from the lazy compile cache; a miss returns a pending
     // group and the signature flip rebuilds once the Worker answers.
-    pivot.add(buildParametricGroupFromLayer(layer));
+    pivot.add(buildParametricGroupFromLayer(layer, opts));
     root.userData.proceduralKind = 'ParametricScript3D';
   }
   // Phase C: toonInk and anime add an ink outline to every toon-shaded mesh in the pivot (both Stage and Export).

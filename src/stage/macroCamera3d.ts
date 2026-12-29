@@ -195,6 +195,9 @@ export function sampleCameraStops(
 export function resolveCameraPlanes(
   camera: { nearPlane?: number; farPlane?: number } | undefined,
   macroActive: boolean,
+  // v0.15.02: any worldMeters beat widens the default far plane so 40 m
+  // temples/cliffs never clip at the legacy 60 m.
+  worldActive = false,
 ): { near: number; far: number } {
   const authoredNear = camera?.nearPlane;
   const near = authoredNear !== undefined
@@ -202,13 +205,15 @@ export function resolveCameraPlanes(
     : macroActive ? MACRO_AUTO_NEAR : LEGACY_CAMERA_NEAR;
   let far: number;
   if (camera?.farPlane !== undefined) {
-    far = Math.min(500, Math.max(5, camera.farPlane));
+    far = Math.min(2000, Math.max(5, camera.farPlane));
+  } else if (worldActive) {
+    far = 2000;
   } else if (near < 0.05) {
-    far = Math.min(500, Math.max(5, near * MACRO_FAR_RATIO));
+    far = Math.min(2000, Math.max(5, near * MACRO_FAR_RATIO));
   } else {
     far = LEGACY_CAMERA_FAR;
   }
-  if (far <= near) far = Math.min(500, Math.max(5, near * MACRO_FAR_RATIO));
+  if (far <= near) far = Math.min(2000, Math.max(5, near * MACRO_FAR_RATIO));
   return { near, far };
 }
 

@@ -56,8 +56,8 @@ describe('v0.15.0 Gate B1 — worldMeters + groundSnap grounding', () => {
                 assembly3d: 'Group3D',
                 worldPosition: [0, 0, 0],
                 parts3d: [
-                  part('plaza', [0, -0.05, 0], [6, 0.1, 6], { collider: 'floor' }),
-                  part('terrace', [2, 0.3, 0], [3, 0.6, 3], { collider: 'floor' }),
+                  part('plaza', [0, -0.084, 0], [6, 0.1, 6], { collider: 'floor' }),
+                  part('terrace', [2, 0.096, 0], [3, 0.6, 3], { collider: 'floor' }),
                 ],
               },
               {
@@ -91,8 +91,11 @@ describe('v0.15.0 Gate B1 — worldMeters + groundSnap grounding', () => {
     const beat = doc.beats[0];
     const prep = prepareWorldBeat(beat);
     expect(prep.floors.length).toBe(2);
-    const scale = worldLayerScale(1.8, 1.35);
-    const restMinY = 0.1; // part spans y 0.1..1.9 in local units
+    // Canonical sphere base 1.68 (v0.15.02): body scaleY 1.8 -> height 3.024,
+    // centre y=1 -> spans -0.512..2.512 local. worldScaleMeters normalises the
+    // rendered height to 1.35 m regardless of the base constant.
+    const scale = worldLayerScale(3.024, 1.35);
+    const restMinY = -0.512;
     const terraceWalker = beat.layers.find((l) => l.id === 'walker')!;
     const plazaWalker = beat.layers.find((l) => l.id === 'walker_plaza')!;
     const onTerrace = resolveActorWorldPlacement(terraceWalker, beat, prep, 0)!;

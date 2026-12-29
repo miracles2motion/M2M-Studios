@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
 import { motionDocSchema, type MotionDoc } from '../../src/types/motionDoc';
-import { lintDocActorCollisions } from '../../src/stage/three/actorCollision3d';
+import { lintDocActorCollisionsHydrated } from '../../src/stage/three/actorCollision3d';
 import { compileSceneTree } from '../../src/layout/compiler';
 import { enforceCameraSafe } from '../../src/layout/cameraSafe';
 import { losslessSanitizeDoc } from '../../src/layout/sanitizer';
@@ -449,7 +449,8 @@ export async function createM2MServer(): Promise<McpServer> {
         ok: true,
         beatCount: parsed.data.beats.length,
         title: parsed.data.title,
-        actorCollisions: lintDocActorCollisions(parsed.data),
+        // v0.15.02: hydrate Pack assetRefs first so Pack colliders evaluate.
+        actorCollisions: lintDocActorCollisionsHydrated(parsed.data, loadFlagshipPacks().registry),
       });
     },
   );

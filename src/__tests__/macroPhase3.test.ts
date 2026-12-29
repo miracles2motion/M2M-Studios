@@ -134,7 +134,9 @@ describe('Macro 3 Phase 3 · macro camera authoring contracts', () => {
     expect(() => cameraStopSchema.parse(stop)).not.toThrow();
     expect(() => cameraStopSchema.parse(defaultSplineStop(0))).not.toThrow();
     expect(() => cameraStopSchema.parse({ ...stop, atPct: 1.5 })).toThrow();
-    expect(() => cameraStopSchema.parse({ ...stop, position: { x: 40, y: 0, z: 0 } })).toThrow();
+    // v0.15.02: camera coords widened to ±500 m; x=40 is legal worldMeters authoring now.
+    expect(cameraStopSchema.parse({ ...stop, position: { x: 40, y: 0, z: 0 } }).position.x).toBe(40);
+    expect(() => cameraStopSchema.parse({ ...stop, position: { x: 501, y: 0, z: 0 } })).toThrow();
   });
 
   it('cameraStopListIssue enforces strictly increasing atPct (editor commit guard)', () => {
@@ -159,7 +161,7 @@ describe('Macro 3 Phase 3 · macro camera authoring contracts', () => {
     expect(() => beatNodeSchema.parse({ ...beat, camera: { splineStops: twoStops } })).not.toThrow();
     expect(() => beatNodeSchema.parse({ ...beat, camera: { splineStops: [defaultSplineStop(0)] } })).toThrow();
     expect(() => beatNodeSchema.parse({ ...beat, camera: { nearPlane: 0.001 } })).toThrow();
-    expect(() => beatNodeSchema.parse({ ...beat, camera: { farPlane: 900 } })).toThrow();
+    expect(() => beatNodeSchema.parse({ ...beat, camera: { farPlane: 2001 } })).toThrow();
     expect(() => beatNodeSchema.parse({ ...beat, camera: { nearPlane: 0.01, farPlane: 200 } })).not.toThrow();
   });
 });

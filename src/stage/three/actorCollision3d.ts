@@ -15,7 +15,11 @@
  * zero JSON changes.
  */
 import type { ActorCollisionMode, BeatNode, MotionDoc, StageLayer } from '../../types/motionDoc';
-import { inflateAabb, unionAabb, worldLayerScale, type WorldAabb } from './worldGrounding3d';
+import { inflateAabb, primitivePartHalfExtents, rotateVec3Euler, unionAabb, worldLayerScale, type Vec3Tuple, type WorldAabb } from './worldGrounding3d';
+import { resolveThingInstancesDoc } from '../../types/motionDoc';
+import type { Group3DPart } from '../../types/motionDoc';
+import { hydrateDocForRender } from '../../packs/hydrateDocument';
+import type { PackRegistry } from '../../packs/hydrateAssetRef';
 import { buildSplineArcLut, evaluateWalkKinematics } from './worldLocomotion3d';
 
 export interface ObstacleBox extends WorldAabb {
@@ -255,21 +259,92 @@ export function lintBeatActorCollisions(input: LintBeatInput): ActorCollisionEnt
 // Authored-data extraction (MCP / project-JSON diagnostics — no THREE scene)
 // ---------------------------------------------------------------------------
 
-function authoredPartBox(part: { position?: [number, number, number]; scale?: [number, number, number] }): WorldAabb {
-  const c = part.position ?? [0, 0, 0];
-  const s = part.scale ?? [1, 1, 1];
-  return {
-    min: [c[0] - s[0] / 2, c[1] - s[1] / 2, c[2] - s[2] / 2],
-    max: [c[0] + s[0] / 2, c[1] + s[1] / 2, c[2] + s[2] / 2],
-  };
+/**
+ * v0.15.02 — collider boxes derive from the SAME base dimensions the mesh
+ * builder constructs (`primitivePartHalfExtents` over
+ * `PRIMITIVE_PART_BASE_DIMS`): a part at scale `s` renders `base·s` wide,
+ * so its collider is `base·s` — never the pre-hotfix unit-box assumption
+ * (`c ± s/2`) that made colliders ~40 % smaller than the visible mesh.
+ * `parentPartId` chains compose exactly like the builder's part-group
+ * nesting (scale · rotate · translate per node, root-last), and rotations
+ * use THREE's default Euler order so a tilted slab's AABB matches
+ * `Box3.setFromObject` on the built group.
+ */
+function partTransformChain(
+  part: Group3DPart,
+  byId: ReadonlyMap<string, Group3DPart>,
+): Group3DPart[] {
+  const chain: Group3DPart[] = [];
+  const seen = new Set<string>();
+  let cur: Group3DPart | undefined = part;
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    chain.push(cur);
+    cur = cur.parentPartId ? byId.get(cur.parentPartId) : undefined;
+  }
+  return chain;
+}
+
+function transformPointThroughChain(
+  p0: readonly [number, number, number],
+  chain: readonly Group3DPart[],
+): Vec3Tuple {
+  let [x, y, z] = p0;
+  for (const node of chain) {
+    const sc = node.scale ?? [1, 1, 1];
+    const r = node.rotation ?? [0, 0, 0];
+    [x, y, z] = rotateVec3Euler([x * sc[0], y * sc[1], z * sc[2]], r[0], r[1], r[2]);
+    const pos = node.position ?? [0, 0, 0];
+    x += pos[0];
+    y += pos[1];
+    z += pos[2];
+  }
+  return [x, y, z];
+}
+
+/** Assembly-local AABB per part id (parent chains + rotations applied). */
+export function authoredPartLocalBoxes(layer: StageLayer): Map<string, WorldAabb> {
+  const out = new Map<string, WorldAabb>();
+  const parts = layer.parts3d ?? [];
+  if (!parts.length) return out;
+  const byId = new Map(parts.map((q) => [q.id, q]));
+  for (const part of parts) {
+    const half = primitivePartHalfExtents(part.primitiveShape, 1);
+    const chain = partTransformChain(part, byId);
+    const min: Vec3Tuple = [Infinity, Infinity, Infinity];
+    const max: Vec3Tuple = [-Infinity, -Infinity, -Infinity];
+    for (const cx of [-half[0], half[0]])
+      for (const cy of [-half[1], half[1]])
+        for (const cz of [-half[2], half[2]]) {
+          const pt = transformPointThroughChain([cx, cy, cz], chain);
+          for (let i = 0; i < 3; i++) {
+            if (pt[i] < min[i]) min[i] = pt[i];
+            if (pt[i] > max[i]) max[i] = pt[i];
+          }
+        }
+    out.set(part.id, { min, max });
+  }
+  return out;
 }
 
 /** Union of a layer's authored part boxes (local units), or null when partless. */
 export function authoredLayerLocalBox(layer: StageLayer): WorldAabb | null {
-  if (!layer.parts3d?.length) return null;
-  let box = authoredPartBox(layer.parts3d[0]);
-  for (let i = 1; i < layer.parts3d.length; i++) box = unionAabb(box, authoredPartBox(layer.parts3d[i]));
-  return box;
+  if (layer.parts3d?.length) {
+    let box: WorldAabb | null = null;
+    for (const b of authoredPartLocalBoxes(layer).values()) {
+      box = box ? unionAabb(box, b) : b;
+    }
+    return box;
+  }
+  // v0.15.02: a bare Primitive3D layer renders its canonical base primitive
+  // centred on the origin — its rest box is the base dims, so placement
+  // scale (`worldScaleMeters` ⇒ height) and ground snap agree with the
+  // visible mesh instead of falling back to solver defaults.
+  if (layer.assembly3d === 'Primitive3D') {
+    const half = primitivePartHalfExtents(layer.primitiveShape, 1);
+    return { min: [-half[0], -half[1], -half[2]], max: [half[0], half[1], half[2]] };
+  }
+  return null;
 }
 
 /**
@@ -283,24 +358,49 @@ export function authoredLayerWorldScale(layer: StageLayer, localBox: WorldAabb):
   return worldLayerScale(restHeight, layer.worldScaleMeters);
 }
 
-function toWorldBox(local: WorldAabb, origin: [number, number, number], scale: number): WorldAabb {
-  return {
-    min: [origin[0] + local.min[0] * scale, origin[1] + local.min[1] * scale, origin[2] + local.min[2] * scale],
-    max: [origin[0] + local.max[0] * scale, origin[1] + local.max[1] * scale, origin[2] + local.max[2] * scale],
-  };
+function toWorldBox(
+  local: WorldAabb,
+  origin: [number, number, number],
+  scale: number,
+  yawRad = 0,
+): WorldAabb {
+  const min: Vec3Tuple = [Infinity, Infinity, Infinity];
+  const max: Vec3Tuple = [-Infinity, -Infinity, -Infinity];
+  const cosY = Math.cos(yawRad);
+  const sinY = Math.sin(yawRad);
+  for (const lx of [local.min[0], local.max[0]])
+    for (const ly of [local.min[1], local.max[1]])
+      for (const lz of [local.min[2], local.max[2]]) {
+        const sx = lx * scale;
+        const sz = lz * scale;
+        const pt: Vec3Tuple = [
+          origin[0] + sx * cosY + sz * sinY,
+          origin[1] + ly * scale,
+          origin[2] - sx * sinY + sz * cosY,
+        ];
+        for (let i = 0; i < 3; i++) {
+          if (pt[i] < min[i]) min[i] = pt[i];
+          if (pt[i] > max[i]) max[i] = pt[i];
+        }
+      }
+  return { min, max };
 }
 
 /** Obstacle boxes for one layer from authored data (layer collider or marked parts). */
 export function authoredLayerObstacles(layer: StageLayer): ObstacleBox[] {
   const origin = layer.worldPosition ?? [0, 0, 0];
+  const yawRad = ((layer.rot3dY ?? 0) * Math.PI) / 180;
   const out: ObstacleBox[] = [];
-  const marked = (layer.parts3d ?? []).filter((p) => p.collider === 'solid' || p.collider === 'floor');
+  const marked = (layer.parts3d ?? []).filter((q) => q.collider === 'solid' || q.collider === 'floor');
   if (marked.length > 0) {
     const union = authoredLayerLocalBox(layer);
     const scale = union ? authoredLayerWorldScale(layer, union) : 1;
+    const boxes = authoredPartLocalBoxes(layer);
     for (const part of marked) {
+      const local = boxes.get(part.id);
+      if (!local) continue;
       out.push({
-        ...toWorldBox(authoredPartBox(part), origin, scale),
+        ...toWorldBox(local, origin, scale, yawRad),
         layerId: layer.id,
         partId: part.id,
         kind: part.collider as 'solid' | 'floor',
@@ -314,7 +414,7 @@ export function authoredLayerObstacles(layer: StageLayer): ObstacleBox[] {
     if (union) {
       const scale = authoredLayerWorldScale(layer, union);
       out.push({
-        ...toWorldBox(union, origin, scale),
+        ...toWorldBox(union, origin, scale, yawRad),
         layerId: layer.id,
         kind: layer.collider,
         paddingM: layer.colliderPaddingM,
@@ -386,4 +486,20 @@ export function lintDocActorCollisions(doc: MotionDoc): ActorCollisionEntry[] {
     }
   }
   return entries;
+}
+
+/**
+ * v0.15.02 — Pack-aware lint: hydrate `assetRef`s against the installed
+ * registry and expand `thingInstance`s BEFORE extracting colliders, so a
+ * Pack environment's `setGroup3dParts` floor/solid parts (and a Pack
+ * actor's authored capsule) are always evaluated exactly as rendered.
+ * Raw-Pack docs previously linted as collider-free (`diagnostics
+ * .actorCollisions[]` stayed empty while the actor walked through walls).
+ */
+export function lintDocActorCollisionsHydrated(
+  doc: MotionDoc,
+  registry: PackRegistry,
+): ActorCollisionEntry[] {
+  const hydrated = resolveThingInstancesDoc(hydrateDocForRender(doc, registry).doc);
+  return lintDocActorCollisions(hydrated);
 }

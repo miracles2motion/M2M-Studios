@@ -55,11 +55,15 @@ describe('SplinePath3D (object rides a Catmull-Rom curve)', () => {
     expect(pivot.position.toArray()).toEqual([0, 0, 0]);
   });
 
-  it('rejects fewer than 2 or more than 8 points, and out-of-range coordinates', () => {
+  it('rejects fewer than 2 or more than 32 points, and out-of-range coordinates', () => {
     // Count and range limits live on the layer schema itself.
+    // v0.15.02: world-meter bounds (x/z ±500 m, y ±100 m, 32 waypoints).
     expect(stageLayerSchema.safeParse({ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', splinePath3dPoints: [PATH[0]] }).success).toBe(false);
-    expect(stageLayerSchema.safeParse({ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', splinePath3dPoints: Array.from({ length: 9 }, (_, i) => ({ x: i * 0.1, y: 0, z: 0 })) }).success).toBe(false);
-    expect(stageLayerSchema.safeParse({ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', splinePath3dPoints: [{ x: 4, y: 0, z: 0 }, PATH[2]] }).success).toBe(false);
+    expect(stageLayerSchema.safeParse({ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', splinePath3dPoints: Array.from({ length: 9 }, (_, i) => ({ x: i * 0.1, y: 0, z: 0 })) }).success).toBe(true);
+    expect(stageLayerSchema.safeParse({ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', splinePath3dPoints: Array.from({ length: 33 }, (_, i) => ({ x: i * 0.1, y: 0, z: 0 })) }).success).toBe(false);
+    expect(stageLayerSchema.safeParse({ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', splinePath3dPoints: [{ x: 14, y: 0, z: -12 }, PATH[2]] }).success).toBe(true);
+    expect(stageLayerSchema.safeParse({ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', splinePath3dPoints: [{ x: 501, y: 0, z: 0 }, PATH[2]] }).success).toBe(false);
+    expect(stageLayerSchema.safeParse({ id: 'x', kind: 'model3d', assembly3d: 'Primitive3D', splinePath3dPoints: [{ x: 0, y: 101, z: 0 }, PATH[2]] }).success).toBe(false);
   });
 
   it('rejects a path on a non-procedural layer rather than silently ignoring it', () => {

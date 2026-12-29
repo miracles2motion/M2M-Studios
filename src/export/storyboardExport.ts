@@ -22,9 +22,27 @@ import {
 // placeholders, no `[missing pack]` labels. Every entrypoint below now
 // routes through the same `hydrateDocForRender` pass as Stage/MP4.
 import { hydrateDocForRender } from '../packs/hydrateDocument';
+import { lintDocActorCollisions } from '../stage/three/actorCollision3d';
 import { getInstalledPackRegistry, getPackBinaries } from '../packs/packStore';
 
 /** Normalize + hydrate (the exact render-doc preparation Stage/MP4 use). */
+/**
+ * v0.15.02: actor-collision pre-flight over the hydrated storyboard doc
+ * (prepareStoryboardDoc already resolved Pack assetRefs) — surfaces Pack
+ * collider contacts in the export warnings instead of dropping them.
+ */
+function actorCollisionWarnings(doc: MotionDoc): string[] {
+  const hits = lintDocActorCollisions(doc);
+  if (!hits.length) return [];
+  const out = [
+    `Actor collisions: ${hits.length} contact(s) pre-flighted against hydrated geometry (full entries in Project JSON diagnostics.actorCollisions[]).`,
+  ];
+  for (const hit of hits.slice(0, 5)) {
+    out.push(`  actor ${hit.layerId} (beat ${hit.beatId}) ${hit.modeApplied} vs ${hit.obstaclePartId ?? hit.obstacleLayerId ?? 'obstacle'}${hit.penetrationM > 0 ? ` penetration ${hit.penetrationM.toFixed(3)} m` : ''}`);
+  }
+  return out;
+}
+
 function prepareStoryboardDoc(rawDoc: MotionDoc): MotionDoc {
   return hydrateDocForRender(normalizeMotionDoc(rawDoc), getInstalledPackRegistry(), {
     binariesForPack: getPackBinaries,
@@ -282,7 +300,7 @@ export async function exportBeatSlidesDeliverable(
         mimeType: 'image/png',
         slides,
         elapsedMs: Math.round(performance.now() - startedAt),
-        warnings: takeWasmFallbackWarnings(),
+        warnings: [...actorCollisionWarnings(doc), ...takeWasmFallbackWarnings()],
       };
     }
 
@@ -302,7 +320,7 @@ export async function exportBeatSlidesDeliverable(
       mimeType: 'application/zip',
       slides,
       elapsedMs: Math.round(performance.now() - startedAt),
-      warnings: takeWasmFallbackWarnings(),
+      warnings: [...actorCollisionWarnings(doc), ...takeWasmFallbackWarnings()],
     };
   } finally {
     rig?.dispose();
@@ -610,6 +628,6 @@ export async function exportStoryboardSheetPng(
     beatCount: columns.length,
     framesPerBeat,
     elapsedMs: Math.round(performance.now() - startedAt),
-    warnings: takeWasmFallbackWarnings(),
+    warnings: [...actorCollisionWarnings(doc), ...takeWasmFallbackWarnings()],
   };
 }

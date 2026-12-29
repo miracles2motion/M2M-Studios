@@ -1341,9 +1341,11 @@ export const group3dPartSchema = z.object({
    *  flips the built geometry across this axis (with winding restored) so the
    *  copy is a true mirror instead of an overlapping translated duplicate. */
   mirrorAxis: z.enum(['x', 'y', 'z']).optional(),
-  position: z.tuple([z.number().min(-10).max(10), z.number().min(-10).max(10), z.number().min(-10).max(10)]).optional(),
+  // v0.15.02: part positions are authored metres on worldMeters beats (±500 m x/z, ±100 m y, matching worldPosition).
+  position: z.tuple([z.number().min(-500).max(500), z.number().min(-100).max(100), z.number().min(-500).max(500)]).optional(),
   rotation: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
-  scale: z.tuple([z.number().min(0.01).max(10), z.number().min(0.01).max(10), z.number().min(0.01).max(10)]).optional(),
+  // v0.15.02: scale is a multiplier on the canonical base dims — a 20 m plaza slab is scale ≈11.9, so the legacy ≤10 cap goes.
+  scale: z.tuple([z.number().min(0.01).max(1000), z.number().min(0.01).max(1000), z.number().min(0.01).max(1000)]).optional(),
   // v0.15.0 Phase 0 (§B.3): deterministic actor-vs-environment collision.
   collider: colliderKindSchema.optional(),
   colliderPaddingM: z.number().min(0).max(2).optional(),
@@ -1925,7 +1927,7 @@ export const stageLayerSchema = z.object({
   text3dFontSize: z.number().min(16).max(400).default(120),
   thingInstance: thingInstanceSchema.optional(),
   partTemplates3d: z.record(z.string().min(1).max(60), group3dPartTemplateSchema).optional(),
-  parts3d: z.array(group3dPartSchema).min(1).max(128).optional(),
+  parts3d: z.array(group3dPartSchema).min(1).max(256).optional(),
   /* Phase C (R5.8): explode a Group3D. Every part slides outward from the group
      centre by `distance` times its own direction, eased over the beat. */
   explode3d: z
@@ -2012,11 +2014,15 @@ export const stageLayerSchema = z.object({
   materialGraph: materialGraphSchema.optional(),
   // Alien-3D Phase 3 (SplinePath3D): an object rides a centripetal Catmull-Rom curve in its own 3D frame.
   // Progress is layer-local time over `splinePath3dDurationSec`, so seeks and export are deterministic.
+  // v0.15.02: world-meter bounds (x/z ±500 m, y ±100 m) + up to 32
+  // waypoints. Legacy stageNormalized docs are unaffected (authored points
+  // sit far inside these bounds); on worldMeters beats this is the road
+  // network the actor actually walks.
   splinePath3dPoints: z.array(z.object({
-    x: z.number().min(-3).max(3),
-    y: z.number().min(-3).max(3),
-    z: z.number().min(-3).max(3),
-  })).min(2).max(8).optional(),
+    x: z.number().min(-500).max(500),
+    y: z.number().min(-100).max(100),
+    z: z.number().min(-500).max(500),
+  })).min(2).max(32).optional(),
   splinePath3dDurationSec: z.number().min(0.5).max(30).default(4),
   // v0.15.0 Phase 0 (§B.1/B.2/B.3): shared world-space meters for model3d
   // layers inside a `worldMeters` beat. All optional; absent = legacy
@@ -2251,14 +2257,14 @@ export type HandheldRig = z.infer<typeof handheldRigSchema>;
 export const cameraStopSchema = z.object({
   atPct: z.number().min(0).max(1),
   position: z.object({
-    x: z.number().min(-12).max(12),
-    y: z.number().min(-12).max(12),
-    z: z.number().min(-12).max(12),
+    x: z.number().min(-500).max(500),
+    y: z.number().min(-500).max(500),
+    z: z.number().min(-500).max(500),
   }),
   lookAt: z.object({
-    x: z.number().min(-12).max(12),
-    y: z.number().min(-12).max(12),
-    z: z.number().min(-12).max(12),
+    x: z.number().min(-500).max(500),
+    y: z.number().min(-500).max(500),
+    z: z.number().min(-500).max(500),
   }).optional(),
   lookAtTarget: cameraTargetRefWithLagSchema.optional(),
   focusTarget: cameraTargetRefWithLagSchema.optional(),
@@ -2309,14 +2315,14 @@ export const cameraRigSchema = z.object({
   // Alien-3D Phase 5: optional spline camera path (2–8 world-space points). When set, the camera
   // follows a centripetal spline across the beat instead of the orbit pose.
   splinePoints: z.array(z.object({
-    x: z.number().min(-12).max(12),
-    y: z.number().min(-12).max(12),
-    z: z.number().min(-12).max(12),
+    x: z.number().min(-500).max(500),
+    y: z.number().min(-500).max(500),
+    z: z.number().min(-500).max(500),
   })).min(2).max(8).optional(),
   lookAt: z.object({
-    x: z.number().min(-12).max(12),
-    y: z.number().min(-12).max(12),
-    z: z.number().min(-12).max(12),
+    x: z.number().min(-500).max(500),
+    y: z.number().min(-500).max(500),
+    z: z.number().min(-500).max(500),
   }).optional(),
   pitchX: z.number().min(-85).max(85).default(0),
   yawY: z.number().min(-360).max(360).default(0),
@@ -2368,15 +2374,15 @@ export const cameraRigSchema = z.object({
   // Sampled with the same Catmull-Rom progress as `splinePoints` (lookAt) or
   // piecewise-linearly (focalMm); absent = static `lookAt` / `focalLengthMm`.
   splineLookAt: z.array(z.object({
-    x: z.number().min(-12).max(12),
-    y: z.number().min(-12).max(12),
-    z: z.number().min(-12).max(12),
+    x: z.number().min(-500).max(500),
+    y: z.number().min(-500).max(500),
+    z: z.number().min(-500).max(500),
   })).min(2).max(8).optional(),
-  splineFocalMm: z.array(z.number().min(16).max(200)).min(2).max(8).optional(),
+  splineFocalMm: z.array(z.number().min(16).max(200)).min(2).max(32).optional(),
   // Macro 3D (v0.13.5): near/far planes. Absent = the legacy rig (0.1 / 60);
   // authored values clamp to these bounds and auto-tighten together on macro shots.
   nearPlane: z.number().min(0.002).max(1).optional(),
-  farPlane: z.number().min(5).max(500).optional(),
+  farPlane: z.number().min(5).max(2000).optional(),
   // Authoring space for splineStops positions/targets. localToLayer requires spaceLayerId.
   cameraSpace: z.enum(['world', 'localToLayer']).optional(),
   spaceLayerId: z.string().min(1).max(60).optional(),
@@ -2950,21 +2956,21 @@ export const motionDocSchema = z.object({
   // time. It overrides per-beat camera splines and the orbit pose while it is set.
   camera3dPath: z.object({
     points: z.array(z.object({
-      x: z.number().min(-12).max(12),
-      y: z.number().min(-12).max(12),
-      z: z.number().min(-12).max(12),
-    })).min(2).max(8).optional(),
+      x: z.number().min(-500).max(500),
+      y: z.number().min(-500).max(500),
+      z: z.number().min(-500).max(500),
+    })).min(2).max(32).optional(),
     // Milestone B (Phase 5 item 5): film-wide spline lookAt + focal companions.
     lookAt: z.array(z.object({
-      x: z.number().min(-12).max(12),
-      y: z.number().min(-12).max(12),
-      z: z.number().min(-12).max(12),
-    })).min(2).max(8).optional(),
-    focalMm: z.array(z.number().min(16).max(200)).min(2).max(8).optional(),
+      x: z.number().min(-500).max(500),
+      y: z.number().min(-500).max(500),
+      z: z.number().min(-500).max(500),
+    })).min(2).max(32).optional(),
+    focalMm: z.array(z.number().min(16).max(200)).min(2).max(32).optional(),
     // Macro 3D (v0.13.5): timed stops take precedence over points/lookAt/focalMm.
     stops: z.array(cameraStopSchema).min(2).max(16).optional(),
     nearPlane: z.number().min(0.002).max(1).optional(),
-    farPlane: z.number().min(5).max(500).optional(),
+    farPlane: z.number().min(5).max(2000).optional(),
     cameraSpace: z.enum(['world', 'localToLayer']).optional(),
     spaceLayerId: z.string().min(1).max(60).optional(),
     spaceInheritRotation: z.boolean().optional(),
