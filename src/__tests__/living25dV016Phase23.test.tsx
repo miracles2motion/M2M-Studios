@@ -3,7 +3,8 @@ import { render, fireEvent } from '@testing-library/react';
 import { importLayeredSvgToRig2d, importPngStackToRig2d } from '../rig2d/importLayeredArtwork';
 import { leanRig2dControlSurface } from '../rig2d/leanRig2d';
 import { classifySemantic25d } from '../vector/traceV2/semantic25d';
-import { meshRig2dSchema } from '../types/motionDoc';
+import { meshRig2dSchema, renderDiagnosticEntrySchema } from '../types/motionDoc';
+import { Compositor25dTelemetryAccumulator } from '../export/compositor25dTelemetry';
 import { buildSceneAwarenessSnapshot, serializeDocForAi } from '../ai/coDirectorBrain';
 import { NEXT_GEN_SHOWCASE_TEMPLATES } from '../data/nextGenShowcaseTemplates';
 import { Rig2dLayerSection } from '../inspector/Rig2dLayerSection';
@@ -201,5 +202,45 @@ describe('Rig2dLayerSection (v0.16.1 Inspector UI)', () => {
     const plain = doc.beats[0].layers.find((l) => l.kind === 'vector')!;
     const { container } = render(<Rig2dLayerSection layer={plain} updateLayer={vi.fn()} />);
     expect(container.querySelector('[data-testid="rig2d-layer-inspector"]')).toBeNull();
+  });
+});
+
+describe('compositor25d telemetry accumulator (v0.16.03 Gate 13)', () => {
+  it('snapshots to undefined when the export did no 2.5D work (legacy diagnostics byte-identical)', () => {
+    const acc = new Compositor25dTelemetryAccumulator();
+    acc.beginFrame();
+    acc.beginFrame();
+    expect(acc.snapshot(0)).toBeUndefined();
+  });
+
+  it('folds per-frame rig parts into the peak and averages frame25dMs', () => {
+    const acc = new Compositor25dTelemetryAccumulator();
+    acc.beginFrame();
+    acc.addRigPaint(3, 6);
+    acc.addLightingPass(4);
+    acc.beginFrame();
+    acc.addRigPaint(5, 12);
+    acc.addRigPaint(2, 3);
+    acc.beginFrame();
+    acc.addRigPaint(1, 4);
+    acc.noteLightingPasses(2);
+    const snap = acc.snapshot(12.5);
+    expect(snap).toEqual({
+      rig2dParts: 7,
+      gpuTextureMemMB: 12.5,
+      lighting2dPasses: 2,
+      frame25dMs: 9.67, // (6+4+12+3+4) / 3 frames
+    });
+  });
+
+  it('renderDiagnosticEntrySchema round-trips compositor25d and tolerates its absence', () => {
+    const base = { at: 1, kind: 'mp4_export', fps: 30, resolution: '1920x1080', durationMs: 100, warnings: [] } as const;
+    const withTelemetry = renderDiagnosticEntrySchema.parse({
+      ...base,
+      compositor25d: { rig2dParts: 13, gpuTextureMemMB: 0, lighting2dPasses: 1, frame25dMs: 2.5 },
+    });
+    expect(withTelemetry.compositor25d).toEqual({ rig2dParts: 13, gpuTextureMemMB: 0, lighting2dPasses: 1, frame25dMs: 2.5 });
+    const legacy = renderDiagnosticEntrySchema.parse({ ...base });
+    expect(legacy.compositor25d).toBeUndefined();
   });
 });

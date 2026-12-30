@@ -11,6 +11,8 @@ import { clampTextBoxRadius, metricTextGeometry, resolveTextLineHeight } from '.
 import { paintVectorCanvas, vectorPathLength } from '../vector/vectorRendering';
 import { paintRig2dToCanvas } from '../rig2d/rig2dCanvasRenderer';
 import { applyLighting2dToContext } from '../stage/lighting2d/Lighting2dPass';
+import { peekCompositor25dPool } from '../stage/compositor25d/Compositor25dPool';
+import { Compositor25dTelemetryAccumulator, nowMs } from './compositor25dTelemetry';
 import { resolveVectorSymbol } from '../vector/vectorScene';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import * as THREE from 'three';
@@ -3230,8 +3232,10 @@ export function renderMotionDocSubframeToCtx(params: {
    * leave this `false` (1:1 WYSIWYG with Stage).
    */
   skipBackground?: boolean;
+  /** v0.16.03 Gate 13: optional 2.5D telemetry sink (null in previews/tests). */
+  compositor25dTelemetry?: Compositor25dTelemetryAccumulator | null;
 }): void {
-  const { ctx, doc, width, height, threeRig = null, loadedImages = new Map(), loadedVideos = new Map(), skipBackground = false } = params;
+  const { ctx, doc, width, height, threeRig = null, loadedImages = new Map(), loadedVideos = new Map(), skipBackground = false, compositor25dTelemetry = null } = params;
   const evalTimeSec = posterizeTime(params.timeSec, doc.format.posterizeFps);
   threeRig?.resetInfoStats(); // v0.12.12 Part 2.8: per-frame telemetry accumulator.
 
@@ -3468,6 +3472,7 @@ export function renderMotionDocSubframeToCtx(params: {
     if (!target && !alreadyEvaluated && !lightingSplitActive && groupInnerParentId === undefined) {
       const lightingPasses = (passBeat.lighting2d ?? []).filter((p) => p.enabled);
       if (lightingPasses.length > 0) {
+        compositor25dTelemetry?.noteLightingPasses(lightingPasses.length);
         const layerMatchesAnyPass = (layer: StageLayer): boolean => {
           for (const pass of lightingPasses) {
             if (pass.targetLayerIds?.includes(layer.id)) return true;
@@ -3501,7 +3506,9 @@ export function renderMotionDocSubframeToCtx(params: {
               resetScratchTarget(groupCtx);
               drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, groupLayers, alreadyEvaluated, groupCtx, skipProjection, true, groupInnerParentId, scopeLayers, matteSkipIds, camera25dCtx);
               for (const pass of lightingPasses) {
+                const passT0 = compositor25dTelemetry ? nowMs() : 0;
                 applyLighting2dToContext(groupCtx, pass, width, height, passLocalSec, { cameraState: camera25dCtx?.state, cacheKey: `${passBeat.id}:${pass.id}` });
+                if (compositor25dTelemetry) compositor25dTelemetry.addLightingPass(nowMs() - passT0);
               }
               dst.drawImage(groupCanvas, 0, 0);
             } else {
@@ -3509,7 +3516,9 @@ export function renderMotionDocSubframeToCtx(params: {
                  (below-band layers included) rather than dropping the pass. */
               drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, groupLayers, alreadyEvaluated, null, skipProjection, skipMotionBlur, groupInnerParentId, scopeLayers, matteSkipIds, camera25dCtx);
               for (const pass of lightingPasses) {
+                const passT0 = compositor25dTelemetry ? nowMs() : 0;
                 applyLighting2dToContext(dst, pass, width, height, passLocalSec, { cameraState: camera25dCtx?.state, cacheKey: `${passBeat.id}:${pass.id}` });
+                if (compositor25dTelemetry) compositor25dTelemetry.addLightingPass(nowMs() - passT0);
               }
             }
             drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, aboveLayers, alreadyEvaluated, null, skipProjection, skipMotionBlur, groupInnerParentId, scopeLayers, matteSkipIds, camera25dCtx);
@@ -4398,11 +4407,13 @@ export function renderMotionDocSubframeToCtx(params: {
         const rigDrawH = Math.max(1, bw * (rvh / Math.max(1e-9, rvw)) * (effectiveLayer.heightScale ?? 1));
         dst.save();
         dst.translate(-rigDrawW / 2, -rigDrawH / 2);
-        paintRig2dToCanvas(dst, effectiveLayer, passLocalSec, rigDrawW, rigDrawH, {
+        const rigT0 = compositor25dTelemetry ? nowMs() : 0;
+        const rigPaint = paintRig2dToCanvas(dst, effectiveLayer, passLocalSec, rigDrawW, rigDrawH, {
           audioLevel: resolveAudioLevelForLayer(doc, evalTimeSec, rawLayer),
           cameraState: camera25dCtx?.state,
           imageResolver: (url) => loadedImages.get(url) ?? null,
         });
+        if (compositor25dTelemetry) compositor25dTelemetry.addRigPaint(rigPaint.drawnParts, nowMs() - rigT0);
         dst.restore();
       } else if (effectiveLayer.kind === 'logo') {
         const url = effectiveLayer.logoDataUrl || passDoc.brandKit.customLogoDataUrl;
@@ -5042,6 +5053,8 @@ export function renderMotionDocFrameWithShutter(params: {
   loadedVideos?: Map<string, HTMLVideoElement>;
   /** Phase 7 (C4a): forwarded to the subframe renderer (transparent WebM skips the opaque background). */
   skipBackground?: boolean;
+  /** v0.16.03 Gate 13: forwarded to every subframe; beginFrame folds per output frame. */
+  compositor25dTelemetry?: Compositor25dTelemetryAccumulator | null;
 }): void {
   const {
     targetCtx,
@@ -5057,7 +5070,9 @@ export function renderMotionDocFrameWithShutter(params: {
     loadedImages,
     loadedVideos,
     skipBackground = false,
+    compositor25dTelemetry = null,
   } = params;
+  compositor25dTelemetry?.beginFrame();
 
   const baseTimeSec = frameIndex / Math.max(1, fps);
   if (shutterSamples <= 1 || !scratchCanvas || !scratchCtx) {
@@ -5071,6 +5086,7 @@ export function renderMotionDocFrameWithShutter(params: {
       loadedImages,
       loadedVideos,
       skipBackground,
+      compositor25dTelemetry,
     });
     return;
   }
@@ -5090,6 +5106,7 @@ export function renderMotionDocFrameWithShutter(params: {
       threeRig,
       loadedImages,
       loadedVideos,
+      compositor25dTelemetry,
     });
     targetCtx.save();
     targetCtx.globalAlpha = 1 / (s + 1);
@@ -5455,6 +5472,10 @@ export async function exportStudioDeliverable(
       };
     }
 
+    /* v0.16.03 Gate 13: 2.5D compositor telemetry for the mp4_export diagnostic. */
+    const compositor25dTelemetry = new Compositor25dTelemetryAccumulator();
+    const compositor25dSnapshot = () => compositor25dTelemetry.snapshot(peekCompositor25dPool()?.stats().gpuTextureMemMB ?? 0);
+
     await ensureDocTypeFontsLoaded(doc);
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       try {
@@ -5547,6 +5568,7 @@ export async function exportStudioDeliverable(
               threeRig,
               loadedImages,
               loadedVideos,
+              compositor25dTelemetry,
             });
 async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Uint8Array | null> {
   if ('convertToBlob' in canvas && typeof canvas.convertToBlob === 'function') {
@@ -5668,6 +5690,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
             resolution: `${width}x${height}`,
             durationMs: elapsedMs,
             worstAudioOffsetMs: masterMix.worstSyncOffsetMs,
+            compositor25d: compositor25dSnapshot(),
             encoderUsed: 'wasm-fallback',
             warnings,
           },
@@ -5768,6 +5791,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
             threeRig,
             loadedImages,
             loadedVideos,
+            compositor25dTelemetry,
           });
           frameTimesMs.push(performance.now() - frameT0);
 
@@ -5909,6 +5933,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement | OffscreenCanvas): Pr
             durationMs: elapsedMs,
             frameTimeMs: Number((elapsedMs / totalFrames).toFixed(2)),
             worstAudioOffsetMs: masterMix.worstSyncOffsetMs,
+            compositor25d: compositor25dSnapshot(),
             encoderUsed: 'webcodecs-hw',
             warnings,
           },
@@ -6085,6 +6110,10 @@ async function exportViaMediaRecorderFallback(params: {
   const recStart = performance.now();
   const frameTimesMs: number[] = [];
   let videoBlob: Blob;
+  /* v0.16.03 Gate 13: 2.5D compositor telemetry for the mp4_export diagnostic. */
+  const compositor25dTelemetry = new Compositor25dTelemetryAccumulator();
+  const compositor25dSnapshot = () => compositor25dTelemetry.snapshot(peekCompositor25dPool()?.stats().gpuTextureMemMB ?? 0);
+
   try {
     for (let f = 0; f < totalFrames; f++) {
       if (signal?.aborted) {
@@ -6106,6 +6135,7 @@ async function exportViaMediaRecorderFallback(params: {
         threeRig,
         loadedImages,
         loadedVideos,
+        compositor25dTelemetry,
       });
       frameTimesMs.push(performance.now() - frameT0);
 
@@ -6171,6 +6201,7 @@ async function exportViaMediaRecorderFallback(params: {
       resolution: `${width}x${height}`,
       durationMs: elapsedMs,
       worstAudioOffsetMs: masterMix.worstSyncOffsetMs,
+      compositor25d: compositor25dSnapshot(),
       encoderUsed: 'wasm-fallback',
       warnings,
     },
