@@ -19,6 +19,7 @@ import { edgeStrengthFromPlanes, toOklabPlanes } from './rasterOps';
 import { despeckleSegmentation } from './stage4';
 import { detectHighlights, fitLayerFill } from './stage7';
 import { scoreTrace } from './stage8';
+import { classifySemantic25d } from './semantic25d';
 import { extractContours, fitLayerPath } from './stage6';
 import { isolateBackground } from './stage2';
 import { BG_LABEL, segmentForeground, type TraceRegion } from './stage3';
@@ -215,7 +216,7 @@ export function traceRasterToVectors(
   // Stage 5 — containment DAG + painter order + under-trap bleed.
   emit('fittingCurves');
   const stack = stackRegions(working, segmentation, isolation.backgroundMask, resolved);
-  if (excludedMask && segmentation.resolvedMode === 'celArt' && stack.plateMask) {
+  if (excludedMask && (segmentation.resolvedMode === 'celArt' || segmentation.resolvedMode === 'semantic25d') && stack.plateMask) {
     for (let i = 0; i < excludedMask.length; i++) if (excludedMask[i]) stack.plateMask[i] = 0;
     // Keep the plate area honest after the punch-out.
     const plate = stack.items.find((item) => item.region.kind === 'silhouette');
@@ -227,7 +228,7 @@ export function traceRasterToVectors(
     }
   }
   const groups = groupItems(stack.items, resolved.splitMode);
-  const fitGradients = options.fitGradients ?? segmentation.resolvedMode === 'celArt';
+  const fitGradients = options.fitGradients ?? (segmentation.resolvedMode === 'celArt' || segmentation.resolvedMode === 'semantic25d');
 
   // Stage 6 + 7 — curve fitting and fill regression per layer.
   const groupBBox = (group: TraceGroup): [number, number, number, number] => {
@@ -372,6 +373,15 @@ export function traceRasterToVectors(
 
   // Budget-loop diagnostics (info, never a failure): one concise note.
   const diagnostics: string[] = [];
+  /* v0.16.2 (Living 2.5D Phase 3): semantic25d classification post-pass —
+     backdrop/subject/ink-barrier depth bands + OKLab mesh fits on subject
+     regions. Runs after QA scoring so the score stays honest. */
+  let finalLayers = recolored;
+  if (segmentation.resolvedMode === 'semantic25d') {
+    const classified = classifySemantic25d(recolored, working);
+    finalLayers = classified.layers;
+    diagnostics.push(...classified.diagnostics);
+  }
   if (autoSimplifiedPaths > 0) {
     diagnostics.push(
       `Auto-simplified ${autoSimplifiedPaths} complex path${autoSimplifiedPaths === 1 ? '' : 's'} to stay within the 24k SVG budget.`
@@ -388,7 +398,7 @@ export function traceRasterToVectors(
     height: working.height,
     viewBox,
     mode: segmentation.resolvedMode,
-    layers: recolored,
+    layers: finalLayers,
     palette: segmentation.palette,
     background: isolation.background,
     score,

@@ -2,7 +2,7 @@
  * @m2m-studio/mcp-server — official MCP surface for M2M Studio (proposal Part 3.2).
  *
  * Canonical catalog (1:1 parity with the in-app Co-Director tools):
- *   19 tools · 10 resources · 5 prompts
+ *   21 tools · 10 resources · 5 prompts
  * Dual transports: stdio (default) and Streamable HTTP (POST /mcp, session-aware).
  *
  * Zero dependencies beyond the official Model Context Protocol SDK: the server
@@ -23,7 +23,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
-import { motionDocSchema, type MotionDoc } from '../../src/types/motionDoc';
+import { meshRig2dSchema, motionDocSchema, type MeshRig2d, type MotionDoc } from '../../src/types/motionDoc';
+import { importLayeredSvgToRig2d } from '../../src/rig2d/importLayeredArtwork';
+import { leanRig2dControlSurface } from '../../src/rig2d/leanRig2d';
 import { lintDocActorCollisionsHydrated } from '../../src/stage/three/actorCollision3d';
 import { compileSceneTree } from '../../src/layout/compiler';
 import { enforceCameraSafe } from '../../src/layout/cameraSafe';
@@ -41,7 +43,7 @@ import { compileParametric } from '../../src/parametric/sceneBridge';
 import { estimateTokens, exportPackMarkdown, parsePackMarkdown } from '../../src/packs/packMarkdownIO';
 import { createPackRegistry, layersReferencingPack, missingPackDependencies, outdatedPackPins, type PackRegistry } from '../../src/packs/hydrateAssetRef';
 import { FLAGSHIP_PACKS } from '../../src/packs/flagshipPacks';
-import type { PackManifest } from '../../src/types/packSchema';
+import type { PackManifest, Rig2dAsset } from '../../src/types/packSchema';
 import { generateVariantBatch, shrinkPreviewPng, withHeartbeat, CancelledError } from './g8';
 
 /** Server version tracks the repo root package.json (never drifts from releases). */
@@ -652,6 +654,66 @@ export async function createM2MServer(): Promise<McpServer> {
       const outdatedIds = new Set(outdated.map((pin) => pin.packId));
       const satisfied = (doc.packDependencies ?? []).map((dep) => dep.packId).filter((id) => !missingIds.has(id) && !outdatedIds.has(id));
       return json({ ok: true, missing, outdated, satisfied });
+    },
+  );
+
+  server.registerTool(
+    'importLayeredSvgToRig2d',
+    {
+      title: 'Import layered SVG to rig2d',
+      description: 'Convert a layered SVG (named <g id> groups) into a validated meshRig2d payload: iris groups clip to their sclera, *_closed eye groups become blink>=0.82 visibility swaps, and earring_*/hair_front_* groups gain pivot rotation deformers driven by a physics2d pendulum chain. Returns the rig plus warnings; author it as a Pack v1.1 rig2d asset fence (kind rig2d) or inline layer.meshRig2d.',
+      inputSchema: {
+        svgText: z.string().describe('Full layered SVG source text (named <g id> groups).'),
+        idPrefix: z.string().optional().describe('Optional id prefix for generated parts/deformers.'),
+      },
+    },
+    async ({ svgText, idPrefix }) => {
+      const { meshRig2d, warnings } = importLayeredSvgToRig2d(svgText, { idPrefix });
+      const parsed = meshRig2dSchema.safeParse(meshRig2d);
+      return json({
+        ok: parsed.success,
+        issues: parsed.success ? [] : parsed.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })),
+        warnings,
+        meshRig2d,
+        lean: leanRig2dControlSurface(meshRig2d),
+      });
+    },
+  );
+
+  server.registerTool(
+    'inspectRig2dControls',
+    {
+      title: 'Inspect rig2d controls',
+      description: 'Return the Lean control surface (params, pose presets, part topology, deformers, physics chains — no geometry) for a rig2d asset in the flagship pack catalog. Use it to drive rig2dParamValues / rig2dParamKeyframes from an agent without downloading part paths.',
+      inputSchema: {
+        packId: z.string().describe('Flagship pack id, e.g. nocturne-baroque-25d.'),
+        assetId: z.string().describe('Rig2d asset id, e.g. baroque-portrait.'),
+      },
+    },
+    async ({ packId, assetId }) => {
+      const { byId } = loadFlagshipPacks();
+      const pack = byId.get(packId);
+      if (!pack) return json({ ok: false, error: `Unknown flagship pack "${packId}".` });
+      const asset = pack.assets.find((a) => a.kind === 'rig2d' && a.id === assetId) as Rig2dAsset | undefined;
+      if (!asset) return json({ ok: false, error: `Pack "${packId}" has no rig2d asset "${assetId}".` });
+      const rig: MeshRig2d = {
+        viewBox: asset.viewBox,
+        params: asset.params,
+        warpDeformers: asset.warpDeformers,
+        rotationDeformers: asset.rotationDeformers,
+        parts: asset.parts,
+        physics2d: asset.physics2d,
+        faceRig: asset.faceRigDefaults,
+        posePresets: asset.posePresets,
+      };
+      return json({
+        ok: true,
+        ref: `${packId}/rig2d/${assetId}`,
+        revision: asset.revision,
+        name: asset.name,
+        description: asset.description,
+        controls: leanRig2dControlSurface(rig),
+      });
     },
   );
 

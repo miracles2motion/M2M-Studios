@@ -1,6 +1,6 @@
 /**
  * MCP Server G7 verification (proposal Part 3.2):
- *  - in-memory transport: canonical 19 tools (13 Co-Director parity + 2 Wave 2 infra + 4 Pack v1) + 10 resources + 5 prompts
+ *  - in-memory transport: canonical 21 tools (13 Co-Director parity + 2 Wave 2 infra + 4 Pack v1 + 2 rig2d) + 10 resources + 5 prompts
  *  - resources/read: current.json, storyboard.png, llms-full.txt, create-a-skill-guide.md, create-a-pack-guide.md
  *  - live round-trips: composeBeatsFromSceneTrees, reflowFilmOrientation, traceImageToVectors
  *  - LLM-backed tools return explicit requiresStudioSession envelopes
@@ -36,6 +36,8 @@ const EXPECTED_TOOLS = [
   'exportPackMarkdown',
   'importPackMarkdown',
   'resolvePackDependencies',
+  'importLayeredSvgToRig2d',
+  'inspectRig2dControls',
 ].sort();
 
 const EXPECTED_PROMPTS = ['create-motion-film', 'create-taste-skill-v21', 'reflow-to-vertical-9x16', 'critique-storyboard', 'create-pack-v1'].sort();
@@ -73,11 +75,11 @@ describe('MCP server (G7)', () => {
     await closeServer();
   });
 
-  it('exposes the canonical 19-tool catalog (13 Co-Director parity + Wave 2 infra + 4 Pack v1 tools)', async () => {
+  it('exposes the canonical 21-tool catalog (13 Co-Director parity + Wave 2 infra + 4 Pack v1 + 2 rig2d tools)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((tool) => tool.name).sort();
     expect(names).toEqual(EXPECTED_TOOLS);
-    expect(result.tools).toHaveLength(19);
+    expect(result.tools).toHaveLength(21);
     for (const tool of result.tools) expect((tool.description ?? '').length).toBeGreaterThan(20);
     const rootVersion = String(JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')).version);
     expect(MCP_SERVER_VERSION).toBe(rootVersion);
@@ -120,9 +122,9 @@ describe('MCP server (G7)', () => {
     expect(JSON.parse(rtext(skillPkg)).id).toBe(firstId);
     // flagship pack resources: index + full + director templated reads
     const packIndex = JSON.parse(rtext(await client.readResource({ uri: 'm2m://packs/index.json' })));
-    expect(packIndex.packs).toHaveLength(3);
+    expect(packIndex.packs).toHaveLength(4);
     expect(packIndex.packs.map((p: { id: string }) => p.id)).toEqual(
-      expect.arrayContaining(['deskbot-studio', 'sunlit-oasis-adventure', 'paper-moon-theatre']),
+      expect.arrayContaining(['deskbot-studio', 'sunlit-oasis-adventure', 'paper-moon-theatre', 'nocturne-baroque-25d']),
     );
     const fullPack = rtext(await client.readResource({ uri: 'm2m://packs/deskbot-studio/pack.md' }));
     expect(fullPack).toContain('m2m-asset:group3d:deskbot_mk1');
@@ -149,9 +151,9 @@ describe('MCP server (G7)', () => {
   it('Pack v1 tools: catalog, lean/full export, import validation, dependency resolution', async () => {
     const catalog = JSON.parse(text(await client.callTool({ name: 'inspectPackCatalog', arguments: {} })));
     expect(catalog.ok).toBe(true);
-    expect(catalog.packs).toHaveLength(3);
+    expect(catalog.packs).toHaveLength(4);
     const kinds = new Set<string>(catalog.packs.flatMap((p: { assets: Array<{ kind: string }> }) => p.assets.map((a) => a.kind)));
-    expect([...kinds].sort()).toEqual(['char3d', 'component', 'cutout', 'environment', 'group3d', 'prop3d', 'vector']);
+    expect([...kinds].sort()).toEqual(['char3d', 'component', 'cutout', 'environment', 'group3d', 'prop3d', 'rig2d', 'vector']);
 
     const detail = JSON.parse(text(await client.callTool({ name: 'inspectPackCatalog', arguments: { packId: 'deskbot-studio' } })));
     expect(detail.ok).toBe(true);
@@ -322,7 +324,7 @@ describe('MCP server — Streamable HTTP (POST /mcp)', () => {
     const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`));
     await client.connect(transport);
     const tools = await client.listTools();
-    expect(tools.tools).toHaveLength(19);
+    expect(tools.tools).toHaveLength(21);
     const resource = await client.readResource({ uri: 'm2m://project/current.json' });
     expect(JSON.parse((resource.contents[0] as { text: string }).text).beats.length).toBeGreaterThan(0);
     const result = await client.callTool({

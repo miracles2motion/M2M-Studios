@@ -1,6 +1,6 @@
 # M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.16.00 · Pack v1 authoring · State this version first.
+Guide version: v0.16.02 · Pack v1.1 authoring (Pack v1 + v0.16 `rig2d` assets) · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a `.pack.md` file (or `.zip` bundle) and click **`+ Import Skill / Pack`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -95,7 +95,7 @@ Skill v3 is purely additive — every Skill v2.0/v2.1 payload validates untouche
 
 Author them when the universe has a strong 3D/audio identity; omit them otherwise.
 
-## 4. The seven asset kinds
+## 4. The eight asset kinds (Pack v1.1)
 
 Discriminated union on `kind`. Every asset shares `id`, `name`, `description`, `tags` (≤8), `revision`, and optional `colorSlots`.
 
@@ -108,6 +108,7 @@ Discriminated union on `kind`. Every asset shares `id`, `name`, `description`, `
 | `component` | 2D/2.5D UI cards & HUDs (legacy Skill components land here) | `category`, `slots`, `layers` |
 | `cutout` | Hosted SVG/PNG billboard character sheets | `rig` (cutoutRigSpec), optional `face` |
 | `environment` | Background presets + optional 3D sets | `background` record, optional `inkShortProfile`, `backdropLayers`, `setGroup3dParts` |
+| `rig2d` | Deformable 2D mesh-skinned characters/portraits (v0.16.1) | `viewBox`, `aspectRatio?`, `params` (≥1), `parts` (≥1), optional `warpDeformers`/`rotationDeformers`, `physics2d`, `posePresets`, `faceRigDefaults`, `lighting2dDefaults` |
 
 ## 5. Colour discipline: pinned vs palette tokens
 
@@ -319,7 +320,7 @@ Authoring note: prefer reserving `material3d` on a `prop3d` asset for its *ident
 
 Phase 3 ships the ecosystem around the format. Everything below is data — the engine stays 100% object-agnostic.
 
-### The three flagship packs
+### The four flagship packs
 
 Built-in `.pack.md` exemplars live in `public/packs/` (served at `/packs/<id>.pack.md`) and are listed in **Marketplace → Packs → Flagship starter packs**, where each card offers one-click **Install pack** and **Download `.pack.md`**. Every file is machine-validated in CI (parses with zero error diagnostics, round-trips losslessly, hydrates every asset, Lean view < 1,800 tokens), so they double as living schema examples:
 
@@ -331,13 +332,29 @@ Built-in `.pack.md` exemplars live in `public/packs/` (served at `/packs/<id>.pa
 
 Install one, open any asset in the Edit Asset Canvas (§13–§14), or paste its Lean view into an external LLM and direct a film with `assetRef` — the exact loop these files were built to teach.
 
-### MCP server: 19 tools · 10 resources · 5 prompts
+### MCP server: 21 tools · 10 resources · 5 prompts
 
 `@m2m-studio/mcp-server` gains the Pack v1 surface (stdio + Streamable HTTP, unchanged transports):
 
 - **Tools** — `inspectPackCatalog` (list/detail the flagship catalog), `exportPackMarkdown(packId, mode)` (`lean` Director View or `full` lossless source, with token estimate), `importPackMarkdown(markdown)` (stateless parse + field-level diagnostics), `resolvePackDependencies(doc)` (missing vs outdated pins + referencing-layer counts for a MotionDoc).
+- **Rig2d tools (v0.16.2)** — `importLayeredSvgToRig2d(svgText)` converts a layered SVG into a validated `meshRig2d` payload (iris→sclera clips, `*_closed` blink swaps, pivot + physics hair/earrings); `inspectRig2dControls(packId, assetId)` returns the Lean control surface of a flagship `rig2d` asset.
 - **Resources** — `m2m://packs/index.json`, `m2m://packs/{id}/pack.md` (full), `m2m://packs/{id}/director.md` (lean), alongside the existing `m2m://docs/create-a-pack-guide.md`.
 - **Prompt** — `create-pack-v1` (renamed from the early `create-a-pack` so the shipped name matches the spec; arguments unchanged).
+
+### `nocturne-baroque-25d` (v0.16.2)
+
+`rig2d/baroque-portrait` (9 params, 3x3 head-turn warp, 6 pivot deformers, 26 parts with cel blink swaps + iris clip masks, physics2d hair/earring pendulums, `faceRigDefaults` word-timed visemes/blinks, `nocturne-window` `lighting2dDefaults`), `rig2d/pear-still-life` (physics flower sway), and a `vector` moon medallion -- the living-2.5D reference scene.
+
+### `rig2d` deep dive — deformable mesh skinning (v0.16.1, Pack v1.1)
+
+Fence: ```` ```json m2m-asset:rig2d:<id> ```` + `{ kind: "rig2d", id, name, viewBox: [w, h], aspectRatio, params: [{ id, min: −1000..1000, defaultValue, max }], warpDeformers?, rotationDeformers?, parts: [...], physics2d?, posePresets?, expressionPresets?, faceRigDefaults?, lighting2dDefaults?, colorSlots?, revision? }` (mirrors the film-layer `meshRig2d`; see the project-JSON spec §3.2 `rig2d`).
+
+- **Parts** `{ id, sourceKind: "vectorPaths"|"imageUrl", vectorLayers? (≤16 full VectorPaints incl. meshGradient/strokeProfile/brush), imageUrl?, bounds: [x,y,w,h], drawOrder −240..240, deformerId?, clipMaskPartIds? (≤4), visibilityRanges? (≤4: { paramId, min?, max?, maxInclusive [true], feather [0] }), meshSubdivision 2–16 [6], blendMode, textureSizePx 64–2048 [512], zOffset −40..40, colorSlot? }`. Blink cel swap: open-eye parts `visibilityRanges: [{ paramId: "eyeBlinkL", max: 0.82, maxInclusive: false }]`, closed-lash parts `[{ paramId: "eyeBlinkL", min: 0.82 }]` — feather 0 snaps with zero leaked pixels at blink = 1.
+- **Warp deformers** `{ id, parentDeformerId?, cols/rows 2–6 [3], bounds, paramIds (1–3), keyforms (2–27) { paramValues, controlPoints === cols×rows×2 } }`; **rotation deformers** `{ id, pivot: [x,y], paramIds (1–2), keyforms (2–9) { paramValues, angleDeg, dx, dy, scaleX, scaleY } }` — chains via `parentDeformerId`, evaluated bottom-up.
+- **physics2d chains** `{ id, preRollSec 0–3 [0.5], inputs (1–4) { paramId, weight, kind: "position"|"angle" }, pendulums (1–4) { length, stiffness 1–200 [36], damping 0.05–0.99 [0.84], mass, maxAngleDeg [24] }, wind?, outputs (1–4) { pendulumIndex, targetParamId, scale } }` — fixed 60 Hz warm-start; scrub-exact. (Distinct namespace from the ballistic film-layer `physics2d`.)
+- **Per-beat drive (never geometry):** `assetOverrides: { pose?, colorSlots?, rig2dParamValues? }` + layer `rig2dParamKeyframes`/`rig2dParamModifiers` in the film. **Lean views list params/poses/parts only** (no paths) and stay < 1,800 tokens.
+- **Authoring:** import a layered SVG (named `<g id>` groups) with the Studio importer or MCP `importLayeredSvgToRig2d`, pose it in the **Rig2d Studio**, and inspect it with MCP `inspectRig2dControls`. Reference implementation: the flagship `nocturne-baroque-25d` pack (`rig2d/baroque-portrait`).
+
 
 ### Co-Director: Lean View auto-injection
 

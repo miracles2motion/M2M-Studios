@@ -46,6 +46,11 @@ const FORBIDDEN_SRC: Array<{ match: RegExp; why: string }> = [
   { match: /\/vector\/vectorBrushPass(?:\.ts|\.tsx)$/, why: 'vector brush pass is studio-only' },
   { match: /\/stage\/camera2dParallax(?:\.ts|\.tsx)$/, why: '2.5D camera evaluator is studio-only' },
   { match: /\/stage\/compositor25d\//, why: 'pooled WebGL2 compositor is studio-only' },
+  /* v0.16.1/v0.16.2 Living 2.5D Phases 2-3: rig evaluators, WebGL rig
+     renderer and cel-lighting passes are studio-only runtime. */
+  { match: /\/rig2d\//, why: 'rig2d evaluators are studio-only' },
+  { match: /\/stage\/rig2d\//, why: 'WebGL rig2d renderer is studio-only' },
+  { match: /\/stage\/lighting2d\//, why: 'lighting2d passes are studio-only' },
   { match: /\/ai\/studioEdits(?:\.ts|\.tsx)$/, why: 'studio edit registry (trace) is studio-only' },
   { match: /\/ai\/coDirectorBrain(?:\.ts|\.tsx)$/, why: 'Co-Director prompt brain is studio-only' },
   { match: /\/ai\/planParser(?:\.ts|\.tsx)$/, why: 'StoryboardBlueprint parser is studio-only' },

@@ -273,7 +273,7 @@ export type CardWidgetKind = z.infer<typeof cardWidgetKindSchema>;
    3. Freeform 2D / 2.5D Spatial Scene-Graph Layer Schema (StageLayer)
       100% Spatial Autonomy for BOTH Direct User Dragging & AI Co-Director
    ========================================================================== */
-export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'media', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'icon', 'duplicator', 'cursor', 'connector', 'adjustment']);
+export const layerKindSchema = z.enum(['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'media', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'icon', 'duplicator', 'cursor', 'connector', 'adjustment', 'rig2d']);
 export type LayerKind = z.infer<typeof layerKindSchema>;
 
 export const mediaKindSchema = z.enum(['placeholder', 'image', 'gif', 'video']);
@@ -1560,6 +1560,9 @@ export const assetOverridesSchema = z.object({
   wordTimings: z.array(wordTimingEntrySchema).max(2000).optional(),
   slots: z.record(z.string().max(400)).optional(),
   paramValues: z.record(z.number()).optional(),
+  /* v0.16.1 (Pack v1.1): rig2d parameter overrides merged over the asset's
+     pose preset at hydration (see hydrateAssetRef.materializeRig2dCarrier). */
+  rig2dParamValues: z.record(z.string(), z.number()).optional(),
   partOverrides: z.record(z.object({
     x: z.number().optional(),
     y: z.number().optional(),
@@ -1580,6 +1583,328 @@ export const packDependencySchema = z.object({
   packName: z.string().max(80).optional(),
 });
 export type PackDependency = z.infer<typeof packDependencySchema>;
+
+/* ------------------------------------------------------------------ */
+/* v0.16.1 (Living 2.5D Phase 2): meshRig2d deformable 2D skinning.   */
+/* Pure additive schema — absent = no rig, legacy layers untouched.   */
+/* ------------------------------------------------------------------ */
+
+export const rig2dParamDefSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().max(60).optional(),
+  min: z.number().min(-1000).max(1000),
+  defaultValue: z.number().min(-1000).max(1000),
+  max: z.number().min(-1000).max(1000),
+}).strict();
+export type Rig2dParamDef = z.infer<typeof rig2dParamDefSchema>;
+
+export const rig2dWarpKeyformSchema = z.object({
+  paramValues: z.record(z.string(), z.number()),
+  controlPoints: z.array(z.number()).min(8).max(72),
+  opacityMul: z.number().min(0).max(1).optional(),
+  drawOrderOffset: z.number().int().min(-50).max(50).optional(),
+}).strict();
+export type Rig2dWarpKeyform = z.infer<typeof rig2dWarpKeyformSchema>;
+
+export const rig2dWarpDeformerSchema = z.object({
+  id: z.string().min(1).max(64),
+  parentDeformerId: z.string().max(64).optional(),
+  cols: z.number().int().min(2).max(6).default(3),
+  rows: z.number().int().min(2).max(6).default(3),
+  bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  paramIds: z.array(z.string()).min(1).max(3),
+  keyforms: z.array(rig2dWarpKeyformSchema).min(2).max(27),
+}).strict();
+export type Rig2dWarpDeformer = z.infer<typeof rig2dWarpDeformerSchema>;
+
+export const rig2dRotationKeyformSchema = z.object({
+  paramValues: z.record(z.string(), z.number()),
+  angleDeg: z.number().min(-360).max(360).default(0),
+  dx: z.number().min(-1000).max(1000).default(0),
+  dy: z.number().min(-1000).max(1000).default(0),
+  scaleX: z.number().min(0.05).max(4).default(1),
+  scaleY: z.number().min(0.05).max(4).default(1),
+}).strict();
+export type Rig2dRotationKeyform = z.infer<typeof rig2dRotationKeyformSchema>;
+
+export const rig2dRotationDeformerSchema = z.object({
+  id: z.string().min(1).max(64),
+  parentDeformerId: z.string().max(64).optional(),
+  pivot: z.tuple([z.number(), z.number()]),
+  paramIds: z.array(z.string()).min(1).max(2),
+  keyforms: z.array(rig2dRotationKeyformSchema).min(2).max(9),
+}).strict();
+export type Rig2dRotationDeformer = z.infer<typeof rig2dRotationDeformerSchema>;
+
+export const rig2dVisibilityRangeSchema = z.object({
+  paramId: z.string().min(1).max(64),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  maxInclusive: z.boolean().default(true),
+  feather: z.number().min(0).max(0.5).default(0),
+}).strict();
+export type Rig2dVisibilityRange = z.infer<typeof rig2dVisibilityRangeSchema>;
+
+export const rig2dVectorPartLayerSchema = z.object({
+  pathData: z.string().max(24000),
+  fill: vectorPaintSchema,
+  stroke: vectorPaintSchema.optional(),
+  strokeWidth: z.number().min(0).max(24).default(0),
+  strokeProfile: vectorStrokeProfileSchema.optional(),
+  brush: vectorBrushSchema.optional(),
+  fillRule: z.enum(['evenodd', 'nonzero']).default('evenodd'),
+  blurPx: z.number().min(0).max(60).default(0),
+  opacity: z.number().min(0).max(1).default(1),
+}).strict();
+export type Rig2dVectorPartLayer = z.infer<typeof rig2dVectorPartLayerSchema>;
+
+export const rig2dPartSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().max(60).optional(),
+  sourceKind: z.enum(['vectorPaths', 'imageUrl']),
+  vectorLayers: z.array(rig2dVectorPartLayerSchema).max(16).optional(),
+  imageUrl: z.string().max(512).optional(),
+  bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  drawOrder: z.number().int().min(-240).max(240),
+  zOffset: z.number().min(-40).max(40).default(0),
+  deformerId: z.string().max(64).optional(),
+  clipMaskPartIds: z.array(z.string()).max(4).optional(),
+  invertClipMask: z.boolean().default(false),
+  visibilityRanges: z.array(rig2dVisibilityRangeSchema).max(4).optional(),
+  meshSubdivision: z.number().int().min(2).max(16).default(6),
+  blendMode: z.enum(['normal', 'multiply', 'screen', 'overlay', 'add']).default('normal'),
+  opacity: z.number().min(0).max(1).default(1),
+  colorSlot: z.string().max(64).optional(),
+  textureSizePx: z.number().int().min(64).max(2048).default(512),
+}).strict();
+export type Rig2dPart = z.infer<typeof rig2dPartSchema>;
+
+export const rig2dPhysicsInputSchema = z.object({
+  paramId: z.string(),
+  weight: z.number().min(-2).max(2),
+  kind: z.enum(['position', 'angle']),
+}).strict();
+export type Rig2dPhysicsInput = z.infer<typeof rig2dPhysicsInputSchema>;
+
+export const rig2dPendulumSchema = z.object({
+  length: z.number().min(0.1).max(10).default(1.0),
+  stiffness: z.number().min(1).max(200).default(36),
+  damping: z.number().min(0.05).max(0.99).default(0.84),
+  mass: z.number().min(0.1).max(10).default(1.0),
+  maxAngleDeg: z.number().min(1).max(90).default(24),
+}).strict();
+export type Rig2dPendulum = z.infer<typeof rig2dPendulumSchema>;
+
+export const rig2dPhysicsOutputSchema = z.object({
+  pendulumIndex: z.number().int().min(0).max(3),
+  targetParamId: z.string(),
+  scale: z.number().min(-4).max(4).default(1.0),
+}).strict();
+export type Rig2dPhysicsOutput = z.infer<typeof rig2dPhysicsOutputSchema>;
+
+export const rig2dPhysicsChainSchema = z.object({
+  id: z.string().min(1).max(64),
+  preRollSec: z.number().min(0).max(3).default(0.5),
+  inputs: z.array(rig2dPhysicsInputSchema).min(1).max(4),
+  pendulums: z.array(rig2dPendulumSchema).min(1).max(4),
+  wind: z.object({
+    amplitude: z.number().min(0).max(2).default(0),
+    frequencyHz: z.number().min(0.05).max(5).default(0.4),
+    gustSeed: z.number().int().min(0).max(999999).default(1),
+  }).strict().optional(),
+  outputs: z.array(rig2dPhysicsOutputSchema).min(1).max(4),
+}).strict();
+export type Rig2dPhysicsChain = z.infer<typeof rig2dPhysicsChainSchema>;
+
+export const rig2dParamKeyframeSchema = z.object({
+  id: z.string().min(1).max(64),
+  timeSec: z.number().min(0).max(3600),
+  paramId: z.string().min(1).max(64),
+  value: z.number().min(-1000).max(1000),
+  easing: layerEasingSchema.default('easeInOut'),
+}).strict();
+export type Rig2dParamKeyframe = z.infer<typeof rig2dParamKeyframeSchema>;
+
+export const rig2dParamModifierSchema = z.object({
+  id: z.string().min(1).max(64),
+  kind: z.enum(['oscillate', 'pulse', 'drift']),
+  paramId: z.string().min(1).max(64),
+  amplitude: z.number().min(0).max(1000).default(1),
+  frequencyHz: z.number().min(0).max(10).default(0.5),
+  phaseDeg: z.number().min(-360).max(360).default(0),
+  seed: z.number().int().min(0).max(999999).default(1),
+}).strict();
+export type Rig2dParamModifier = z.infer<typeof rig2dParamModifierSchema>;
+
+export const rig2dPosePresetSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().max(60).optional(),
+  values: z.record(z.string(), z.number()),
+}).strict();
+export type Rig2dPosePreset = z.infer<typeof rig2dPosePresetSchema>;
+
+export const meshRig2dSchema = z.object({
+  viewBox: z.tuple([z.number().positive().max(100000), z.number().positive().max(100000)]).default([100, 100]),
+  params: z.array(rig2dParamDefSchema).min(1).max(64),
+  warpDeformers: z.array(rig2dWarpDeformerSchema).max(16).optional(),
+  rotationDeformers: z.array(rig2dRotationDeformerSchema).max(16).optional(),
+  parts: z.array(rig2dPartSchema).min(1).max(64),
+  physics2d: z.array(rig2dPhysicsChainSchema).max(8).optional(),
+  faceRig: z.object({
+    paramMap: z.object({
+      mouthOpen: z.string().max(64).optional(),
+      mouthForm: z.string().max(64).optional(),
+      blinkL: z.string().max(64).optional(),
+      blinkR: z.string().max(64).optional(),
+    }).strict().optional(),
+    blinkIntervalSec: z.number().min(1).max(10).default(2.6),
+    blinkSeed: z.number().int().min(0).max(999999).optional(),
+  }).strict().optional(),
+  posePresets: z.array(rig2dPosePresetSchema).max(32).optional(),
+}).strict().superRefine((rig, ctx) => {
+  const fail = (message: string, path: Array<string | number>) =>
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message, path });
+  const paramIds = new Set<string>();
+  rig.params.forEach((p, i) => {
+    if (paramIds.has(p.id)) fail(`duplicate rig2d param id "${p.id}"`, ['params', i, 'id']);
+    paramIds.add(p.id);
+    if (p.defaultValue < p.min || p.defaultValue > p.max) fail(`param "${p.id}" defaultValue outside [min, max]`, ['params', i, 'defaultValue']);
+  });
+  const deformers = new Map<string, { parentId?: string; paramIds: string[]; at: string }>();
+  (rig.warpDeformers ?? []).forEach((d, di) => {
+    if (deformers.has(d.id)) fail(`duplicate deformer id "${d.id}"`, ['warpDeformers', di, 'id']);
+    deformers.set(d.id, { parentId: d.parentDeformerId, paramIds: d.paramIds, at: `warpDeformers.${di}` });
+    d.paramIds.forEach((pid, pi) => {
+      if (!paramIds.has(pid)) fail(`warp deformer "${d.id}" references unknown param "${pid}"`, ['warpDeformers', di, 'paramIds', pi]);
+    });
+    d.keyforms.forEach((k, ki) => {
+      if (k.controlPoints.length !== d.cols * d.rows * 2)
+        fail(`warp keyform controlPoints length ${k.controlPoints.length} !== cols*rows*2 (${d.cols * d.rows * 2})`, ['warpDeformers', di, 'keyforms', ki, 'controlPoints']);
+      Object.keys(k.paramValues).forEach((pid) => {
+        if (!d.paramIds.includes(pid)) fail(`warp keyform params must be a subset of deformer paramIds (saw "${pid}")`, ['warpDeformers', di, 'keyforms', ki, 'paramValues']);
+      });
+    });
+  });
+  (rig.rotationDeformers ?? []).forEach((d, di) => {
+    if (deformers.has(d.id)) fail(`duplicate deformer id "${d.id}"`, ['rotationDeformers', di, 'id']);
+    deformers.set(d.id, { parentId: d.parentDeformerId, paramIds: d.paramIds, at: `rotationDeformers.${di}` });
+    d.paramIds.forEach((pid, pi) => {
+      if (!paramIds.has(pid)) fail(`rotation deformer "${d.id}" references unknown param "${pid}"`, ['rotationDeformers', di, 'paramIds', pi]);
+    });
+    d.keyforms.forEach((k, ki) => {
+      Object.keys(k.paramValues).forEach((pid) => {
+        if (!d.paramIds.includes(pid)) fail(`rotation keyform params must be a subset of deformer paramIds (saw "${pid}")`, ['rotationDeformers', di, 'keyforms', ki, 'paramValues']);
+      });
+    });
+  });
+  for (const [id, d] of deformers) {
+    if (d.parentId && !deformers.has(d.parentId)) fail(`deformer "${id}" has unknown parentDeformerId "${d.parentId}"`, [d.at, 'parentDeformerId']);
+    const seen = new Set<string>([id]);
+    let cursor = d.parentId;
+    while (cursor) {
+      if (seen.has(cursor)) { fail(`deformer parent cycle detected at "${cursor}"`, [d.at, 'parentDeformerId']); break; }
+      seen.add(cursor);
+      cursor = deformers.get(cursor)?.parentId;
+    }
+  }
+  const partIds = new Set<string>();
+  rig.parts.forEach((part, pi) => {
+    if (partIds.has(part.id)) fail(`duplicate rig2d part id "${part.id}"`, ['parts', pi, 'id']);
+    partIds.add(part.id);
+    if (part.deformerId && !deformers.has(part.deformerId)) fail(`part "${part.id}" references unknown deformerId "${part.deformerId}"`, ['parts', pi, 'deformerId']);
+    if (part.sourceKind === 'vectorPaths' && !(part.vectorLayers && part.vectorLayers.length > 0))
+      fail(`part "${part.id}" is vectorPaths but carries no vectorLayers`, ['parts', pi, 'vectorLayers']);
+    if (part.sourceKind === 'imageUrl' && !part.imageUrl)
+      fail(`part "${part.id}" is imageUrl but carries no imageUrl`, ['parts', pi, 'imageUrl']);
+    (part.clipMaskPartIds ?? []).forEach((mid, mi) => {
+      if (mid === part.id) fail(`part "${part.id}" cannot clip-mask itself`, ['parts', pi, 'clipMaskPartIds', mi]);
+    });
+    (part.visibilityRanges ?? []).forEach((range, ri) => {
+      if (!paramIds.has(range.paramId)) fail(`part "${part.id}" visibility range references unknown param "${range.paramId}"`, ['parts', pi, 'visibilityRanges', ri, 'paramId']);
+    });
+  });
+  rig.parts.forEach((part, pi) => {
+    (part.clipMaskPartIds ?? []).forEach((mid, mi) => {
+      if (!partIds.has(mid)) fail(`part "${part.id}" clip mask references unknown part "${mid}"`, ['parts', pi, 'clipMaskPartIds', mi]);
+    });
+  });
+  (rig.physics2d ?? []).forEach((chain, ci) => {
+    chain.inputs.forEach((input, ii) => {
+      if (!paramIds.has(input.paramId)) fail(`physics chain "${chain.id}" input references unknown param "${input.paramId}"`, ['physics2d', ci, 'inputs', ii, 'paramId']);
+    });
+    chain.outputs.forEach((output, oi) => {
+      if (!paramIds.has(output.targetParamId)) fail(`physics chain "${chain.id}" output references unknown param "${output.targetParamId}"`, ['physics2d', ci, 'outputs', oi, 'targetParamId']);
+      if (output.pendulumIndex >= chain.pendulums.length) fail(`physics chain "${chain.id}" output pendulumIndex out of range`, ['physics2d', ci, 'outputs', oi, 'pendulumIndex']);
+    });
+  });
+  (rig.posePresets ?? []).forEach((preset, pi) => {
+    Object.keys(preset.values).forEach((pid) => {
+      if (!paramIds.has(pid)) fail(`pose preset "${preset.id}" references unknown param "${pid}"`, ['posePresets', pi, 'values']);
+    });
+  });
+});
+export type MeshRig2d = z.infer<typeof meshRig2dSchema>;
+
+/* ------------------------------------------------------------------ */
+/* v0.16.2 (Living 2.5D Phase 3): group-level cel lighting gobos.     */
+/* ------------------------------------------------------------------ */
+
+export const light2dKeyframeSchema = z.object({
+  id: z.string(),
+  timeSec: z.number().min(0).max(30),
+  channel: z.enum(['posX', 'posY', 'angleDeg', 'widthPct', 'intensity', 'featherPx']),
+  value: z.number(),
+  easing: layerEasingSchema.default('easeInOut'),
+}).strict();
+export type Light2dKeyframe = z.infer<typeof light2dKeyframeSchema>;
+
+export const light2dGoboSchema = z.object({
+  id: z.string().min(1).max(64),
+  kind: z.enum(['windowBeam', 'directionalHalfPlane', 'spotCone', 'pathGobo']),
+  angleDeg: z.number().min(-180).max(180).default(-38),
+  positionPct: z.tuple([z.number(), z.number()]).default([64, 52]),
+  widthPct: z.number().min(2).max(200).default(38),
+  featherPx: z.number().min(0).max(80).default(4),
+  color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default('#FFE8DC'),
+  intensity: z.number().min(0).max(2).default(1.0),
+  shadowPunch: z.number().min(0).max(1).default(0.95),
+  blendMode: z.enum(['screen', 'overlay', 'add', 'normal']).default('screen'),
+  goboPathData: z.string().max(24000).optional(),
+  parallaxDepth: z.number().min(-2).max(2).default(0.25),
+  keyframes: z.array(light2dKeyframeSchema).max(32).optional(),
+}).strict();
+export type Light2dGobo = z.infer<typeof light2dGoboSchema>;
+
+export const sceneLighting2dPassSchema = z.object({
+  id: z.string().min(1).max(64),
+  enabled: z.boolean().default(true),
+  targetGroupIds: z.array(z.string()).max(8).optional(),
+  targetLayerIds: z.array(z.string()).max(32).optional(),
+  compositeZ: z.number().int().min(-240).max(240).optional(),
+  ambientShadow: z.object({
+    color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default('#2D1E4A'),
+    opacity: z.number().min(0).max(1).default(0.45),
+    blendMode: z.enum(['multiply', 'normal']).default('multiply'),
+  }).strict().optional(),
+  keyLights: z.array(light2dGoboSchema).max(4).default([]),
+  rimLight: z.object({
+    enabled: z.boolean().default(false),
+    angleDeg: z.number().min(-180).max(180).default(-40),
+    widthPx: z.number().min(0.5).max(24).default(3.0),
+    blurPx: z.number().min(0).max(16).default(1.5),
+    color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default('#FFF0E6'),
+    opacity: z.number().min(0).max(1).default(0.75),
+    blendMode: z.enum(['screen', 'add', 'normal']).default('screen'),
+  }).strict().optional(),
+  innerOcclusion: z.object({
+    enabled: z.boolean().default(false),
+    radiusPx: z.number().min(1).max(40).default(8),
+    color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default('#140B26'),
+    opacity: z.number().min(0).max(0.8).default(0.32),
+  }).strict().optional(),
+  excludeDarkInkLuma: z.number().min(0).max(0.25).default(0.06),
+}).strict();
+export type SceneLighting2dPass = z.infer<typeof sceneLighting2dPassSchema>;
 
 export const stageLayerSchema = z.object({
   layerRole: z.enum(['content', 'background', 'decoration', 'component']).optional(),
@@ -1813,7 +2138,7 @@ export const stageLayerSchema = z.object({
   // hydration pass (`src/packs/hydrateAssetRef.ts`) materializes the asset
   // into native layer fields at render time; absent packs render Smart
   // Placeholders (never a validation failure).
-  assetRef: z.string().regex(/^[a-z0-9][a-z0-9-]*\/(group3d|char3d|vector|prop3d|component|cutout|environment)\/[a-z0-9][a-z0-9-_]*$/).optional(),
+  assetRef: z.string().regex(/^[a-z0-9][a-z0-9-]*\/(group3d|char3d|vector|prop3d|component|cutout|environment|rig2d)\/[a-z0-9][a-z0-9-_]*$/).optional(),
   assetOverrides: assetOverridesSchema.optional(),
   // Phase 10: component instance membership (definition id + source layer id).
   componentId: z.string().max(60).optional(),
@@ -1954,6 +2279,12 @@ export const stageLayerSchema = z.object({
      stroke paint still applies). Only read for vector/rig_part layers. */
   vectorStrokeProfile: vectorStrokeProfileSchema.optional(),
   vectorBrush: vectorBrushSchema.optional(),
+  /* v0.16.1 (Living 2.5D Phase 2): deformable 2D mesh skinning rig. Only
+     meaningful on kind 'rig2d' (consumers gate on the kind); absent = no rig. */
+  meshRig2d: meshRig2dSchema.optional(),
+  rig2dParamValues: z.record(z.string(), z.number()).optional(),
+  rig2dParamKeyframes: z.array(rig2dParamKeyframeSchema).max(512).optional(),
+  rig2dParamModifiers: z.array(rig2dParamModifierSchema).max(32).optional(),
   /* Phase 6 (C1b): appearance stacks. Absent/empty = legacy single
      `vectorFill`/`vectorStroke` rendering, byte-identical. When present,
      entries render bottom-to-top (index 0 first) with per-entry opacity. */
@@ -2596,6 +2927,12 @@ export const componentOverrideSchema = z.object({
   deform3d: deform3dSchema.optional(),
   loopMotion: layerLoopMotionSchema.optional(),
   entranceDelaySec: z.number().min(0).max(12).optional(),
+  /* v0.16.1 (Living 2.5D Phase 2): rig2d asset overrides (Pack v1.1).
+     `pose` names a posePresets/expressionPresets entry; values merge over
+     authored rig2dParamValues at render time. */
+  pose: z.string().max(64).optional(),
+  colorSlots: z.record(z.string(), hexColorSchema).optional(),
+  rig2dParamValues: z.record(z.string(), z.number()).optional(),
 });
 export const componentInstanceSchema = z.object({
   id: z.string().min(1).max(60),
@@ -2629,6 +2966,9 @@ export const beatNodeObjectSchema = z.object({
   // MotionDocs (no sceneTree) are untouched.
   sceneTree: z.unknown().optional(),
   foregroundSplitZ: z.number().min(-240).max(240).optional(),
+  /* v0.16.2 (Living 2.5D Phase 3): group-level cel-lighting passes (max 4).
+     Absent/empty = unlit beat, legacy compositing untouched. */
+  lighting2d: z.array(sceneLighting2dPassSchema).max(4).optional(),
   // v0.15.0 Phase 0 (§B.1): shared world-meters space. Absent =
   // 'stageNormalized' (100% backwards-compatible legacy placement).
   coordinateSpace: coordinateSpaceSchema.optional(),

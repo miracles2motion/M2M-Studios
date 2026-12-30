@@ -324,6 +324,21 @@ function buildGeneratedEnumIndex() {
     colorBindingMode: extractEnumValues(packSrc, 'colorBindingModeSchema'),
     prop3dSourceKind: fieldEnum('sourceKind', packSrc),
     layerEasing: extractEnumValues(src, 'layerEasingSchema'),
+    // Living 2.5D (v0.16.0-v0.16.2): layer kinds, ink/mesh enums, rig2d and
+    // cel-lighting enums — block-scoped so Appendix A tracks the validator.
+    layerKind: extractEnumValues(src, 'layerKindSchema'),
+    strokeProfileKind: (() => { const i = src.indexOf('export const vectorStrokeProfileSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type VectorStrokeProfile', i)) : ''; return fieldEnum('kind', block); })(),
+    vectorBrushKind: (() => { const i = src.indexOf('export const vectorBrushSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type VectorBrush', i)) : ''; return fieldEnum('kind', block); })(),
+    vectorPaintKind: (() => { const i = src.indexOf('export const vectorPaintObjectSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type VectorPaint', i)) : ''; return fieldEnum('kind', block); })(),
+    meshGradientInterpolation: (() => { const i = src.indexOf('export const meshGradientSpecSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type MeshGradientSpec', i)) : ''; return fieldEnum('interpolation', block); })(),
+    meshGradientColorSpace: (() => { const i = src.indexOf('export const meshGradientSpecSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type MeshGradientSpec', i)) : ''; return fieldEnum('colorSpace', block); })(),
+    rig2dPartSourceKind: (() => { const i = src.indexOf('export const rig2dPartSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type Rig2dPart', i)) : ''; return fieldEnum('sourceKind', block); })(),
+    rig2dPartBlendMode: (() => { const i = src.indexOf('export const rig2dPartSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type Rig2dPart', i)) : ''; return fieldEnum('blendMode', block); })(),
+    rig2dPhysicsInputKind: (() => { const i = src.indexOf('export const rig2dPhysicsInputSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type Rig2dPhysicsInput', i)) : ''; return fieldEnum('kind', block); })(),
+    rig2dModifierKind: (() => { const i = src.indexOf('export const rig2dParamModifierSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type Rig2dParamModifier', i)) : ''; return fieldEnum('kind', block); })(),
+    light2dGoboKind: (() => { const i = src.indexOf('export const light2dGoboSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type Light2dGobo', i)) : ''; return fieldEnum('kind', block); })(),
+    light2dKeyBlendMode: (() => { const i = src.indexOf('export const light2dGoboSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type Light2dGobo', i)) : ''; return fieldEnum('blendMode', block); })(),
+    light2dKeyframeChannel: (() => { const i = src.indexOf('export const light2dKeyframeSchema'); const block = i >= 0 ? src.slice(i, src.indexOf('export type Light2dKeyframe', i)) : ''; return fieldEnum('channel', block); })(),
     // v0.14.5: named schema (same lockstep idiom as envPreset) so Appendix A
     // follows assembly3dSchema wherever it lives in the validator file.
     assembly3d: extractEnumValues(src, 'assembly3dSchema'),

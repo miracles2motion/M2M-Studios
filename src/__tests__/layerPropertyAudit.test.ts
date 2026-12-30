@@ -20,7 +20,7 @@ const patch = (doc: MotionDoc, value: Record<string, unknown>, notes?: string[])
 describe('canonical layer and keyframe property audit', () => {
   it('exposes every schema field in at least one AI kind allowlist', () => {
     const fields = Object.keys(stageLayerSchema.shape);
-    const kinds = ['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'media', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'icon', 'duplicator', 'cursor', 'connector', 'adjustment'] as const;
+    const kinds = ['text', 'metric', 'widget', 'shape', 'vector', 'logo', 'media', 'model3d', 'rig_anchor', 'rig_joint', 'rig_part', 'icon', 'duplicator', 'cursor', 'connector', 'adjustment', 'rig2d'] as const;
     const doc = base();
     doc.dimensionProfile = '3d';
     // Optional fields are absent from a blank parsed layer. Give each field a
