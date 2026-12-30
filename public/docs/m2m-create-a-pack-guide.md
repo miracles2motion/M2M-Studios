@@ -1,6 +1,6 @@
 # M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.16.02 · Pack v1.1 authoring (Pack v1 + v0.16 `rig2d` assets) · State this version first.
+Guide version: v0.16.03 · Pack v1.1 authoring (Pack v1 + v0.16 `rig2d` assets) · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a `.pack.md` file (or `.zip` bundle) and click **`+ Import Skill / Pack`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -79,7 +79,7 @@ includes:
 
 Rules:
 
-- Frontmatter is strict YAML. `packVersion` must be `"1.0"`. `id` is a kebab slug (`^[a-z0-9][a-z0-9-]*$`).
+- Frontmatter is strict YAML. `packVersion` must be `"1.0"` — the literal `"1.0"` is the only valid value (Pack v1.1 documents still declare `packVersion: "1.0"`; v1.1 added the `rig2d` asset kind, not a new format version, and `"1.1"` is rejected). `id` is a kebab slug (`^[a-z0-9][a-z0-9-]*$`).
 - The `m2m-skill` fence (optional) holds the Skill payload as JSON.
 - Each asset fence is ` ```json m2m-asset:<kind>:<id> ` and its JSON `kind`/`id` **must match the fence header** — mismatches are reported and skipped.
 - **Never embed base64 in Markdown.** Binary payloads (GLB, textures) travel in a `.zip` bundle listed under frontmatter `binaryAssets` (relative paths only) or referenced by a `prop3d` asset's `glbRelativePath`.

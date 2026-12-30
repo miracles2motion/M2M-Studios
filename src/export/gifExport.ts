@@ -35,6 +35,8 @@ import {
   type VideoExportOutcome,
   type VideoExportProgress,
 } from './videoExportEngine';
+import { peekCompositor25dPool } from '../stage/compositor25d/Compositor25dPool';
+import { Compositor25dTelemetryAccumulator } from './compositor25dTelemetry';
 
 /** GIFs stay small: the long edge is clamped to this many pixels. */
 export const GIF_MAX_EDGE_PX = 480;
@@ -246,6 +248,9 @@ export async function exportAnimatedGif(options: GifExportOptions): Promise<Vide
       const gif = GIFEncoder();
       const delay = Math.max(20, Math.round(1000 / Math.max(1, fps)));
       const frameTimesMs: number[] = [];
+      /* v0.16.03 Gate 13: 2.5D compositor telemetry for the mp4_export diagnostic. */
+      const compositor25dTelemetry = new Compositor25dTelemetryAccumulator();
+      const compositor25dSnapshot = () => compositor25dTelemetry.snapshot(peekCompositor25dPool()?.stats().gpuTextureMemMB ?? 0);
 
       for (let f = 0; f < totalFrames; f++) {
         if (options.signal?.aborted) {
@@ -269,6 +274,7 @@ export async function exportAnimatedGif(options: GifExportOptions): Promise<Vide
               fps,
               resolution: `${width}x${height}`,
               durationMs: elapsedMs,
+              compositor25d: compositor25dSnapshot(),
               warnings: [...warnings, 'User cancelled GIF export'],
             },
           };
@@ -288,6 +294,7 @@ export async function exportAnimatedGif(options: GifExportOptions): Promise<Vide
           threeRig,
           loadedImages,
           loadedVideos,
+          compositor25dTelemetry,
         });
         frameTimesMs.push(performance.now() - frameT0);
 
@@ -343,6 +350,7 @@ export async function exportAnimatedGif(options: GifExportOptions): Promise<Vide
           resolution: `${width}x${height}`,
           durationMs: elapsedMs,
           frameTimeMs: Number((elapsedMs / totalFrames).toFixed(2)),
+          compositor25d: compositor25dSnapshot(),
           encoderUsed: 'wasm-fallback',
           warnings,
         },

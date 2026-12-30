@@ -1,6 +1,6 @@
 # M2M Studio — Prompt Recipes (for humans working with any AI)
 
-> **Guide version: v0.16.02** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.16.03** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 Copy a recipe into ChatGPT, Gemini, Claude, Kimi — any AI. First give the AI
 the knowledge pack (paste `llms-full.txt`, downloadable from M2M under
@@ -104,7 +104,7 @@ Claude Code / Gemini CLI (mcpServers) or Cursor (.cursor/mcp.json):
 
 Then ask: "List the M2M resources, read m2m://docs/llms-full.txt, compose these two
 SceneTrees with composeBeatsFromSceneTrees, reflow the film to 9:16, and validate
-the exported MotionDoc." — 21 tools, 10 resources, 5 prompts (v0.14.26); LLM-backed tools
+the exported MotionDoc." — 21 tools, 10 resources, 5 prompts (19 since v0.14.26; the rig2d pair `importLayeredSvgToRig2d`/`inspectRig2dControls` added in v0.16.2); LLM-backed tools
 (look-dev, vision critic) answer with a requiresStudioSession envelope.
 ```
 

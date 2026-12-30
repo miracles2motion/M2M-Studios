@@ -4448,6 +4448,25 @@ export const renderDiagnosticEntrySchema = z.object({
       envKey: z.string().optional(),
     })
     .optional(),
+  /**
+   * v0.16.03 (Living 2.5D Gate 13): pooled-Compositor25d telemetry for
+   * exports that painted rig2d parts and/or cel-lighting passes. Omitted
+   * entirely when the export did no 2.5D work, so legacy diagnostics stay
+   * byte-identical. `frame25dMs` is the mean per-frame wall time spent in
+   * rig paints + lighting passes (telemetry only — never feeds render math).
+   */
+  compositor25d: z
+    .object({
+      /** Peak rig2d parts drawn within any single frame. */
+      rig2dParts: z.number().optional(),
+      /** Pooled GPU texture memory (MB) at export end; 0 on the CPU path. */
+      gpuTextureMemMB: z.number().optional(),
+      /** Peak enabled lighting2d passes applied in any single frame. */
+      lighting2dPasses: z.number().optional(),
+      /** Mean ms per frame spent in rig paints + lighting passes. */
+      frame25dMs: z.number().optional(),
+    })
+    .optional(),
   worstAudioOffsetMs: z.number().optional(),
   encoderUsed: z.enum(['webcodecs-hw', 'wasm-fallback']).optional(),
   warnings: z.array(z.string()),
