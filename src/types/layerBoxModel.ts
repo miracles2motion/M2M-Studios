@@ -87,6 +87,10 @@ export function unscaledLayerBoxPx(layer: StageLayer, W: number, H: number, typo
     heightPx = layer.logoAspectRatio
       ? (widthPx / layer.logoAspectRatio) * hScale + (layer.logoCaption ? 4.2 * mu : 0)
       : (14 * hScale + (layer.logoCaption ? 4.2 : 0)) * mu;
+  } else if (layer.kind === 'rig2d' && layer.meshRig2d) {
+    /* v0.16.1 (Living 2.5D): rig2d height follows the rig viewBox aspect. */
+    const [rvw, rvh] = layer.meshRig2d.viewBox;
+    heightPx = widthPx * (rvh / Math.max(1e-9, rvw)) * hScale;
   } else if (layer.kind === 'shape') {
     const sk = layer.shapeKind ?? 'pillLine';
     if (sk === 'pillLine') heightPx = 2.2 * mu * hScale;

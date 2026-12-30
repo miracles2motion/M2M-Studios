@@ -198,6 +198,28 @@ export function parsePackMarkdown(text: string): PackParseResult {
 function describeAssetControls(asset: AssetDefinition): string[] {
   const lines: string[] = [];
   const slots = asset.colorSlots ?? [];
+  /* v0.16.1 (Pack v1.1): rig2d Lean control surface — params, poses and part
+     names only; geometry (parts[].vectorLayers, warp controlPoints) lives
+     solely in the Full fence, keeping the Director View <1,800 tokens. */
+  if (asset.kind === 'rig2d') {
+    const rig = asset as unknown as Record<string, unknown>;
+    const params = (rig.params as Array<{ id: string; label?: string; min: number; defaultValue: number; max: number }> | undefined) ?? [];
+    if (params.length > 0) {
+      lines.push(`  - \`rig2dParams\`: ${params.map((p) => `\`${p.id}\` (${p.min}..${p.max}, default ${p.defaultValue})`).join(', ')}`);
+      lines.push('  - Drive via layer `rig2dParamValues` / `rig2dParamKeyframes` or `assetOverrides.rig2dParamValues`; blink/mouth auto-bind through `faceRig` when the layer carries word timings.');
+    }
+    const poses = (rig.posePresets as Array<{ id: string }> | undefined) ?? [];
+    if (poses.length > 0) lines.push(`  - \`pose\`: ${poses.map((p) => `\`${p.id}\``).join(' | ')}`);
+    const expressions = (rig.expressionPresets as Array<{ id: string }> | undefined) ?? [];
+    if (expressions.length > 0) lines.push(`  - \`expression\` (pose preset): ${expressions.map((p) => `\`${p.id}\``).join(' | ')}`);
+    const rigParts = (rig.parts as Array<{ id: string }> | undefined) ?? [];
+    if (rigParts.length > 0) lines.push(`  - \`rig2dParts\`: ${rigParts.map((p) => `\`${p.id}\``).join(', ')}`);
+    if ((rig.physics2d as unknown[] | undefined)?.length) lines.push('  - `physics2d` pendulum chains react to param motion automatically (scrub-exact).');
+    if (slots.length > 0) {
+      lines.push(`  - \`colorSlots\`: ${slots.map((s) => `\`${s.slotId}\``).join(', ')}`);
+    }
+    return lines;
+  }
   if (slots.length > 0) {
     lines.push(`  - \`colorSlots\`: ${slots.map((s) => `\`${s.slotId}\` (${s.mode === 'pinned' ? s.value : s.value})`).join(', ')}`);
   }
@@ -241,8 +263,9 @@ function catalogHeader(asset: AssetDefinition): string {
   const record = asset as unknown as Record<string, unknown>;
   const parts = record.parts3d as unknown[] | undefined;
   const setParts = record.setGroup3dParts as unknown[] | undefined;
-  const count = parts?.length ?? setParts?.length;
-  const sizeNote = count ? `, ${count} parts` : '';
+  const rigParts = asset.kind === 'rig2d' ? (record.parts as unknown[] | undefined) : undefined;
+  const count = parts?.length ?? setParts?.length ?? rigParts?.length;
+  const sizeNote = count ? (asset.kind === 'rig2d' ? `, ${count} rig parts` : `, ${count} parts`) : '';
   return `- \`${packAssetRef('', asset).replace(/^\//, '')}\` (**${asset.kind}**${sizeNote}): ${asset.description}`;
 }
 

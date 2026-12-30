@@ -21,10 +21,12 @@ import {
   type Group3dAsset,
   type PackManifest,
   type Prop3dAsset,
+  type Rig2dAsset,
 } from '../types/packSchema';
 import {
   DEFAULT_MATERIAL3D_PRESET,
   group3dPartSchema,
+  meshRig2dSchema,
   stageLayerSchema,
   type Group3DPart,
   type PackDependency,
@@ -98,6 +100,47 @@ export function resolveAsset(ref: string, registry: PackRegistry): { pack: PackM
   return asset ? { pack, asset } : null;
 }
 
+/**
+ * v0.16.1 (Pack v1.1): materialize a rig2d asset onto its carrier layer.
+ * The inline meshRig2d is validated through meshRig2dSchema.superRefine
+ * (param/deformer/part reference graph); pose presets and per-beat
+ * rig2dParamValues merge onto the layer, colorSlots recolor solid paints
+ * of parts bound to the slot.
+ */
+function materializeRig2dCarrier(carrier: StageLayer, asset: Rig2dAsset, overrides: StageLayer['assetOverrides']): StageLayer {
+  carrier.kind = 'rig2d';
+  const slotOverrides = overrides?.colorSlots ?? {};
+  const parts = asset.parts.map((part) => {
+    const cloned = clone(part);
+    const hex = part.colorSlot ? slotOverrides[part.colorSlot] : undefined;
+    if (hex && cloned.vectorLayers) {
+      cloned.vectorLayers = cloned.vectorLayers.map((vl) => ({
+        ...vl,
+        fill: vl.fill.kind === 'solid' ? { ...vl.fill, color: hex } : vl.fill,
+        stroke: vl.stroke?.kind === 'solid' ? { ...vl.stroke, color: hex } : vl.stroke,
+      }));
+    }
+    return cloned;
+  });
+  const rawRig = {
+    viewBox: asset.viewBox,
+    params: clone(asset.params),
+    warpDeformers: asset.warpDeformers ? clone(asset.warpDeformers) : undefined,
+    rotationDeformers: asset.rotationDeformers ? clone(asset.rotationDeformers) : undefined,
+    parts,
+    physics2d: asset.physics2d ? clone(asset.physics2d) : undefined,
+    faceRig: asset.faceRigDefaults ? clone(asset.faceRigDefaults) : undefined,
+    posePresets: asset.posePresets ? clone(asset.posePresets) : undefined,
+  };
+  const parsed = meshRig2dSchema.safeParse(rawRig);
+  carrier.meshRig2d = parsed.success ? parsed.data : (rawRig as StageLayer['meshRig2d']);
+  const preset = overrides?.pose
+    ? [...(asset.posePresets ?? []), ...(asset.expressionPresets ?? [])].find((p) => p.id === overrides.pose)
+    : undefined;
+  carrier.rig2dParamValues = { ...(preset?.values ?? {}), ...(overrides?.rig2dParamValues ?? {}) };
+  return carrier;
+}
+
 /** FNV-1a hash over the variant-relevant inputs — the GPU pooling cache key (§5.2). */
 export function surfaceVariantHash(ref: string, revision: number, overrides: StageLayer['assetOverrides']): string {
   const material = JSON.stringify({
@@ -110,6 +153,7 @@ export function surfaceVariantHash(ref: string, revision: number, overrides: Sta
     pivots: overrides?.pivots ?? null,
     paramValues: overrides?.paramValues ?? null,
     expression: overrides?.expression ?? null,
+    rig2dParamValues: overrides?.rig2dParamValues ?? null,
   });
   let hash = 0x811c9dc5;
   for (let i = 0; i < material.length; i++) {
@@ -531,6 +575,8 @@ export function hydrateAssetRef(layer: StageLayer, registry: PackRegistry, ctx: 
       }
       return { layer: carrier, extraLayers: [] };
     }
+    case 'rig2d':
+      return { layer: materializeRig2dCarrier(carrier, asset, overrides), extraLayers: [] };
     case 'char3d':
       return { layer: materializeChar3dCarrier(carrier, asset, ctx, overrides), extraLayers: [] };
     case 'cutout':

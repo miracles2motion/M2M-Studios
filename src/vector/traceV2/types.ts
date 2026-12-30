@@ -14,7 +14,7 @@ export interface RasterImage {
   data: Uint8ClampedArray;
 }
 
-export type TraceMode = 'auto' | 'celArt' | 'logo' | 'silhouette';
+export type TraceMode = 'auto' | 'celArt' | 'logo' | 'silhouette' | 'semantic25d';
 
 /** Live progress states surfaced by the worker (proposal § Stage 8). */
 export type TraceStage = 'denoising' | 'segmenting' | 'fittingCurves' | 'scoring';
@@ -83,13 +83,15 @@ export interface TraceGradientStop {
 
 /** VectorPaint-shaped fill (kept structurally compatible with motionDoc). */
 export interface TraceLayerFill {
-  kind: 'solid' | 'linearGradient';
+  kind: 'solid' | 'linearGradient' | 'meshGradient';
   color: string;
   secondaryColor: string;
   angleDeg: number;
   opacity: number;
   stops?: TraceGradientStop[];
   colorSpace?: 'srgb' | 'oklab';
+  /** v0.16.2 semantic25d: OKLab Coons mesh fitted per subject region. */
+  meshGradient?: import('../../types/motionDoc').MeshGradientSpec;
 }
 
 export type TraceLayerRole = 'background' | 'silhouette' | 'region' | 'detail' | 'highlight';
@@ -112,6 +114,10 @@ export interface TraceLayerPayload {
   curveCount?: number;
   /** Ascending painter order within the trace group (0 = bottom). */
   z: number;
+  /** v0.16.2 semantic25d: dark ink barrier hoisted above the subject. */
+  inkBarrier?: boolean;
+  /** v0.16.2 semantic25d: medial-axis stroke-width estimate (viewBox px). */
+  strokeWidthEstimate?: number;
   pixelCount: number;
   opacity: number;
   blurPx: number;
@@ -172,7 +178,7 @@ const clampInt = (value: number | undefined, min: number, max: number, fallback:
   return Math.min(max, Math.max(min, Math.round(value)));
 };
 
-const MODES: TraceMode[] = ['auto', 'celArt', 'logo', 'silhouette'];
+const MODES: TraceMode[] = ['auto', 'celArt', 'logo', 'silhouette', 'semantic25d'];
 
 /** Materialize documented defaults (proposal § 4) with schema-safe clamps. */
 export function resolveTraceOptions(options: TraceImageToVectorsOptions = {}): ResolvedTraceOptions {
@@ -194,7 +200,7 @@ export function resolveTraceOptions(options: TraceImageToVectorsOptions = {}): R
     splitMode,
     backgroundMode,
     // Default in Cel-Art / out in Logo (proposal § 3, Advanced options).
-    fitGradients: options.fitGradients ?? mode === 'celArt',
+    fitGradients: options.fitGradients ?? (mode === 'celArt' || mode === 'semantic25d'),
     detectHighlights: options.detectHighlights ?? false,
     stackingMode,
     cornerThresholdDeg: clampInt(options.cornerThresholdDeg, 90, 165, 130),

@@ -8,6 +8,7 @@ import { buildStoryboardSystemPrompt } from '../openui/chatRailLibrary';
 import { estimateLayerBoxPct } from '../ops/lintMotionDoc';
 import { getReflowFrame } from '../ops/aspectTransform';
 import { compactProperties } from './studioEdits';
+import { leanRig2dControlSurface } from '../rig2d/leanRig2d';
 import { parseAssetLibrary } from '../assets/projectAssetLibrary';
 import { recommendStudioVoiceForDoc } from '../audio/voiceCatalog';
 import { ensureIntentLedger, stageLayerSchema, type MotionDoc, type ProjectRecord, type StageLayer } from '../types/motionDoc';
@@ -148,6 +149,10 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   // Ink-Story-Shorts (v0.14.16): the 2D cut-out billboard rig and its
   // per-layer word-timed face track ride the rig anchor root.
   rig_anchor: new Set(['colorTone', 'customColor', 'cutoutRig', 'faceRig', 'char3dRig']),
+  // v0.16.1 (Living 2.5D Phase 2): deformable mesh skinning — the
+  // serializer substitutes the Lean control surface for meshRig2d so no
+  // part geometry or warp control points enter AI context.
+  rig2d: new Set(['meshRig2d', 'rig2dParamValues', 'rig2dParamKeyframes', 'rig2dParamModifiers', 'faceRig']),
   rig_joint: new Set(['colorTone', 'customColor']),
   rig_part: new Set(['vectorPrimitive', 'vectorPathData', 'vectorViewBox', 'vectorFill', 'vectorStroke', 'vectorStrokeWidth', 'vectorNonScalingStroke', 'colorTone', 'customColor']),
   model3d: new Set([
@@ -189,6 +194,10 @@ export function serializeDocForAi(
       if (is2dOnly && STRICT_3D_KEY_RE.test(key)) continue;
       if (!COMMON_LAYER_KEYS.has(key) && !allowedKindKeys.has(key)) continue;
       if (is2dOnly && layer.kind === 'model3d' && allowedKindKeys.has(key)) continue;
+      if (layer.kind === 'rig2d' && key === 'meshRig2d' && value && typeof value === 'object') {
+        out[key] = leanRig2dControlSurface(value as never);
+        continue;
+      }
       out[key] = value;
     }
     return out;
@@ -234,6 +243,16 @@ export function serializeDocForAi(
         ...beat,
         camera,
         layers: beat.layers.map(filterLayer),
+        /* v0.16.2 (Living 2.5D Phase 3): lighting passes ride the context
+           lean — gobo path geometry replaced with a presence flag. */
+        ...(beat.lighting2d?.length
+          ? {
+              lighting2d: beat.lighting2d.map((pass) => ({
+                ...pass,
+                keyLights: pass.keyLights.map(({ goboPathData, ...gobo }) => (goboPathData ? { ...gobo, hasGoboPath: true } : gobo)),
+              })),
+            }
+          : {}),
       };
     }),
   };
@@ -251,6 +270,15 @@ export function buildSceneAwarenessSnapshot(doc: MotionDoc, beatId: string | nul
   const detailed = new Set([beatId ?? doc.beats[0]?.id, ...requested]);
   const unbrandedBlank = getBrandOrigin(doc) === 'applicationDefault' && doc.beats.every((beat) => !beat.layers.length && !beat.headline);
   const library = assetLibrary ? parseAssetLibrary(assetLibrary) : { assets: [] };
+  /* v0.16.1: rig2d layers enter awareness snapshots as the Lean control
+     surface only — never raw part geometry or warp control points. */
+  const leanLayer = (obj: Record<string, unknown>, kind: string): Record<string, unknown> => {
+    if (kind === 'rig2d' && obj.meshRig2d && typeof obj.meshRig2d === 'object') {
+      return { ...obj, meshRig2d: leanRig2dControlSurface(obj.meshRig2d as never) };
+    }
+    return obj;
+  };
+  const hasLiving25d = doc.beats.some((beat) => beat.lighting2d?.length || beat.layers.some((l) => l.kind === 'rig2d' || l.meshRig2d));
   const sanitize = (value: unknown): unknown => {
     if (typeof value === 'string') return value.startsWith('data:') ? '[uploaded asset; use its persistent reference]' : value.length > 4500 ? `[${value.length} characters; use VectorEdit or request inspection rather than copying this opaque value]` : value;
     if (Array.isArray(value)) return value.map(sanitize);
@@ -260,11 +288,12 @@ export function buildSceneAwarenessSnapshot(doc: MotionDoc, beatId: string | nul
   return JSON.stringify({
     project: { title: doc.title, format: doc.format, renderMode: doc.renderMode, dimensionProfile: doc.dimensionProfile, reflowFrame: getReflowFrame(doc.format.aspectRatio), brandOrigin: getBrandOrigin(doc), brand: unbrandedBlank ? { origin: 'applicationDefault', instruction: 'No owner brand has been supplied. Choose an intentional palette and typography for the brief.' } : sanitize(doc.brandKit), background: doc.background, typography: doc.typography, audio: sanitize(doc.audio), locks: doc.locks },
     selectedBeatId: beatId, selectedLayerId: layerId,
-    globalLayers: (doc.globalLayers ?? []).map((layer) => ({ ...sanitize(compactProperties(layer, stageLayerSchema.parse({ id: layer.id, kind: layer.kind }))) as object, id: layer.id, kind: layer.kind, placement: layer.placement, ...(layer.beatRange ? { beatRange: layer.beatRange } : {}), summary: describeLayerForAI(layer), selected: layer.id === layerId })),
+    ...(hasLiving25d ? { living25dGuidance: 'Living 2.5D (v0.16): prefer anchorX/anchorY pivots, beat camera2dParallax/dof2d and beat lighting2d passes over duplicating per-layer motionTarget/motionKeyframes. Drive rig2d layers via rig2dParamValues/rig2dParamKeyframes (angleX/angleY head turns, eyeBlinkL/R, mouthOpen/mouthForm) — meshRig2d entries below are the Lean control surface (params/poses/parts), geometry lives in the pack.' } : {}),
+    globalLayers: (doc.globalLayers ?? []).map((layer) => ({ ...leanLayer(sanitize(compactProperties(layer, stageLayerSchema.parse({ id: layer.id, kind: layer.kind }))) as Record<string, unknown>, layer.kind), id: layer.id, kind: layer.kind, placement: layer.placement, ...(layer.beatRange ? { beatRange: layer.beatRange } : {}), summary: describeLayerForAI(layer), selected: layer.id === layerId })),
     geometryNotice: 'Bounds are measured SVG ink bounds where available and otherwise conservative layout estimates, not proof of visual quality. Intentional intra-object overlap is valid; keep artwork clear of reading areas.',
     uploadedAssets: library.assets.filter((a) => a.status === 'active').map((a) => ({ assetId: a.id, name: a.name, kind: a.kind, status: a.status })),
     assets: [...doc.beats.flatMap((beat) => beat.layers), ...(doc.globalLayers ?? [])].filter((layer) => layer.glbDataUrl || layer.logoDataUrl).map((layer) => ({ assetLayerId: layer.id, name: layer.name, kind: layer.kind, assembly: layer.assembly3d, instruction: 'Reference this uploaded asset; do not invent or copy its binary data.' })),
-    beats: doc.beats.map((beat, index) => ({ id: beat.id, number: index + 1, name: beat.displayName, role: beat.role, durationSec: beat.durationSec, locked: beat.locked, ...(detailed.has(beat.id) ? { transitionOut: beat.transitionOut, cameraPreset: beat.camera.preset, cameraMove: beat.camera.move, cameraMoveAmount: beat.camera.moveAmount, focalLengthMm: beat.camera.focalLengthMm, staggerMode: beat.staggerMode, staggerStepSec: beat.staggerStepSec, backgroundOverride: beat.backgroundOverride?.enabled ? beat.backgroundOverride : undefined, layout: beat.layout, voiceoverLine: beat.voiceoverLine } : {}), layers: beat.layers.map((layer) => detailed.has(beat.id) ? { ...sanitize(compactProperties(layer, stageLayerSchema.parse({ id: layer.id, kind: layer.kind }))) as object, id: layer.id, kind: layer.kind, summary: describeLayerForAI(layer), bounds: estimateLayerBoxPct(layer, doc.format.aspectRatio), selected: layer.id === layerId } : { id: layer.id, kind: layer.kind, name: layer.name, summary: describeLayerForAI(layer) }) })),
+    beats: doc.beats.map((beat, index) => ({ id: beat.id, number: index + 1, name: beat.displayName, role: beat.role, durationSec: beat.durationSec, locked: beat.locked, ...(detailed.has(beat.id) ? { transitionOut: beat.transitionOut, cameraPreset: beat.camera.preset, cameraMove: beat.camera.move, cameraMoveAmount: beat.camera.moveAmount, focalLengthMm: beat.camera.focalLengthMm, staggerMode: beat.staggerMode, staggerStepSec: beat.staggerStepSec, backgroundOverride: beat.backgroundOverride?.enabled ? beat.backgroundOverride : undefined, layout: beat.layout, voiceoverLine: beat.voiceoverLine } : {}), layers: beat.layers.map((layer) => detailed.has(beat.id) ? { ...leanLayer(sanitize(compactProperties(layer, stageLayerSchema.parse({ id: layer.id, kind: layer.kind }))) as Record<string, unknown>, layer.kind), id: layer.id, kind: layer.kind, summary: describeLayerForAI(layer), bounds: estimateLayerBoxPct(layer, doc.format.aspectRatio), selected: layer.id === layerId } : { id: layer.id, kind: layer.kind, name: layer.name, summary: describeLayerForAI(layer) }) })),
   });
 }
 

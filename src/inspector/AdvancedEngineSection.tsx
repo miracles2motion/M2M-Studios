@@ -16,6 +16,7 @@ import { readGlbMetadata } from '../ai/glbMetadata';
 import { parsePackAssetRef } from '../types/packSchema';
 import { requestEditAsset } from '../packs/editAssetEvents';
 import { useInstalledPackRegistry } from '../packs/packStore';
+import { Lighting2dDrawer } from './Lighting2dDrawer';
 
 /**
  * v0.12.12 Part 3 (Tier 1 + Tier 2) — Advanced Engine accordions.
@@ -960,6 +961,7 @@ export const AdvancedEngineSection: React.FC<{
     <div className="m2m-adv-engine" style={{ maxWidth: '100%' }}>
       <AdvancedAccordion title="ADVANCED ENGINE — OVERRIDES" defaultOpen={false}>
         <OverridePills doc={doc} beat={beat} />
+        {tab === 'camera' && <span className="m2m-label" style={{ marginBottom: 0 }}>CAMERA 2.5D — PARALLAX &amp; DOF DRAWER</span>}
         {layer?.assetRef && <PackAssetEditRow assetRef={layer.assetRef} />}
         {visibleFields.map((spec) => (
           <AdvancedFieldRow key={`${spec.scope}-${spec.path.join('.')}`} spec={spec} value={getPath(scopeValue(spec.scope), spec.path)} onChange={(value) => applyField(spec, value)} />
@@ -981,6 +983,7 @@ export const AdvancedEngineSection: React.FC<{
           />
         )}
         {tab === 'camera' && <MacroCameraSection doc={doc} beat={beat} mutateDoc={mutateDoc} />}
+        {beat && (tab === 'look' || tab === 'camera' || tab === 'properties') && <Lighting2dDrawer beat={beat} mutateDoc={mutateDoc} />}
         {(tab === 'properties' || tab === 'camera' || tab === 'look') && (
           <div className="m2m-adv-rawjson-block" style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
             <RawJsonInspector scope="document" scopedValue={doc} onApply={(value) => applyRaw('document', value)} />

@@ -16,7 +16,14 @@ import {
   group3dPartSchema,
   inkShortProfileSchema,
   material3dPresetSchema,
+  rig2dParamDefSchema,
+  rig2dPartSchema,
+  rig2dPhysicsChainSchema,
+  rig2dPosePresetSchema,
+  rig2dRotationDeformerSchema,
+  rig2dWarpDeformerSchema,
   rigFaceSchema,
+  sceneLighting2dPassSchema,
 } from './motionDoc';
 
 // ---------------------------------------------------------------------------
@@ -195,6 +202,36 @@ export const vectorAssetSchema = assetMetaBaseSchema.extend({
 });
 export type VectorAsset = z.infer<typeof vectorAssetSchema>;
 
+// ---- rig2d: deformable 2D mesh skinning (Pack v1.1, v0.16.1 Phase 2) -------
+// Payload mirrors meshRig2dSchema (motionDoc) — hydration parses the layer
+// copy through meshRig2dSchema.superRefine for full param-ref validation.
+// Full geometry (parts[].vectorLayers, warp controlPoints) ships only in the
+// Full .pack.md; the Lean Director View strips it (packMarkdownIO).
+export const rig2dAssetSchema = assetMetaBaseSchema.extend({
+  kind: z.literal('rig2d'),
+  viewBox: z.tuple([z.number().positive().max(100000), z.number().positive().max(100000)]).default([100, 100]),
+  aspectRatio: z.number().min(0.05).max(20).default(1),
+  params: z.array(rig2dParamDefSchema).min(1).max(64),
+  warpDeformers: z.array(rig2dWarpDeformerSchema).max(16).optional(),
+  rotationDeformers: z.array(rig2dRotationDeformerSchema).max(16).optional(),
+  parts: z.array(rig2dPartSchema).min(1).max(64),
+  physics2d: z.array(rig2dPhysicsChainSchema).max(8).optional(),
+  posePresets: z.array(rig2dPosePresetSchema).max(32).optional(),
+  expressionPresets: z.array(rig2dPosePresetSchema).max(32).optional(),
+  faceRigDefaults: z.object({
+    paramMap: z.object({
+      mouthOpen: z.string().max(64).optional(),
+      mouthForm: z.string().max(64).optional(),
+      blinkL: z.string().max(64).optional(),
+      blinkR: z.string().max(64).optional(),
+    }).strict().optional(),
+    blinkIntervalSec: z.number().min(1).max(10).default(2.6),
+    blinkSeed: z.number().int().min(0).max(999999).optional(),
+  }).strict().optional(),
+  lighting2dDefaults: z.array(sceneLighting2dPassSchema).max(4).optional(),
+});
+export type Rig2dAsset = z.infer<typeof rig2dAssetSchema>;
+
 // ---- prop3d: parametric scripts / group payloads / GLB props --------------
 export const prop3dParamSchema = z.object({
   name: z.string().min(1).max(40),
@@ -247,7 +284,7 @@ export const environmentAssetSchema = assetMetaBaseSchema.extend({
 });
 export type EnvironmentAsset = z.infer<typeof environmentAssetSchema>;
 
-export const assetKindSchema = z.enum(['group3d', 'char3d', 'vector', 'prop3d', 'component', 'cutout', 'environment']);
+export const assetKindSchema = z.enum(['group3d', 'char3d', 'vector', 'prop3d', 'component', 'cutout', 'environment', 'rig2d']);
 export type AssetKind = z.infer<typeof assetKindSchema>;
 
 export const assetDefinitionSchema = z.discriminatedUnion('kind', [
@@ -258,6 +295,7 @@ export const assetDefinitionSchema = z.discriminatedUnion('kind', [
   componentAssetSchema,
   cutoutAssetSchema,
   environmentAssetSchema,
+  rig2dAssetSchema,
 ]);
 export type AssetDefinition = z.infer<typeof assetDefinitionSchema>;
 
@@ -291,7 +329,7 @@ export function packAssetRef(packId: string, asset: Pick<AssetDefinition, 'kind'
 
 /** Parse `<packId>/<kind>/<assetId>`; null when malformed or kind unknown. */
 export function parsePackAssetRef(ref: string): { packId: string; kind: AssetKind; assetId: string } | null {
-  const m = /^([a-z0-9][a-z0-9-]*)\/(group3d|char3d|vector|prop3d|component|cutout|environment)\/([a-z0-9][a-z0-9-_]*)$/.exec(ref.trim());
+  const m = /^([a-z0-9][a-z0-9-]*)\/(group3d|char3d|vector|prop3d|component|cutout|environment|rig2d)\/([a-z0-9][a-z0-9-_]*)$/.exec(ref.trim());
   if (!m) return null;
   return { packId: m[1], kind: m[2] as AssetKind, assetId: m[3] };
 }

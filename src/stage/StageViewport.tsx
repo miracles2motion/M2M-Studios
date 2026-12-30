@@ -55,6 +55,8 @@ import { useStudioStore } from '../store/studioStore';
 import { paintPlayheadNeedle, playhead } from './playheadClock';
 import { resolveMediaAspectRatio, resolveMediaClipCss } from './mediaShapeUtils';
 import { VectorGraphic } from '../vector/VectorGraphic';
+import { Rig2dStageLayerView } from './rig2d/Rig2dStageLayerView';
+import { Lighting2dStageOverlay, layerMatchesLightingPass, type MatchedRect } from './lighting2d/Lighting2dStageOverlay';
 import { resolveVectorSymbol } from '../vector/vectorScene';
 import { VectorDrawingOverlay, VectorNodeOverlay, VectorToolbar } from '../vector/VectorWorkbench';
 import {
@@ -77,7 +79,7 @@ import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
 import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame, plane2dForegroundBlurPx } from './cameraEvaluator';
-import { buildCamera25dContext, evaluateLayer25dCameraTransform, type Camera25dContext } from './camera2dParallax';
+import { buildCamera25dContext, evaluateLayer25dCameraTransform, type Camera25dContext, type Camera25dState } from './camera2dParallax';
 import { frameBudgetWarnings } from './frameBudget';
 import { evaluateDynamicFocus } from './three/cameraStops3d';
 import { evaluateParticles } from './particleEvaluator';
@@ -563,6 +565,7 @@ function matteLayerBox(layer: StageLayer, siblings: readonly StageLayer[], aspec
   let width = point.width / dims.width * 100;
   let height = measured.heightPct;
   if (layer.kind === 'vector' || layer.kind === 'rig_part') height = containerBoxPx(effective, dims.width, dims.height, typography, point.width).height / dims.height * 100;
+  else if (layer.kind === 'rig2d' && layer.meshRig2d) height = (point.width * (layer.meshRig2d.viewBox[1] / Math.max(1e-9, layer.meshRig2d.viewBox[0])) * (layer.heightScale ?? 1)) / dims.height * 100;
   else if (layer.kind === 'shape' && layer.shapeKind === 'pillLine') height = Math.min(dims.width, dims.height) / 100 * 1.15 * (layer.heightScale ?? 1) / dims.height * 100;
   else if (layer.kind === 'shape' && (layer.shapeKind === 'circleOrb' || layer.shapeKind === 'crosshair')) width = measured.widthPct;
   return { left: point.x / dims.width * 100 - width / 2, top: point.y / dims.height * 100 - height / 2, widthPct: width, heightPct: height };
@@ -880,6 +883,8 @@ export function PassiveStageLayerView({
         siblings={siblings}
         beat={beat}
         beatDurationSec={beat.durationSec}
+        audioLevel={audioLevel}
+        camera25dState={camera25d?.state}
       />
       {children.map((child) => <PassiveStageLayerView key={child.id} layer={child} beat={beat} doc={doc} siblings={siblings} palette={palette} mu={mu} localTimeSec={localTimeSec} localProgress={localProgress} isPlaying={isPlaying} audioLevel={audioLevel} webGlActive={webGlActive} editorCanvas={editorCanvas} nested camera25d={camera25d} />)}
       {(motionLayer.frameDecoration ?? 'none') !== 'none' && (
@@ -953,6 +958,8 @@ export function StageLayerVisual({
   onEndInlineEdit,
   editorCanvas = false,
   beatDurationSec,
+  audioLevel = 0,
+  camera25dState,
 }: {
   layer: StageLayer;
   doc: MotionDoc;
@@ -967,6 +974,9 @@ export function StageLayerVisual({
   beatDurationSec?: number;
   siblings?: StageLayer[];
   beat?: BeatNode;
+  /** v0.16.1: faceRig audio drive + 2.5D camera state for rig2d layers. */
+  audioLevel?: number;
+  camera25dState?: Camera25dState;
   onPatchLayer?: (summary: string, patch: Partial<StageLayer>) => void;
   onEndInlineEdit?: () => void;
 }) {
@@ -1694,6 +1704,9 @@ export function StageLayerVisual({
   }
 
   if (layer.kind === 'vector' || layer.kind === 'rig_part') return <VectorGraphic layer={rigPartWithContrastStroke(resolveVectorSymbol(doc, layer))} progress={localProgress} timeSec={localTimeSec} fallbackColor={doc.brandKit?.accent ?? palette.fgAccent} />;
+  /* v0.16.1 (Living 2.5D Phase 2): deformable mesh-skinning rigs paint via
+     the shared rig evaluator (WebGL pooled ctx, Canvas2D fallback). */
+  if (layer.kind === 'rig2d' && layer.meshRig2d) return <Rig2dStageLayerView layer={layer} timeSec={localTimeSec} audioLevel={audioLevel} camera25d={camera25dState} />;
   // Rig anchors/joints are skeleton scaffolding: never painted (posed via children).
   if (layer.kind === 'rig_anchor' || layer.kind === 'rig_joint') return null;
 
@@ -3901,6 +3914,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       siblings={currentBeat.layers}
                       beat={currentBeat}
                       beatDurationSec={currentBeat.durationSec}
+                      audioLevel={resolveAudioLevelForLayer(doc, evalTimeSec, motionLayer)}
+                      camera25dState={camera25dCtx?.state}
                       onPatchLayer={(summary, patch) => updateSelectedLayer(summary, patch)}
                       onEndInlineEdit={() => setEditingLayerId(null)}
                     />
@@ -4053,7 +4068,45 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                   </div>
                 );
               };
-              return sortedBeatLayers.filter((layer) => !containerParent(layer, currentBeat.layers)).map((layer) => renderLayer(layer));
+              /* v0.16.2 (Living 2.5D Phase 3): lighting2d preview overlays,
+                 interleaved into the stack at each pass's compositeZ so
+                 layers above stay untouched (export runs the exact group
+                 pipeline). Absent lighting2d = legacy stack, unchanged. */
+              const lightingOverlayItems = (currentBeat.lighting2d ?? [])
+                .filter((pass) => pass.enabled)
+                .map((pass) => {
+                  const matchedLayers = currentBeat.layers.filter((l) => layerMatchesLightingPass(l, pass, currentBeat.layers, (candidate) => containerParent(candidate, currentBeat.layers)));
+                  const maxMatchedZ = matchedLayers.reduce((acc, l) => Math.max(acc, l.z ?? 0), 0);
+                  const rects: MatchedRect[] = matchedLayers.map((l) => {
+                    const b = measureLayerBox(l, doc.format.aspectRatio, { archetype: doc.typography.archetype, customFontName: doc.brandKit.customFontName });
+                    return { leftPct: b.left, topPct: b.top, widthPct: b.widthPct, heightPct: b.heightPct };
+                  });
+                  return {
+                    pass,
+                    compositeZ: pass.compositeZ ?? maxMatchedZ,
+                    node: (
+                      <Lighting2dStageOverlay
+                        key={`light2d-${pass.id}`}
+                        pass={pass}
+                        matchedRects={rects}
+                        beatId={currentBeat.id}
+                        timeSec={localSec}
+                        stageW={stageSize.w}
+                        stageH={stageSize.h}
+                        cameraState={camera25dCtx?.state}
+                      />
+                    ),
+                  };
+                });
+              const topLevelLayers = sortedBeatLayers.filter((layer) => !containerParent(layer, currentBeat.layers));
+              return topLevelLayers.map((layer, idx) => {
+                const nextZ = idx + 1 < topLevelLayers.length ? (topLevelLayers[idx + 1].z ?? 0) : Infinity;
+                const layerZ = layer.z ?? 0;
+                const before = idx === 0 ? lightingOverlayItems.filter((o) => o.compositeZ < layerZ) : [];
+                const after = lightingOverlayItems.filter((o) => layerZ <= o.compositeZ && o.compositeZ < nextZ);
+                const nodes = [...before.map((o) => o.node), renderLayer(layer), ...after.map((o) => o.node)];
+                return <React.Fragment key={layer.id}>{nodes}</React.Fragment>;
+              });
               })()}
               {isMotionActive &&
                 currentBeat.layers.map((layer) => {

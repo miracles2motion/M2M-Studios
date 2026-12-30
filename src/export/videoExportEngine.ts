@@ -9,6 +9,8 @@ import JSZip from 'jszip';
 import { computeParticles2D, particle2dGlyphGeometry } from '../stage/particle2dEngine';
 import { clampTextBoxRadius, metricTextGeometry, resolveTextLineHeight } from '../stage/textMeasure';
 import { paintVectorCanvas, vectorPathLength } from '../vector/vectorRendering';
+import { paintRig2dToCanvas } from '../rig2d/rig2dCanvasRenderer';
+import { applyLighting2dToContext } from '../stage/lighting2d/Lighting2dPass';
 import { resolveVectorSymbol } from '../vector/vectorScene';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import * as THREE from 'three';
@@ -3435,6 +3437,8 @@ export function renderMotionDocSubframeToCtx(params: {
   const globalOverlays = globalLayersForBeat(doc, beatIndex);
   const globalSiblings = [...globalOverlays.below, ...globalOverlays.above];
 
+  /* v0.16.2: re-entrancy guard for the lighting2d group split below. */
+  let lightingSplitActive = false;
   const drawStageLayersPass = (
     passBeat: BeatNode,
     passDoc: MotionDoc,
@@ -3455,6 +3459,67 @@ export function renderMotionDocSubframeToCtx(params: {
     // be isolated to pooled offscreen canvases; the main pass uses the frame ctx.
     const dst: CanvasRenderingContext2D = target ?? ctx;
     const siblings = scopeLayers ?? passBeat.layers;
+    /* v0.16.2 (Living 2.5D Phase 3): group cel-lighting split. At the top
+       level only (once per frame pass), matched layers render ascending-z
+       into a pooled group offscreen, each enabled pass is applied to that
+       group in authored order, and the group composites at compositeZ —
+       untargeted layers below stay behind, above compositeZ paint on top
+       untouched. Absent/empty lighting2d = legacy single pass, byte-identical. */
+    if (!target && !alreadyEvaluated && !lightingSplitActive && groupInnerParentId === undefined) {
+      const lightingPasses = (passBeat.lighting2d ?? []).filter((p) => p.enabled);
+      if (lightingPasses.length > 0) {
+        const layerMatchesAnyPass = (layer: StageLayer): boolean => {
+          for (const pass of lightingPasses) {
+            if (pass.targetLayerIds?.includes(layer.id)) return true;
+            const groups = new Set(pass.targetGroupIds ?? []);
+            if (groups.size === 0) continue;
+            if (groups.has(layer.id)) return true;
+            let cursor = containerParent(layer, siblings);
+            const seen = new Set<string>();
+            while (cursor && !seen.has(cursor.id)) {
+              if (groups.has(cursor.id)) return true;
+              seen.add(cursor.id);
+              cursor = containerParent(cursor, siblings);
+            }
+          }
+          return false;
+        };
+        const groupLayers = passLayers.filter((l) => layerMatchesAnyPass(l));
+        if (groupLayers.length > 0) {
+          let compositeZ = Math.max(...groupLayers.map((l) => l.z ?? 0));
+          for (const pass of lightingPasses) {
+            if (pass.compositeZ !== undefined) compositeZ = Math.max(compositeZ, pass.compositeZ);
+          }
+          const belowLayers = passLayers.filter((l) => !layerMatchesAnyPass(l) && (l.z ?? 0) <= compositeZ);
+          const aboveLayers = passLayers.filter((l) => !layerMatchesAnyPass(l) && (l.z ?? 0) > compositeZ);
+          lightingSplitActive = true;
+          try {
+            drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, belowLayers, alreadyEvaluated, null, skipProjection, skipMotionBlur, groupInnerParentId, scopeLayers, matteSkipIds, camera25dCtx);
+            const groupCanvas = getPooledCanvas('lighting2d-group', width, height);
+            const groupCtx = groupCanvas?.getContext('2d');
+            if (groupCanvas && groupCtx) {
+              resetScratchTarget(groupCtx);
+              drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, groupLayers, alreadyEvaluated, groupCtx, skipProjection, true, groupInnerParentId, scopeLayers, matteSkipIds, camera25dCtx);
+              for (const pass of lightingPasses) {
+                applyLighting2dToContext(groupCtx, pass, width, height, passLocalSec, { cameraState: camera25dCtx?.state, cacheKey: `${passBeat.id}:${pass.id}` });
+              }
+              dst.drawImage(groupCanvas, 0, 0);
+            } else {
+              /* Pool exhaustion fallback: light the main composite in place
+                 (below-band layers included) rather than dropping the pass. */
+              drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, groupLayers, alreadyEvaluated, null, skipProjection, skipMotionBlur, groupInnerParentId, scopeLayers, matteSkipIds, camera25dCtx);
+              for (const pass of lightingPasses) {
+                applyLighting2dToContext(dst, pass, width, height, passLocalSec, { cameraState: camera25dCtx?.state, cacheKey: `${passBeat.id}:${pass.id}` });
+              }
+            }
+            drawStageLayersPass(passBeat, passDoc, passPalette, passLocalSec, passLocalProgress, aboveLayers, alreadyEvaluated, null, skipProjection, skipMotionBlur, groupInnerParentId, scopeLayers, matteSkipIds, camera25dCtx);
+          } finally {
+            lightingSplitActive = false;
+          }
+          return;
+        }
+      }
+    }
     // Matte sources that opted into `hideMatteSource` sketch out of the normal
     // pass but still render into their matte pair's offscreen isolation below.
     const hiddenMatteSourceIds = new Set<string>();
@@ -4324,6 +4389,21 @@ export function renderMotionDocSubframeToCtx(params: {
           ? vectorViewBox[3] / vectorViewBox[2]
           : 1;
         paintVectorCanvas(dst, vectorLayer, bw, bw * vectorAspect * vectorLayer.heightScale, passLocalProgress, passPalette.fgAccent, passLocalSec, finalScale);
+      } else if (effectiveLayer.kind === 'rig2d' && effectiveLayer.meshRig2d) {
+        /* v0.16.1 (Living 2.5D Phase 2): shared rig2d evaluator — the same
+           pure (layer, beatTime) pose Stage previews. Painted centered in
+           the layer CTM like vector; viewBox aspect drives draw height. */
+        const [rvw, rvh] = effectiveLayer.meshRig2d.viewBox;
+        const rigDrawW = Math.max(1, bw);
+        const rigDrawH = Math.max(1, bw * (rvh / Math.max(1e-9, rvw)) * (effectiveLayer.heightScale ?? 1));
+        dst.save();
+        dst.translate(-rigDrawW / 2, -rigDrawH / 2);
+        paintRig2dToCanvas(dst, effectiveLayer, passLocalSec, rigDrawW, rigDrawH, {
+          audioLevel: resolveAudioLevelForLayer(doc, evalTimeSec, rawLayer),
+          cameraState: camera25dCtx?.state,
+          imageResolver: (url) => loadedImages.get(url) ?? null,
+        });
+        dst.restore();
       } else if (effectiveLayer.kind === 'logo') {
         const url = effectiveLayer.logoDataUrl || passDoc.brandKit.customLogoDataUrl;
         const img = url ? loadedImages.get(url) : undefined;

@@ -95,6 +95,7 @@ import {
 } from '../types/motionDoc';
 import { AudioStudioSection } from './AudioStudioSection';
 import { VectorInspector, VectorPathField, VectorViewBoxField } from '../vector/VectorInspector';
+import { Rig2dLayerSection } from './Rig2dLayerSection';
 import { traceLogoDataUrl, type LogoTraceResult } from '../vector/logoDnaEngine';
 import { applyStudioEdit } from '../ai/studioEdits';
 import { readGlbMetadata } from '../ai/glbMetadata';
@@ -2007,6 +2008,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                 )}
 
                 {selectedLayer.kind === 'vector' && <VectorInspector layer={selectedLayer} />}
+
+                {selectedLayer.kind === 'rig2d' && selectedLayer.meshRig2d && (
+                  <Rig2dLayerSection layer={selectedLayer} updateLayer={updateSelectedLayer} />
+                )}
 
                 {(selectedLayer.kind === 'duplicator' || selectedLayer.kind === 'icon' || selectedLayer.kind === 'cursor' || selectedLayer.kind === 'connector') && (
                   <div data-testid="primitive-layer-inspector" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>

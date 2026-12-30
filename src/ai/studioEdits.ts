@@ -1296,7 +1296,7 @@ export function applyStudioEdits(base: MotionDoc, operations: StudioEditRequest[
       const beat = first.beat;
       const source = first.layer;
       const opts: TraceImageToVectorsOptions = {
-        mode: options.mode === 'logo' || options.mode === 'silhouette' || options.mode === 'celArt' ? options.mode : 'celArt',
+        mode: options.mode === 'logo' || options.mode === 'silhouette' || options.mode === 'celArt' || options.mode === 'semantic25d' ? options.mode : 'celArt',
         maxColors: Math.round(clampNumber(Number(options.maxColors ?? 8), 2, 16)),
         fidelity: Math.round(clampNumber(Number(options.fidelity ?? 70), 0, 100)),
         backgroundMode:

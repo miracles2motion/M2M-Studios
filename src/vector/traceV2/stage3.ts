@@ -686,7 +686,9 @@ export function segmentForeground(
     inkHex?: string;
     regionMeanRgb: Map<number, [number, number, number]>;
   };
-  if (resolvedMode === 'celArt') {
+  if (resolvedMode === 'celArt' || resolvedMode === 'semantic25d') {
+    /* semantic25d (v0.16.2) reuses celArt segmentation; the semantic
+       classification + mesh fit run as an engine post-pass. */
     base = segmentCelArt(src, foregroundMask, backgroundMask);
   } else if (resolvedMode === 'silhouette') {
     base = segmentSilhouette(src, foregroundMask);

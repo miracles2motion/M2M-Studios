@@ -1,8 +1,8 @@
-// Pack v1 Phase 3 (v0.14.26): the three flagship starter packs are
+// Pack v1 Phase 3 (v0.14.26): the four flagship starter packs are
 // machine-validated exemplars — each `public/packs/*.pack.md` parses with
 // zero error diagnostics, round-trips losslessly through the exporter,
 // hydrates every asset against the real registry, and stays under the
-// Lean Director budget. Across the set, all seven asset kinds appear.
+// Lean Director budget. Across the set, all eight asset kinds appear.
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,8 +15,8 @@ const readFlagship = (file: string): string =>
   readFileSync(join(process.cwd(), 'public', 'packs', file), 'utf8');
 
 describe('flagship starter packs', () => {
-  it('ships exactly three exemplars whose metadata matches the files', () => {
-    expect(FLAGSHIP_PACKS).toHaveLength(3);
+  it('ships exactly four exemplars whose metadata matches the files', () => {
+    expect(FLAGSHIP_PACKS).toHaveLength(4);
     for (const meta of FLAGSHIP_PACKS) {
       const parsed = parsePackMarkdown(readFlagship(meta.file));
       expect(parsed.manifest, `${meta.file} must parse`).toBeTruthy();
@@ -29,7 +29,7 @@ describe('flagship starter packs', () => {
   it('covers every asset kind across the set', () => {
     const kinds = new Set<string>();
     for (const meta of FLAGSHIP_PACKS) for (const kind of meta.kinds) kinds.add(kind);
-    expect([...kinds].sort()).toEqual(['char3d', 'component', 'cutout', 'environment', 'group3d', 'prop3d', 'vector']);
+    expect([...kinds].sort()).toEqual(['char3d', 'component', 'cutout', 'environment', 'group3d', 'prop3d', 'rig2d', 'vector']);
   });
 
   for (const meta of FLAGSHIP_PACKS) {
