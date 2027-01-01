@@ -292,6 +292,98 @@ export function goboLitFactor(distancePx: number, featherPx: number): number {
   return 1 - t * t * (3 - 2 * t);
 }
 
+/**
+ * v0.16.05 (P1): per-frame hoisted gobo constants for dense pixel sweeps.
+ * `goboSignedDistance` recomputes cos/sin/tan and the centre on every
+ * pixel; the Stage lighting preview evaluates the identical math over a
+ * full field per frame, which cost 95–315ms on mobile GPUs/CPUs and
+ * stretched the playback timeline. `prepareGoboFieldParams` computes the
+ * frame-invariant terms once; `goboFieldLitFactor` then reproduces
+ * `goboLitFactor(goboSignedDistance(...))` exactly (same operations on
+ * the same inputs, merely hoisted). Export/lit reference paths keep using
+ * `goboSignedDistance` directly — this is a preview-speed mirror only.
+ */
+export interface GoboFieldParams {
+  kind: Light2dGobo['kind'];
+  cx: number;
+  cy: number;
+  cos: number;
+  sin: number;
+  halfWidth: number;
+  coneHalf: number;
+  featherPx: number;
+  shadowPunch: number;
+  intensity: number;
+  parallaxDepth: number;
+  /** Polygon SDF source for `pathGobo` (empty otherwise). */
+  poly: readonly Pt[];
+}
+
+export function prepareGoboFieldParams(resolved: ResolvedGobo, poly: readonly Pt[] = []): GoboFieldParams {
+  const theta = (resolved.angleDeg * Math.PI) / 180;
+  return {
+    kind: resolved.kind,
+    cx: resolved.posXPct / 100,
+    cy: resolved.posYPct / 100,
+    cos: Math.cos(theta),
+    sin: Math.sin(theta),
+    halfWidth: (resolved.widthPct / 100) * 0.5,
+    coneHalf: Math.tan(((resolved.widthPct / 100) * Math.PI) / 4),
+    featherPx: resolved.featherPx,
+    shadowPunch: resolved.shadowPunch,
+    intensity: resolved.intensity,
+    parallaxDepth: resolved.parallaxDepth,
+    poly,
+  };
+}
+
+/**
+ * Lit factor at a SCENE point (post-parallax-offset coordinates, same
+ * contract as `goboSignedDistance`). Bit-identical to
+ * `goboLitFactor(goboSignedDistance(resolved, gobo, x, y, stageW, stageH, poly), feather)`
+ * for analytic kinds; `pathGobo` delegates to the polygon SDF unchanged.
+ */
+export function goboFieldLitFactor(
+  p: GoboFieldParams,
+  xPx: number,
+  yPx: number,
+  stageW: number,
+  stageH: number,
+): number {
+  const u = Math.min(stageW, stageH);
+  const px = xPx / Math.max(1, stageW);
+  const py = yPx / Math.max(1, stageH);
+  const dx = px - p.cx;
+  const dy = py - p.cy;
+  const lx = dx * p.cos + dy * p.sin;
+  const ly = -dx * p.sin + dy * p.cos;
+  let distance: number;
+  switch (p.kind) {
+    case 'windowBeam': {
+      const dEdge = Math.abs(lx) - p.halfWidth * 0.5;
+      distance = ((ly > dEdge ? ly - dEdge : 0) + (Math.abs(lx) > 1.5 ? Math.abs(lx) - 1.5 : 0)) * u;
+      break;
+    }
+    case 'directionalHalfPlane':
+      distance = ly * u;
+      break;
+    case 'spotCone': {
+      const perp = Math.abs(ly) - lx * p.coneHalf;
+      distance = perp * u;
+      break;
+    }
+    case 'pathGobo': {
+      const gx = (lx + 0.5) * u;
+      const gy = (ly + 0.5) * u;
+      distance = signedDistanceToPolygon(gx, gy, p.poly);
+      break;
+    }
+    default:
+      return 0;
+  }
+  return goboLitFactor(distance, p.featherPx);
+}
+
 /** Ambient/key punch at a SCENE point (before ink protection). */
 export function lightingPunchAt(
   pass: SceneLighting2dPass,

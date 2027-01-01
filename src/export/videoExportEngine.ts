@@ -3622,7 +3622,7 @@ export function renderMotionDocSubframeToCtx(params: {
       const anchorOffY = ((effectiveLayer.anchorY ?? 0.5) - 0.5) * bh;
       const cam25d = camera25dCtx
         ? evaluateLayer25dCameraTransform(
-            { z: effectiveLayer.z ?? 0, parallaxWeight: effectiveLayer.parallaxWeight, dofExempt: effectiveLayer.dofExempt, blurPx: (ent.blurPx + (effectiveLayer.blurPx ?? 0)) * (mu / 3.8) },
+            { kind: effectiveLayer.kind, z: effectiveLayer.z ?? 0, parallaxWeight: effectiveLayer.parallaxWeight, dofExempt: effectiveLayer.dofExempt, blurPx: (ent.blurPx + (effectiveLayer.blurPx ?? 0)) * (mu / 3.8) },
             camera25dCtx.state,
             camera25dCtx.parallax,
             camera25dCtx.dof,
