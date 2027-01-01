@@ -797,6 +797,30 @@ export interface StudioState {
 
 const initialByokState = loadInitialByokState();
 
+/**
+ * v0.16.04 (W6): release pooled 2.5D GPU resources whenever the active
+ * project is replaced (open / create / import). Dynamic imports keep the
+ * Stage-side modules out of the boot bundle; every failure is swallowed —
+ * teardown must never break project switching. The pool re-acquires
+ * lazily on next use, so disposing while another surface is mounted is
+ * safe (renderers rebuild programs/textures from their content hashes).
+ */
+function teardownCompositor25d(): void {
+  try {
+    void import('../stage/rig2d/Rig2dWebGLRenderer')
+      .then((m) => m.disposeSharedRig2dWebGLRenderer())
+      .catch(() => undefined);
+    void import('../stage/compositor25d/Compositor25dPool')
+      .then((m) => m.destroyCompositor25dPool())
+      .catch(() => undefined);
+    void import('../export/compositor25dTelemetry')
+      .then((m) => m.resetStage25dTelemetry())
+      .catch(() => undefined);
+  } catch {
+    /* best-effort teardown */
+  }
+}
+
 export const useStudioStore = create<StudioState>((set, get) => ({
   theme: loadInitialTheme(),
   projects: [],
@@ -990,6 +1014,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       isPlaying: false,
     });
     get().recordUIEvent('open_project', { projectId: normalized.id, title: normalized.doc.title });
+    teardownCompositor25d();
     // Gate G2: stream asset blobs into the mounted record in the background.
     // The replace runs against the LIVE activeProject (not the mount-time
     // snapshot), so edits made during the window survive hydration.
@@ -1093,6 +1118,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       aspectRatio: saved.doc.format.aspectRatio,
       brandChoice: choice,
     });
+    teardownCompositor25d();
     return saved;
   },
 
@@ -1187,6 +1213,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       isPlaying: false,
     });
     get().recordUIEvent('create_template_project', { projectId: saved.id, templateId, brandChoice: choice });
+    teardownCompositor25d();
     return saved;
   },
 
@@ -1317,6 +1344,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       isPlaying: false,
     });
     get().recordUIEvent('import_project_json', { projectId: saved.id, title: saved.doc.title });
+    teardownCompositor25d();
     return saved;
   },
 
@@ -1340,7 +1368,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       currentTimeSec: Number(offset.toFixed(2)),
       stageTimeExplicit: false,
     });
-    get().recordUIEvent('select_beat', { beatId });
+    get().recordUIEvent('select_beat', { beatId, atSec: get().isPlaying ? playhead.timeSec : get().currentTimeSec });
   },
 
   selectLayer: (layerId, opts) => {
@@ -2491,6 +2519,10 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       if (proj.doc.format.seamlessLoop) {
         next = next % total;
       } else {
+        // v0.16.04 (W2.4): log the stop at the true end position before the
+        // playhead reset (a later manual pause then truthfully reads 0 on
+        // the rewound clock instead of masquerading as the stop point).
+        get().recordUIEvent('transport_pause', { atSec: total });
         resetPlayhead(0);
         lastHudSyncMs = 0;
         set({ currentTimeSec: 0, stageTimeExplicit: true, isPlaying: false, selectedBeatId: proj.doc.beats[0]?.id ?? null });
@@ -2566,7 +2598,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setExportModalOpen: (open) => {
     set({ isExportModalOpen: open });
-    get().recordUIEvent('export_modal', { open });
+    // v0.16.04 (W2.4): record the LIVE playhead (external clock while
+    // playing) — previously export_modal carried no position at all.
+    get().recordUIEvent('export_modal', { open, atSec: get().isPlaying ? playhead.timeSec : get().currentTimeSec });
   },
 
   selectByokProvider: (providerId) => {

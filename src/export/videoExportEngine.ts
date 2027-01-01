@@ -94,7 +94,7 @@ import {
 import { paintFullStageBackgroundToCanvas } from '../stage/StageBackgroundRenderer';
 import { loadExportSafeImage, loadExportSafeVideo } from '../media/mediaUrlLoader';
 import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame, plane2dForegroundBlurPx } from '../stage/cameraEvaluator';
-import { buildCamera25dContext, evaluateLayer25dCameraTransform, type Camera25dContext } from '../stage/camera2dParallax';
+import { buildCamera25dContext, dofBlurDisplayPx, evaluateLayer25dCameraTransform, type Camera25dContext } from '../stage/camera2dParallax';
 import { cameraWantsMacroFrustum, resolveCameraPlanes } from '../stage/macroCamera3d';
 import { evaluateDynamicFocus, resolveCameraRefWorld, resolveCameraSpaceMatrix, resolveCameraStopList, resolveRefWorldData } from '../stage/three/cameraStops3d';
 import { evaluateParticles } from '../stage/particleEvaluator';
@@ -3633,7 +3633,9 @@ export function renderMotionDocSubframeToCtx(params: {
         cy += ((cam25d.effectivePanYPct - camera25dCtx!.state.panYPct) / 100) * height;
         if (camera25dCtx!.state.zoom > 0.01) finalScale *= cam25d.effectiveZoom / camera25dCtx!.state.zoom;
       }
-      const containerBlurPx = cam25d?.active ? cam25d.finalBlurPx : (effectiveLayer.blurPx + ent.blurPx) * (mu / 3.8);
+      // v0.16.04 (W4): DOF blur is authored at the 1080 master — scale by
+      // mu/10.8 to output pixels (identity at 1080p, proportional at 720p).
+      const containerBlurPx = cam25d?.active ? dofBlurDisplayPx(cam25d.finalBlurPx, mu) : (effectiveLayer.blurPx + ent.blurPx) * (mu / 3.8);
       // Phase B (Bug 1): frame decoration must hug the layer's intrinsic box, not the
       // rotation-expanded AABB in `box` (which detached dots on rotated layers).
       // Intrinsic = unscaledLayerBoxPx at this frame size; vectors keep ink-box bh via box when smaller.
@@ -3761,7 +3763,7 @@ export function renderMotionDocSubframeToCtx(params: {
       }
       // Phase 2a: velocity motion blur — same sampler math + value as Stage.
       const motionBlurPx = skipMotionBlur ? 0 : (blurPlan?.amountPx ?? 0);
-      const totalBlurPx = cam25d?.active ? cam25d.finalBlurPx + motionBlurPx : (ent.blurPx + effectiveLayer.blurPx) * effectScale + motionBlurPx;
+      const totalBlurPx = cam25d?.active ? dofBlurDisplayPx(cam25d.finalBlurPx, mu) + motionBlurPx : (ent.blurPx + effectiveLayer.blurPx) * effectScale + motionBlurPx;
       if (totalBlurPx > 0.35 && typeof dst.filter === 'string') {
         dst.filter = `blur(${totalBlurPx.toFixed(1)}px)`;
       }
@@ -3906,6 +3908,10 @@ export function renderMotionDocSubframeToCtx(params: {
             dst.save();
             dst.translate(px, py);
             dst.rotate((glyph.angleDeg * Math.PI) / 180);
+            // v0.16.04 (W5): outer stroke first (lineJoin/miter set up with
+            // inkCaptionStroke above), then fill — parity with the plain,
+            // letterWave and token branches.
+            if (inkStrokePx > 0) dst.strokeText(glyph.char, 0, 0);
             dst.fillText(glyph.char, 0, 0);
             dst.restore();
           }
