@@ -1379,6 +1379,45 @@ export const partMotionKeyframeSchema = z.object({
 });
 export type PartMotionKeyframe = z.infer<typeof partMotionKeyframeSchema>;
 
+/* v0.17 PR2 (Pillar 2): composable 3D shading modes, edge outlines and
+   OKLab material keyframes. Cascade for shading/edge (per field):
+   part > layer > beat > Skill lookDev3d (PR5) > defaults ('pbr' / 'none').
+   All additive + optional; absent = legacy PBR with no outlines. */
+export const shadingModeSchema = z.enum(['pbr', 'celQuantized', 'matteClay', 'technicalFlat']);
+export type ShadingMode = z.infer<typeof shadingModeSchema>;
+
+export const edgeStyleModeSchema = z.enum(['none', 'crease', 'silhouetteHull', 'creaseAndHull', 'screenEdge']);
+export type EdgeStyleMode = z.infer<typeof edgeStyleModeSchema>;
+
+export const edgeStyleSchema = z.object({
+  mode: edgeStyleModeSchema.default('none'),
+  colorHex: hexColorSchema.default('#111318'),
+  lineWidthPx: z.number().min(0.5).max(8).default(2.0),
+  creaseAngleDeg: z.number().min(5).max(85).default(28),
+  opacity: z.number().min(0).max(1).default(1),
+});
+export type EdgeStyle = z.infer<typeof edgeStyleSchema>;
+
+export const celShadingConfigSchema = z.object({
+  bands: z.number().int().min(2).max(5).default(3),
+  shadowTintHex: hexColorSchema.optional(),
+  rimStrength: z.number().min(0).max(1).default(0.15),
+});
+export type CelShadingConfig = z.infer<typeof celShadingConfigSchema>;
+
+export const materialKeyframeSchema = z.object({
+  atPct: z.number().min(0).max(1),
+  colorHex: hexColorSchema.optional(),
+  emissiveColorHex: hexColorSchema.optional(),
+  emissiveIntensity: z.number().min(0).max(10).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  roughness: z.number().min(0).max(1).optional(),
+  metalness: z.number().min(0).max(1).optional(),
+  transmission: z.number().min(0).max(1).optional(),
+  easing: layerEasingSchema.optional(),
+});
+export type MaterialKeyframe = z.infer<typeof materialKeyframeSchema>;
+
 /* Macro 3D Phase 2 (v0.13.6): declarative named sub-mesh control for uploaded
    CustomGlb models (proposal 5.2). `explode` reuses the Group3D PartExplode
    config (driven by the layer's explodeProgress); `oscillate` reuses the
@@ -1395,6 +1434,11 @@ export const glbNodeOverrideSchema = z.object({
   visible: z.boolean().optional(),
   opacity: z.number().min(0).max(1).optional(),
   pbr: pbrOverridesSchema.optional(),
+  // v0.17 PR2 (Pillar 2): per-node shading/edge/material animation.
+  shadingMode: shadingModeSchema.optional(),
+  celConfig: celShadingConfigSchema.optional(),
+  edgeStyle: edgeStyleSchema.optional(),
+  materialKeyframes: z.array(materialKeyframeSchema).max(16).optional(),
 });
 export type GlbNodeOverride = z.infer<typeof glbNodeOverrideSchema>;
 
@@ -1505,6 +1549,7 @@ export const actionStepSchema = z.discriminatedUnion('kind', [
 ]);
 export type ActionStep = z.infer<typeof actionStepSchema>;
 
+
 export const group3dPartSchema = z.object({
   id: z.string().min(1).max(60),
   templateId: z.string().min(1).max(60).optional(),
@@ -1603,6 +1648,12 @@ export const group3dPartSchema = z.object({
   // spatial anchoring (Pillar 6) against a sibling part or another layer.
   visible: z.boolean().optional(),
   spatialAnchor: spatialAnchorSchema.optional(),
+  // v0.17 PR2 (Pillar 2): per-part shading mode / cel config / edge outline /
+  // OKLab material keyframes (cascade: part > layer > beat > Skill > pbr).
+  shadingMode: shadingModeSchema.optional(),
+  celConfig: celShadingConfigSchema.optional(),
+  edgeStyle: edgeStyleSchema.optional(),
+  materialKeyframes: z.array(materialKeyframeSchema).max(16).optional(),
 });
 export type Group3DPart = z.infer<typeof group3dPartSchema>;
 export const group3dPartTemplateSchema = group3dPartSchema.omit({ id: true, templateId: true });
@@ -2570,6 +2621,12 @@ export const stageLayerSchema = z.object({
   // the sequenced action timeline applied to this layer.
   actionClips: z.array(actionClipSchema).max(24).optional(),
   actionSequence: z.array(actionStepSchema).max(32).optional(),
+  // v0.17 PR2 (Pillar 2): layer-level shading mode / cel config / edge
+  // outline (crease/hull/screenEdge) / OKLab material keyframes.
+  shadingMode: shadingModeSchema.optional(),
+  celConfig: celShadingConfigSchema.optional(),
+  edgeStyle: edgeStyleSchema.optional(),
+  materialKeyframes: z.array(materialKeyframeSchema).max(16).optional(),
   groundSnap: groundSnapModeSchema.optional(),
   groundOffsetM: z.number().min(-5).max(5).optional(),
   splinePath3dOrient: z.object({
@@ -3137,6 +3194,11 @@ export const beatNodeObjectSchema = z.object({
   // BeatNode literal in templates/tests to carry the field.
   inheritStage: z.enum(['none', 'previous']).optional(),
   stageDeltas: z.array(stageDeltaOpSchema).max(64).optional(),
+  // v0.17 PR2 (Pillar 2): beat-level shading/edge cascade rung
+  // (part > layer > beat > Skill lookDev3d > 'pbr'/'none').
+  shadingMode: shadingModeSchema.optional(),
+  celConfig: celShadingConfigSchema.optional(),
+  edgeStyle: edgeStyleSchema.optional(),
   // Phase 1 (v0.13): declarative SceneTree AST — compiled to `layers` per
   // orientation by the Semantic Layout Compiler. Additive + optional: legacy
   // MotionDocs (no sceneTree) are untouched.

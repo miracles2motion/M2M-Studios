@@ -15,6 +15,8 @@ import {
   gltfHeroRigSchema,
   group3dPartSchema,
   inkShortProfileSchema,
+  celShadingConfigSchema,
+  edgeStyleSchema,
   material3dPresetSchema,
   rig2dParamDefSchema,
   rig2dPartSchema,
@@ -46,6 +48,12 @@ export const skillLookDev3dSchema = z.object({
     grain: z.number().min(0).max(1).optional(),
   }).optional(),
   inkShortProfile: inkShortProfileSchema.optional(),
+  // v0.17 PR2 (Pillar 2): shared shading defaults — the Skill rung of the
+  // cascade (part > layer > beat > Skill > built-in). Additive + optional;
+  // v3.0 skills without them validate unchanged.
+  shadingMode: z.enum(['pbr', 'celQuantized', 'matteClay', 'technicalFlat']).optional(),
+  celConfig: celShadingConfigSchema.optional(),
+  edgeStyle: edgeStyleSchema.optional(),
 });
 export type SkillLookDev3d = z.infer<typeof skillLookDev3dSchema>;
 

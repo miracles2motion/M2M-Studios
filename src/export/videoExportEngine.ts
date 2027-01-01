@@ -143,6 +143,8 @@ import {
 import { registerDecodedAudioMix, resolveAudioLevelForLayer } from '../audio/audioReactiveLevels';
 import { summarizeFrameTimes, type FrameProfileSummary } from './exportProfile';
 import { disposeSsao, renderForegroundPass } from '../stage/three/ssao3d';
+import { beatShadingRung, resolveScreenEdgeStyle, skillShadingRung } from '../stage/three/shading3d';
+import { ensureLocalClipping } from '../stage/three/cutaway3d';
 import { disposeObject3dResources } from '../stage/three/dispose3d';
 
 type SplatModule = typeof import('../stage/three/splatBackground3d');
@@ -519,6 +521,7 @@ export class OffscreenThreeExportRig {
       // v0.14.15: a failed procedural-PBR compile is silent — the program
       // never links and the mesh draws nothing. Route it into the export
       // diagnostics so Flight Recorder names the dead material.
+      ensureLocalClipping(renderer);
       installShaderFailureReporter(renderer);
       renderer.setPixelRatio(1);
       renderer.setSize(width, height, false);
@@ -781,14 +784,15 @@ export class OffscreenThreeExportRig {
     // v0.15.0 (\u00a7B.1): shared world-space prep from authored AABBs (floors/solids) \u2014 identical to Stage.
     const worldPrep = beat.coordinateSpace === 'worldMeters' ? prepareWorldBeat(beat) : null;
 
+    const shadingCascade = { beat: beatShadingRung(beat), skill: skillShadingRung(doc) };
     for (const rawLayer of passModels) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
       activeIds.add(layer.id);
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
-      const signature = isProcedural ? proceduralForegroundSignature(layer, silState, frame, beat.coordinateSpace) : '';
+      const signature = isProcedural ? proceduralForegroundSignature(layer, silState, frame, beat.coordinateSpace, shadingCascade) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
-      const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null), JSON.stringify(layer.gltfHeroRig ?? null)].join('|');
+      const sig = isProcedural ? signature : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null), JSON.stringify(layer.gltfHeroRig ?? null), JSON.stringify(layer.shadingMode ?? null), JSON.stringify(layer.celConfig ?? null), JSON.stringify(layer.edgeStyle ?? null), JSON.stringify(layer.materialKeyframes ?? null), JSON.stringify(layer.cutaway3d ?? null), JSON.stringify(shadingCascade)].join('|');
 
       let entry = this.layerCache.get(layer.id);
       if (!entry || entry.sig !== sig) {
@@ -799,7 +803,7 @@ export class OffscreenThreeExportRig {
           disposeObject3dResources(entry.group);
         }
         const built = isProcedural
-          ? withVertexBudget(EXPORT_VERTEX_BUDGET, () => buildProceduralForegroundGroup(layer, silState, frame, { coordinateSpace: beat.coordinateSpace }))
+          ? withVertexBudget(EXPORT_VERTEX_BUDGET, () => buildProceduralForegroundGroup(layer, silState, frame, { coordinateSpace: beat.coordinateSpace, beatShading: shadingCascade.beat, skillShading: shadingCascade.skill }))
           : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
         this.layersGroup.add(built);
         entry = { sig, group: built };
@@ -929,7 +933,7 @@ export class OffscreenThreeExportRig {
       applyEnvironmentToGroup(entry.group, effEnv, layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
       else {
-        evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer);
+        evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer, localProgress, shadingCascade);
         // v0.14.21: hero-rig deltas compose over the mixer/clip pose (§4.8).
         const heroHandle = this.gltfHeroHandles.get(layer.id);
         if (heroHandle) {
@@ -939,6 +943,7 @@ export class OffscreenThreeExportRig {
       }
     }
 
+    this.layersGroup.userData.m2mScreenEdge = resolveScreenEdgeStyle(passModels, shadingCascade.beat, shadingCascade.skill);
     for (const rawLayer of rigLayers) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
       const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
@@ -1145,7 +1150,8 @@ export class OffscreenThreeExportRig {
       this.ssaoStrength,
       doc.background.postFx?.bloom ?? 0,
       doc.background.postFx?.bloomThreshold,
-      heroBoundingRadius(this.layersGroup)
+      heroBoundingRadius(this.layersGroup),
+      this.layersGroup.userData.m2mScreenEdge ?? null
     );
     return this.canvas;
   }

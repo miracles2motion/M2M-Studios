@@ -173,6 +173,8 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
     'worldPosition', 'worldScaleMeters', 'groundSnap', 'groundOffsetM', 'splinePath3dOrient', 'walkDriver3d', 'collider', 'colliderPaddingM', 'actorCollision',
     // v0.17 PR1: spatial anchoring (Pillar 6), cutaway contract (5A), action clips/sequence (Pillar 4 schemas).
     'spatialAnchor', 'cutaway3d', 'actionClips', 'actionSequence',
+    // v0.17 PR2: Pillar-2 shading surface (mode/cel/edge/material keyframes).
+    'shadingMode', 'celConfig', 'edgeStyle', 'materialKeyframes',
   ]),
 };
 

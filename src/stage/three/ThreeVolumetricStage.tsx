@@ -33,6 +33,8 @@ import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, procedu
 import { prepareWorldBeat, resolveActorWorldPlacement } from './worldPlacement3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
 import { disposeSsao, renderForegroundPass } from './ssao3d';
+import { beatShadingRung, resolveScreenEdgeStyle, skillShadingRung } from './shading3d';
+import { ensureLocalClipping } from './cutaway3d';
 import { disposeObject3dResources } from './dispose3d';
 import { getChromePerfPreference, getChromeTierProfile, onChromePerfPreferenceChange, probeWebGlCapabilities, resolveChromePerfTier } from '../chromePerfTier';
 import { deriveMotionFrame, posterizedPlayhead } from '../playbackFrame';
@@ -562,6 +564,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           void compileParametric(l.parametricScript3d).catch(() => undefined);
         }
       }
+      const prewarmCascade = { beat: beatShadingRung(target), skill: skillShadingRung(doc) };
       for (const rawLayer of nextActive) {
         if (rawLayer.assembly3d === 'CustomGlb') {
           if (rawLayer.glbDataUrl) void preloadUserGlb(rawLayer.glbDataUrl).catch(() => undefined);
@@ -577,13 +580,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           resolveAudioLevelForLayer(doc, startSec + 0.001, rawLayer)
         );
         const frame = sharedFrameForLayer(target.layers, layer);
-        const sig = `${tierProfile.tier}|${proceduralForegroundSignature(layer, 'normal', frame, target.coordinateSpace)}`;
+        const sig = `${tierProfile.tier}|${proceduralForegroundSignature(layer, 'normal', frame, target.coordinateSpace, prewarmCascade)}`;
         // v0.15.03: an identical group parked by an earlier beat (any layer
         // id) is reused wholesale instead of rebuilt for the lookahead.
         const pooled = poolTakeGroup(eng, sig, eng.layersGroup);
         const built = pooled ?? withPreview3dTier(
           { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
-          () => buildProceduralForegroundGroup(layer, 'normal', frame, { coordinateSpace: target.coordinateSpace })
+          () => buildProceduralForegroundGroup(layer, 'normal', frame, { coordinateSpace: target.coordinateSpace, beatShading: prewarmCascade.beat, skillShading: prewarmCascade.skill })
         );
         eng.prewarmCache.set(layer.id, { sig, group: built, poolable: true });
       }
@@ -720,6 +723,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
           // WebGL pixels (drawImage/toDataURL of the live stage canvas).
           preserveDrawingBuffer: true,
         });
+        ensureLocalClipping(renderer);
       } catch {
         return;
       }
@@ -1093,7 +1097,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         const frame = sharedFrameForLayer(target.layers, layer);
         const group = withPreview3dTier(
           { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
-          () => buildProceduralForegroundGroup(layer, 'normal', frame, { coordinateSpace: target.coordinateSpace })
+          () => buildProceduralForegroundGroup(layer, 'normal', frame, { coordinateSpace: target.coordinateSpace, beatShading: beatShadingRung(target), skillShading: skillShadingRung(source) })
         );
         // Visible (so `compileAsync` traverses it) but far outside the frustum
         // so it is never rasterised and never uploaded into `renderer.info`.
@@ -1446,13 +1450,14 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     // v0.15.0 (\u00a7B.1): shared world-space prep from authored AABBs (floors/solids).
     const worldPrep = beat.coordinateSpace === 'worldMeters' ? prepareWorldBeat(beat) : null;
 
+    const shadingCascade = { beat: beatShadingRung(beat), skill: skillShadingRung(doc) };
     for (const rawLayer of active3DLayers) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
-      const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState, frame, beat.coordinateSpace) : '';
+      const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState, frame, beat.coordinateSpace, shadingCascade) : '';
       const glbState = isProcedural ? '' : uploadedGlbState(layer.glbDataUrl);
-      const sig = isProcedural ? `${tierProfile.tier}|${silhouetteSignature}` : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null), JSON.stringify(layer.gltfHeroRig ?? null)].join('|');
+      const sig = isProcedural ? `${tierProfile.tier}|${silhouetteSignature}` : [layer.glbDataUrl ?? '', glbState, layer.castShadow3d, layer.glbClipName ?? '', layer.glbClipIndex ?? '', layer.glbClipMode ?? '', layer.glbClipSpeed ?? 1, JSON.stringify(layer.glbNodeOverrides ?? null), JSON.stringify(layer.gltfHeroRig ?? null), JSON.stringify(layer.shadingMode ?? null), JSON.stringify(layer.celConfig ?? null), JSON.stringify(layer.edgeStyle ?? null), JSON.stringify(layer.materialKeyframes ?? null), JSON.stringify(layer.cutaway3d ?? null), JSON.stringify(shadingCascade)].join('|');
 
       let entry = layerCache.get(layer.id);
       // v0.14.9 (Fix 1): a retained group returns to the scene without a rebuild.
@@ -1495,7 +1500,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
             built = isProcedural
               ? withPreview3dTier(
                   { assetTier: tierProfile.assetTier, maxSwarmParticles: tierProfile.maxPreviewSwarmParticles, transmission: tierProfile.transmission, maxVertices: tierProfile.maxVertices },
-                  () => buildProceduralForegroundGroup(layer, silState, frame, { coordinateSpace: beat.coordinateSpace })
+                  () => buildProceduralForegroundGroup(layer, silState, frame, { coordinateSpace: beat.coordinateSpace, beatShading: shadingCascade.beat, skillShading: shadingCascade.skill })
                 )
               : buildUploadedGlbGroup(layer.glbDataUrl, layer.castShadow3d);
             noteGroupBuild(cutStateRef.current, buildStartedAt);
@@ -1631,7 +1636,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       applyEnvironmentToGroup(entry.group, effEnv, layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
       if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
       else {
-        evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer);
+        evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer, localProgress, shadingCascade);
         // v0.14.21: hero-rig deltas compose over the mixer/clip pose (§4.8).
         const heroHandle = eng.gltfHeroHandles.get(layer.id);
         if (heroHandle) {
@@ -1641,6 +1646,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       }
     }
 
+    layersGroup.userData.m2mScreenEdge = resolveScreenEdgeStyle(active3DLayers, shadingCascade.beat, shadingCascade.skill);
     for (const rawLayer of rigLayers) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
       const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
@@ -1867,7 +1873,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       renderer.clear(true, true, true);
       if (!above && (worldOn || splatOn || skyOn)) { renderer.render(bgScene, bgCamera); renderer.clearDepth(); }
       fitDirectionalShadowFrustum(keyLight, layersGroup);
-      renderForegroundPass(renderer, fgScene, fgCamera, tierProfile.ssao ? (doc.background.postFx?.ssao ?? 0) : 0, tierProfile.ssao ? (doc.background.postFx?.bloom ?? 0) : 0, doc.background.postFx?.bloomThreshold, heroBoundingRadius(layersGroup));
+      renderForegroundPass(renderer, fgScene, fgCamera, tierProfile.ssao ? (doc.background.postFx?.ssao ?? 0) : 0, tierProfile.ssao ? (doc.background.postFx?.bloom ?? 0) : 0, doc.background.postFx?.bloomThreshold, heroBoundingRadius(layersGroup), layersGroup.userData.m2mScreenEdge ?? null);
       if (above) shadowFloor.visible = floorVisible;
       if (split) for (const [id, wasVisible] of visibility) {
         const entry = layerCache.get(id);

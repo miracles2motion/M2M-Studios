@@ -33,6 +33,18 @@ import {
   updateProceduralPbrBounds,
 } from '../stage/three/proceduralPbr3d';
 import { primeGlbRestCache } from '../stage/three/glbNodes';
+import {
+  applyShadingToMaterial,
+  buildCelMaterial,
+  edgeNeedsHull,
+  hasMaterialKeyframes,
+  resolveShadingCascade,
+  shadingNeedsMaterial,
+  shadingSlotKey,
+  type ResolvedShading,
+  type ShadingCascadeInputs,
+} from '../stage/three/shading3d';
+import { cutawayTargetsPart } from '../stage/three/cutaway3d';
 import { shade } from './mesh';
 import {
   MIN_BATCH_PARTS,
@@ -266,7 +278,7 @@ export function resolvePartMaterialSource(input: {
   return 'default';
 }
 
-function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE.MeshPhysicalMaterial {
+function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer, resolved?: ResolvedShading): THREE.Material {
   const m = p.material;
   const color = m?.color;
   const opacity = layer?.opacity ?? 1;
@@ -334,6 +346,28 @@ function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE
     // needs `transparent` to be honoured (opacity < 1 from the layer block).
     mat.transparent = opacity < 0.999;
   }
+  // v0.17 PR2: Pillar-2 shading swap (cel/matte/technical + crease). The slot
+  // key is stamped so the shared glbNodes pass never re-swaps, and the
+  // material is marked private for sharing/batch rules below.
+  if (resolved && shadingNeedsMaterial(resolved)) {
+    const colorHex = `#${mat.color.getHexString()}`;
+    const applied = applyShadingToMaterial(mat, resolved, (mode) =>
+      buildCelMaterial(mode, {
+        colorHex,
+        opacity: mat.opacity,
+        cel: resolved.cel,
+        rimStrength: resolved.rimStrength,
+        shadowTintHex: resolved.shadowTintHex,
+        doubleSided: mat.side === THREE.DoubleSide,
+      }),
+    );
+    if (applied.base !== mat) mat.dispose();
+    const effective = applied.base;
+    const eud = effective.userData as Record<string, unknown>;
+    eud.m2mShadingKey = shadingSlotKey(resolved);
+    eud.m2mShadingIsolated = true;
+    return effective;
+  }
   return mat;
 }
 
@@ -342,7 +376,14 @@ function partMaterial(p: EvalResult['parts'][number], layer?: StageLayer): THREE
  * uniformly fitted to a unit max-extent (Stage convention) WITHOUT breaking
  * relative part placement; mesh.name = part name for glbNodeOverrides.
  */
-export function buildParametricGroup(compiled: CompiledParametric, layer?: StageLayer, opts?: { coordinateSpace?: 'stageNormalized' | 'worldMeters' }): THREE.Group {
+export interface ParametricBuildOpts {
+  coordinateSpace?: 'stageNormalized' | 'worldMeters';
+  /** v0.17 PR2: beat / Skill shading cascade rungs. */
+  beatShading?: ShadingCascadeInputs['beat'];
+  skillShading?: ShadingCascadeInputs['skill'];
+}
+
+export function buildParametricGroup(compiled: CompiledParametric, layer?: StageLayer, opts?: ParametricBuildOpts): THREE.Group {
   const group = new THREE.Group();
   group.name = 'parametric-script3d';
   if (!compiled.ok || compiled.parts.length === 0) {
@@ -354,13 +395,18 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
   interface BuiltPart {
     part: (typeof compiled.parts)[number];
     geo: THREE.BufferGeometry;
-    material: THREE.MeshPhysicalMaterial;
+    material: THREE.Material;
+    /** v0.17 PR2: effective resolved shading for this slot. */
+    shading?: ResolvedShading;
+    /** v0.17 PR2: material keyframes in effect (override > layer). */
+    keyframed: boolean;
     /** World-space max extent BEFORE the unit fit (for the micro-part rule). */
     rawExtent: number;
     instances?: Float32Array;
     micro: boolean;
   }
 
+  const overrideByName = new Map((layer?.glbNodeOverrides ?? []).map((o) => [o.nodeName, o]));
   const built: BuiltPart[] = [];
   for (const p of compiled.parts) {
     const smoothDeg = p.smoothDeg ?? SMOOTH_ANGLE_DEFAULT_DEG;
@@ -387,11 +433,20 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
     geo.setIndex(new THREE.BufferAttribute(shaded.indices, 1));
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
-    const material = partMaterial(p, layer);
+    const partOverride = overrideByName.get(p.name);
+    const resolved = resolveShadingCascade({
+      part: partOverride ?? null,
+      layer: layer ?? null,
+      beat: opts?.beatShading ?? null,
+      skill: opts?.skillShading ?? null,
+    });
+    const material = partMaterial(p, layer, resolved);
     built.push({
       part: p,
       geo,
       material,
+      shading: resolved,
+      keyframed: hasMaterialKeyframes(partOverride?.materialKeyframes ?? layer?.materialKeyframes),
       rawExtent: geo.boundingBox ? geo.boundingBox.getSize(new THREE.Vector3()).length() : 0,
       instances: p.instanceMatrices,
       micro: false,
@@ -405,21 +460,27 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
   const maxRaw = built.reduce((acc, b) => Math.max(acc, b.rawExtent), 1e-9);
   for (const b of built) {
     b.micro = b.rawExtent / maxRaw < MICRO_PART_RATIO;
-    if (b.micro && b.material.transmission > 0) {
+    const bPhys = b.material as THREE.MeshPhysicalMaterial;
+    if (b.micro && bPhys.isMeshPhysicalMaterial && bPhys.transmission > 0) {
       // v0.14.12 (Addendum 2): the old rule assigned `transmission = 0`, which
       // kept the Wave 3B perf win (no second scene pass) but rendered every
       // micro glass/ruby part as opaque plastic. The gem fast-path keeps the
       // no-pass cost AND stays translucent.
-      applyLowTransmissionGem(b.material, Math.min(b.material.transmission, LOW_TRANSMISSION_MAX), b.material.opacity);
+      applyLowTransmissionGem(bPhys, Math.min(bPhys.transmission, LOW_TRANSMISSION_MAX), bPhys.opacity);
     }
   }
 
   // ---- Wave 3B §2: share identical materials (one state change per group) ----
-  const bySignature = new Map<string, THREE.MeshPhysicalMaterial>();
+  const bySignature = new Map<string, THREE.Material>();
   for (const b of built) {
     // Procedural-PBR materials carry a PER-GEOMETRY bbox uniform, so they can
-    // never be shared across parts with different boxes.
-    if (!isShareableMaterial(b.material)) continue;
+    // never be shared across parts with different boxes. v0.17 PR2: shaded,
+    // keyframed, and cutaway-targeted slots likewise stay private — the
+    // shared glbNodes pass writes per-slot state onto them.
+    if (!isShareableMaterial(b.material as THREE.MeshPhysicalMaterial)) continue;
+    if ((b.material.userData as Record<string, unknown>).m2mShadingKey !== undefined) continue;
+    if (b.keyframed) continue;
+    if (cutawayTargetsPart(layer?.cutaway3d, b.part.name)) continue;
     const sig = materialSignature(b.material);
     const shared = bySignature.get(sig);
     if (shared) b.material = shared;
@@ -444,7 +505,10 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
       !b.instances &&
       !overrideNames.has(b.part.name) &&
       !overriddenGroupMembers.has(b.part.name) &&
-      isShareableMaterial(b.material)
+      !b.keyframed &&
+      !cutawayTargetsPart(layer?.cutaway3d, b.part.name) &&
+      !(b.shading && edgeNeedsHull(b.shading.edge)) &&
+      isShareableMaterial(b.material as THREE.MeshPhysicalMaterial)
   );
   const batches = planPartBatches(batchable.map((b) => materialSignature(b.material)));
   const batchedSet = new Set<BuiltPart>();
@@ -483,12 +547,12 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
     mesh.userData.smoothDeg = b.part.smoothDeg;
     mesh.userData.microPart = micro;
     // spec 2.4 q-space bounds for zero-UV procedural PBR (no-op without pbr).
-    updateProceduralPbrBounds(b.material, b.geo);
+    updateProceduralPbrBounds(b.material as THREE.MeshPhysicalMaterial, b.geo);
     // v0.14.13: parametric geometry has no `uv`, so three cannot build a
     // tangent frame for `anisotropy` — the degenerate frame made
     // `D_GGX_Anisotropic` divide by zero and painted every brushed part with
     // 1-bit black/white static. The procedural brush supplies the satin now.
-    disableAnisotropyWithoutUv(b.material, b.geo);
+    disableAnisotropyWithoutUv(b.material as THREE.MeshPhysicalMaterial, b.geo);
     group.add(mesh);
   }
 
@@ -576,7 +640,7 @@ export function buildParametricGroup(compiled: CompiledParametric, layer?: Stage
  * and return a pending (empty) group. The signature flip on completion
  * triggers the rebuild.
  */
-export function buildParametricGroupFromLayer(layer: StageLayer, opts?: { coordinateSpace?: 'stageNormalized' | 'worldMeters' }): THREE.Group {
+export function buildParametricGroupFromLayer(layer: StageLayer, opts?: ParametricBuildOpts): THREE.Group {
   const script = layer.parametricScript3d ?? '';
   const hit = peekParametric(script);
   if (hit) return buildParametricGroup(hit, layer, opts);
