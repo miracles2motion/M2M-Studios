@@ -167,7 +167,7 @@ export function Rig2dStudio({ layer, onClose, onPatchLayer }: Rig2dStudioProps) 
             border: '1px solid var(--m2m-border-subtle)', borderRadius: 'var(--m2m-radius-md)', overflow: 'hidden',
           }}
         >
-          <Rig2dStageLayerView layer={layer} timeSec={0} paramOverrides={effectiveOverrides} />
+          <Rig2dStageLayerView layer={layer} timeSec={0} paramOverrides={effectiveOverrides} fillParent />
           {showCage && (
             <svg style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }} viewBox={`0 0 ${vw} ${vh}`} preserveAspectRatio="none">
               {warpCages.map(({ def, grid, cols, rows }) => (

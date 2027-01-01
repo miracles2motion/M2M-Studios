@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MeshGradientSpec, MotionDoc, StageLayer } from '../types/motionDoc';
-import { rig2dStageCssBox } from '../stage/rig2d/Rig2dStageLayerView';
+import { rig2dStageCanvasTopOffset, rig2dStageCssBox } from '../stage/rig2d/Rig2dStageLayerView';
 import {
   STAGE25D_RECENT_WINDOW_MS,
   peekStage25dFrameStats,
@@ -55,19 +55,39 @@ afterEach(() => {
 
 describe('P0 rig Stage box (collapsed leaf frame)', () => {
   it('derives height from the viewBox aspect when the parent collapsed to 0', () => {
-    expect(rig2dStageCssBox(520, 0, [100, 100])).toEqual({ w: 520, h: 520 });
-    expect(rig2dStageCssBox(400, 0, [200, 100])).toEqual({ w: 400, h: 200 });
-    expect(rig2dStageCssBox(300, 0, [100, 200])).toEqual({ w: 300, h: 600 });
+    expect(rig2dStageCssBox(520, 0, [100, 100])).toEqual({ w: 520, h: 520, collapsed: true });
+    expect(rig2dStageCssBox(400, 0, [200, 100])).toEqual({ w: 400, h: 200, collapsed: true });
+    expect(rig2dStageCssBox(300, 0, [100, 200])).toEqual({ w: 300, h: 600, collapsed: true });
   });
 
   it('measured parent height wins (sized parents unchanged)', () => {
-    expect(rig2dStageCssBox(520, 293, [100, 100])).toEqual({ w: 520, h: 293 });
+    expect(rig2dStageCssBox(520, 293, [100, 100])).toEqual({ w: 520, h: 293, collapsed: false });
   });
 
   it('stays zero pre-layout and ignores invalid sizes', () => {
-    expect(rig2dStageCssBox(0, 0, [100, 100])).toEqual({ w: 0, h: 0 });
-    expect(rig2dStageCssBox(0, 240, [100, 100])).toEqual({ w: 0, h: 240 });
-    expect(rig2dStageCssBox(200, 0, [0, 0])).toEqual({ w: 200, h: 200 });
+    expect(rig2dStageCssBox(0, 0, [100, 100])).toEqual({ w: 0, h: 0, collapsed: true });
+    expect(rig2dStageCssBox(0, 240, [100, 100])).toEqual({ w: 0, h: 240, collapsed: false });
+    expect(rig2dStageCssBox(200, 0, [0, 0])).toEqual({ w: 200, h: 200, collapsed: true });
+  });
+
+  it('v0.16.06: derived height includes heightScale (Export parity)', () => {
+    // Export: rigDrawH = bw * (rvh/rvw) * heightScale.
+    expect(rig2dStageCssBox(520, 0, [100, 100], 0.5).h).toBe(260);
+    expect(rig2dStageCssBox(520, 0, [200, 100], 1.6).h).toBe(416);
+    expect(rig2dStageCssBox(520, 0, [100, 100], 0).h).toBe(520); // invalid → 1
+    // A sized parent ignores heightScale (studio fill behaviour).
+    expect(rig2dStageCssBox(520, 293, [100, 100], 0.5)).toEqual({ w: 520, h: 293, collapsed: false });
+  });
+
+  it('v0.16.06: anchor-Y compensation centres the box on the anchor in collapsed frames', () => {
+    const collapsed = rig2dStageCssBox(135, 0, [100, 100]);
+    expect(rig2dStageCanvasTopOffset(collapsed, 0.65)).toBeCloseTo(-87.75, 6);
+    expect(rig2dStageCanvasTopOffset(collapsed, 0.5)).toBe(-67.5);
+    // Sized parents: no compensation (frame transform handles it).
+    expect(rig2dStageCanvasTopOffset(rig2dStageCssBox(135, 200, [100, 100]), 0.65)).toBe(0);
+    // Template rig geometry: y46 anchorY0.65 → box centre lands on the anchor.
+    const box = rig2dStageCssBox(135.2, 0, [100, 100], 1);
+    expect(46 * 293 / 100 + rig2dStageCanvasTopOffset(box, 0.65) + box.h * 0.65).toBeCloseTo(46 * 293 / 100, 6);
   });
 });
 
