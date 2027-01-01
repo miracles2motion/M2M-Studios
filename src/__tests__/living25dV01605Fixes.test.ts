@@ -27,6 +27,13 @@ import { NEXT_GEN_SHOWCASE_TEMPLATES } from '../data/nextGenShowcaseTemplates';
 import { getMeshGradientTile } from '../vector/meshGradientEval';
 import { vectorRenderPath } from '../vector/vectorScene';
 import { collectBeatSurfaceWarmTasks, scheduleBeatSurfacePrewarm } from '../stage/beatSurfacePrewarm';
+import { triangulatePartBounds } from '../rig2d/triangulate2d';
+import { rig2dPartContentHash } from '../rig2d/partPaint';
+import { Rig2dWebGLRenderer } from '../stage/rig2d/Rig2dWebGLRenderer';
+import { destroyCompositor25dPool, getCompositor25dPool } from '../stage/compositor25d/Compositor25dPool';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Rig2dPart } from '../types/motionDoc';
 
 /**
  * v0.16.05 mobile defect-fix gates (Android Chrome field report on
@@ -255,5 +262,64 @@ describe('P2 beat-surface prewarm collector + runner', () => {
     expect(() => cancel()).not.toThrow();
     // Unknown beat schedules nothing.
     expect(() => scheduleBeatSurfacePrewarm(doc, 'nope')()).not.toThrow();
+  });
+});
+
+/**
+ * v0.16.07 (on-device retest of v0.16.05/v0.16.06): the Stage WebGL rig
+ * path flipped every part texture vertically (UV `1 - uv.y` against
+ * canvas-style UVs + non-flipped upload), double-premultiplied at the
+ * readPixels→putImageData blit, and paid per-frame hash/triangulation
+ * recomputation. Storyboard (Canvas2D reference painter) was always
+ * correct. Pins: source-level orientation/blit contract (no GL in
+ * jsdom — the same tripwire style as the shader-safety gates), mesh
+ * topology cache identity, part-hash memoization contract.
+ */
+describe('v0.16.07 WebGL rig orientation + blit contract', () => {
+  const rendererSrc = readFileSync(join(process.cwd(), 'src/stage/rig2d/Rig2dWebGLRenderer.ts'), 'utf8');
+
+  it('samples part UVs unflipped (canvas-style v, FLIP_Y off)', () => {
+    expect(rendererSrc).not.toContain('1 - mesh.uvs');
+    expect(rendererSrc).toContain('interleaved[i * 4 + 3] = mesh.uvs[i * 2 + 1];');
+    // Upload stays premultiplied (shader + FBO chain is premult throughout).
+    expect(rendererSrc).toContain('UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1');
+  });
+
+  it('blits via the pooled canvas final pass — no readPixels readback', () => {
+    expect(rendererSrc).not.toContain('gl.readPixels(');
+    expect(rendererSrc).toContain('blitViaPoolCanvas');
+    expect(rendererSrc).toContain('prepareCanvas(destW, destH)');
+    // usedWebGL must reflect blit success (no stale scratch presented).
+    expect(rendererSrc).toContain('info.usedWebGL = this.blitViaPoolCanvas(target, destW, destH);');
+  });
+
+  it('pool prepareCanvas is null-safe headless and fresh renderer reports 0 MB', () => {
+    const pool = getCompositor25dPool();
+    expect(pool.prepareCanvas(64, 64)).toBeNull();
+    destroyCompositor25dPool();
+    const renderer = new Rig2dWebGLRenderer();
+    expect(renderer.textureMemoryMB()).toBe(0);
+    expect(() => renderer.dispose()).not.toThrow();
+  });
+});
+
+describe('v0.16.07 per-frame CPU caches', () => {
+  it('triangulatePartBounds returns the cached topology for identical input', () => {
+    const a = triangulatePartBounds([10, 20, 100, 50], 4);
+    const b = triangulatePartBounds([10, 20, 100, 50], 4);
+    expect(b).toBe(a);
+    expect(triangulatePartBounds([10, 20, 100, 51], 4)).not.toBe(a);
+    expect(triangulatePartBounds([10, 20, 100, 50], 5)).not.toBe(a);
+    // UVs stay canvas-style: v=0 at bounds top (y=by), v=1 at bottom.
+    expect(a.uvs[1]).toBe(0);
+    expect(a.positions[1]).toBe(20);
+  });
+
+  it('part content hash is stable per object and content-sensitive', () => {
+    const part = { id: 'p', bounds: [0, 0, 10, 10], textureSizePx: 256, vectorLayers: [] } as unknown as Rig2dPart;
+    const h1 = rig2dPartContentHash(part);
+    expect(rig2dPartContentHash(part)).toBe(h1);
+    const moved = { ...part, bounds: [0, 0, 10, 11] } as unknown as Rig2dPart;
+    expect(rig2dPartContentHash(moved)).not.toBe(h1);
   });
 });

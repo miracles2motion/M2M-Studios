@@ -34,13 +34,24 @@ function fnv1a(text: string): string {
   return (hash >>> 0).toString(16);
 }
 
+// v0.16.07: identity cache. The hash stringifies the part's full vector
+// layers — called per part per frame on Stage (texture fetch + WebGL
+// upload key), that dominated paint spans on mobile. Doc edits replace
+// part objects immutably, so object identity is a sound cache key; a
+// fresh object always recomputes from content.
+const partHashCache = new WeakMap<Rig2dPart, string>();
+
 export function rig2dPartContentHash(part: Rig2dPart): string {
-  return fnv1a(JSON.stringify({
+  const hit = partHashCache.get(part);
+  if (hit) return hit;
+  const hash = fnv1a(JSON.stringify({
     v: part.vectorLayers ?? null,
     img: part.imageUrl ?? null,
     b: part.bounds,
     ts: part.textureSizePx,
   }));
+  partHashCache.set(part, hash);
+  return hash;
 }
 
 const textureCache = new Map<string, HTMLCanvasElement>();

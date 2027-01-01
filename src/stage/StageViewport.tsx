@@ -81,7 +81,7 @@ import { formatAnimatedNumber } from './numericMotion';
 import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame, plane2dForegroundBlurPx } from './cameraEvaluator';
 import { buildCamera25dContext, dofBlurDisplayPx, evaluateLayer25dCameraTransform, type Camera25dContext, type Camera25dState } from './camera2dParallax';
 import { peekCompositor25dPool } from './compositor25d/Compositor25dPool';
-import { disposeSharedRig2dWebGLRenderer } from './rig2d/Rig2dWebGLRenderer';
+import { disposeSharedRig2dWebGLRenderer, peekRig2dWebGLRenderer } from './rig2d/Rig2dWebGLRenderer';
 import { peekStage25dFrameStats, peekStage25dSnapshot } from '../export/compositor25dTelemetry';
 import { scheduleBeatSurfacePrewarm } from './beatSurfacePrewarm';
 import { frameBudgetWarnings } from './frameBudget';
@@ -2492,7 +2492,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     if (!beatChanged && windowMs < 2000) return;
     stage25dBeatRef.current = beat.id;
     stage25dLastPushRef.current = nowMs;
-    const gpu = peekCompositor25dPool()?.stats().gpuTextureMemMB ?? 0;
+    // v0.16.07: include rig-renderer GPU bytes (part textures + FBOs) —
+    // the pool counter alone read 0 while WebGL painted every frame.
+    const gpu = (peekCompositor25dPool()?.stats().gpuTextureMemMB ?? 0) + (peekRig2dWebGLRenderer()?.textureMemoryMB() ?? 0);
     const snap = peekStage25dSnapshot(gpu, passes.length);
     const stats = peekStage25dFrameStats();
     const size = stage25dSizeRef.current;

@@ -88,6 +88,24 @@ export class Compositor25dContext {
     return this.gl;
   }
 
+  /**
+   * v0.16.07: size the pooled canvas for a caller-owned draw + blit (the
+   * rig renderer's final FBO pass). Resizing clears the canvas, which is
+   * safe for sequential single-threaded use (mesh tiles resize per draw
+   * the same way). Returns null when no context is available.
+   */
+  prepareCanvas(w: number, h: number): HTMLCanvasElement | null {
+    const gl = this.acquire();
+    if (!gl || this.lost || !this.canvas) return null;
+    const W = Math.max(1, Math.round(w));
+    const H = Math.max(1, Math.round(h));
+    if (this.canvas.width !== W || this.canvas.height !== H) {
+      this.canvas.width = W;
+      this.canvas.height = H;
+    }
+    return this.canvas;
+  }
+
   private wireContextLossEvents(): void {
     const canvas = this.canvas;
     if (!canvas) return;

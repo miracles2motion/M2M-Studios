@@ -41,7 +41,7 @@ vec4 blendOverlay(vec4 src, vec4 dst) {
   float a = src.a + dst.a * (1.0 - src.a);
   vec3 premult = result * src.a * dst.a + src.rgb * (1.0 - dst.a) + dst.rgb * (1.0 - src.a);
   // v0.16.04: stay premultiplied — FBO contents are consumed as premultiplied
-  // destinations (composite reads + readPixels blit), never unpremultiply.
+  // destinations (composite reads + final blit), never unpremultiply.
   return vec4(premult, a);
 }
 void main() {
@@ -58,6 +58,32 @@ void main() {
     if (uBlendMode == 4) { fragColor = vec4(clamp(dst.rgb + src.rgb, 0.0, 1.0), clamp(dst.a + src.a, 0.0, 1.0)); return; }
   }
   fragColor = src;
+}`;
+
+// v0.16.07: final blit pass. The part FBO (premultiplied contents) is
+// drawn as a fullscreen triangle into the POOLED canvas's default
+// framebuffer and handed to the caller's 2D canvas via drawImage — the
+// same pattern Compositor25dPool.tryDrawMeshGradient uses. This replaces
+// the v0.16.04 readPixels readback, which (a) stalled the pipeline per
+// frame on mobile GPUs and (b) fed premultiplied bytes to putImageData
+// (straight-alpha API), double-premultiplying every semi-transparent
+// pixel. The pool canvas is created premultipliedAlpha:true, so the
+// premultiplied FBO contents pass through correctly end-to-end.
+const FINAL_VERT_SRC = `#version 300 es
+layout(location = 0) in vec2 aPos;
+out vec2 vUV;
+void main() {
+  vUV = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const FINAL_FRAG_SRC = `#version 300 es
+precision highp float;
+uniform sampler2D uSrc;
+in vec2 vUV;
+out vec4 fragColor;
+void main() {
+  fragColor = texture(uSrc, vUV);
 }`;
 
 const BLEND_IDS: Record<string, number> = {
@@ -115,6 +141,31 @@ function buildProgram(gl: WebGL2RenderingContext): ProgramBundle {
   };
 }
 
+interface FinalProgramBundle {
+  program: WebGLProgram;
+  uSrc: WebGLUniformLocation | null;
+  buffer: WebGLBuffer;
+}
+
+function buildFinalProgram(gl: WebGL2RenderingContext): FinalProgramBundle {
+  const vs = compile(gl, gl.VERTEX_SHADER, FINAL_VERT_SRC);
+  const fs = compile(gl, gl.FRAGMENT_SHADER, FINAL_FRAG_SRC);
+  const program = gl.createProgram()!;
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`rig2d final program link failed: ${gl.getProgramInfoLog(program)}`);
+  }
+  const buffer = gl.createBuffer();
+  if (!buffer) throw new Error('rig2d final quad buffer failed');
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  return { program, uSrc: gl.getUniformLocation(program, 'uSrc'), buffer };
+}
+
 interface TextureEntry {
   tex: WebGLTexture;
   canvas: HTMLCanvasElement;
@@ -142,22 +193,33 @@ export class Rig2dWebGLRenderer {
   private depthStencil: WebGLRenderbuffer | null = null;
   private fboW = 0;
   private fboH = 0;
-  // v0.16.04 (W2): pooled readback surfaces — reused across frames instead
-  // of allocating a canvas + Uint8Array + ImageData per blit.
-  private blitTmp: HTMLCanvasElement | null = null;
-  private blitCtx: CanvasRenderingContext2D | null = null;
-  private readback: Uint8Array | null = null;
-  private readbackImg: ImageData | null = null;
+  // v0.16.07: final-blit program (pool-canvas passthrough, see
+  // blitViaPoolCanvas) replacing the readPixels readback surfaces.
+  private finalProg: FinalProgramBundle | null = null;
   private vbo: WebGLBuffer | null = null;
   private ibo: WebGLBuffer | null = null;
+
+  // v0.16.07: context-loss generation tracking. After a loss+restore the
+  // cached programs/textures/FBOs are dead handles even though the pooled
+  // context object identity survives — reusing them blits blank frames
+  // that report success. Poll the pool's (cheap, field-only) lost flag:
+  // any observed lost episode forces a full rebuild below.
+  private lastLostObserved = false;
+  private contextWasLost = false;
 
   /** Acquire the pooled context + program. Returns false when unavailable. */
   ensureReady(): boolean {
     const pooled = getCompositor25dPool();
     const gl = pooled.acquire();
     if (!pooled || !gl) return false;
-    if (this.pooled === pooled && this.glCtx === gl && this.prog) return true;
+    const lostNow = pooled.stats().contextLost;
+    if (lostNow || (this.lastLostObserved && !lostNow)) this.contextWasLost = true;
+    this.lastLostObserved = lostNow;
+    if (lostNow) return false;
+    if (this.pooled === pooled && this.glCtx === gl && this.prog && this.finalProg && !this.contextWasLost) return true;
+    this.contextWasLost = false;
     try {
+      this.finalProg = buildFinalProgram(gl);
       this.prog = buildProgram(gl);
       this.pooled = pooled;
       this.glCtx = gl;
@@ -174,6 +236,7 @@ export class Rig2dWebGLRenderer {
       this.pooled = null;
       this.glCtx = null;
       this.prog = null;
+      this.finalProg = null;
       return false;
     }
   }
@@ -272,50 +335,62 @@ export class Rig2dWebGLRenderer {
     return true;
   }
 
-  private blitToCanvas(canvas: HTMLCanvasElement): void {
+  /**
+   * v0.16.07: blit the part FBO into the caller's 2D canvas via the pooled
+   * canvas (premultipliedAlpha:true) + a passthrough final quad. Returns
+   * false on any failure so the caller falls back to the Canvas2D
+   * reference painter instead of showing a stale/blank scratch surface.
+   * The drawImage happens synchronously in the same task as the GL draw,
+   * so the pool canvas (preserveDrawingBuffer:false) is still valid.
+   */
+  private blitViaPoolCanvas(target: HTMLCanvasElement, destW: number, destH: number): boolean {
     const gl = this.glCtx;
-    const prog = this.prog;
-    if (!gl || !prog || !this.fboTex) return;
-    const w = this.fboW;
-    const h = this.fboH;
-    if (!(w > 0 && h > 0)) return;
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
+    const fin = this.finalProg;
+    if (!gl || !fin || !this.fboTex || !this.pooled) return false;
+    const poolCanvas = this.pooled.prepareCanvas(destW, destH);
+    if (!poolCanvas) return false;
+    try {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, destW, destH);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.STENCIL_TEST);
+      gl.useProgram(fin.program);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.fboTex);
+      gl.uniform1i(fin.uSrc, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, fin.buffer);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disableVertexAttribArray(0);
+    } catch {
+      return false;
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    // v0.16.04 (W2): pooled scratch canvas + readback buffers, resized only
-    // when the surface changes — zero per-frame allocations on this path.
-    if (!this.blitTmp) {
-      this.blitTmp = document.createElement('canvas');
-      this.blitCtx = this.blitTmp.getContext('2d');
+    const ctx = target.getContext('2d');
+    if (!ctx) return false;
+    if (target.width !== destW || target.height !== destH) {
+      target.width = destW;
+      target.height = destH;
     }
-    const tmp = this.blitTmp;
-    const tmpCtx = this.blitCtx;
-    if (!tmp || !tmpCtx) return;
-    if (tmp.width !== w || tmp.height !== h) {
-      tmp.width = w;
-      tmp.height = h;
-      this.readback = null;
-      this.readbackImg = null;
+    ctx.clearRect(0, 0, destW, destH);
+    ctx.drawImage(poolCanvas, 0, 0);
+    return true;
+  }
+
+  /**
+   * v0.16.07: approximate GPU bytes held by this renderer (part textures +
+   * ping-pong FBOs + depth-stencil), for Stage telemetry honesty — the
+   * compositor pool's own counter never included rig textures, so Stage
+   * rows read gpuTextureMemMB 0 even while WebGL painted every frame.
+   */
+  textureMemoryMB(): number {
+    let bytes = 0;
+    for (const entry of this.textures.values()) {
+      bytes += Math.max(0, entry.canvas.width) * Math.max(0, entry.canvas.height) * 4;
     }
-    if (!this.readback || this.readback.length !== w * h * 4) this.readback = new Uint8Array(w * h * 4);
-    if (!this.readbackImg || this.readbackImg.width !== w || this.readbackImg.height !== h) {
-      this.readbackImg = tmpCtx.createImageData(w, h);
-    }
-    const pixels = this.readback;
-    const img = this.readbackImg;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const rowBytes = w * 4;
-    for (let y = 0; y < h; y++) {
-      const srcRow = (h - 1 - y) * rowBytes;
-      img.data.set(pixels.subarray(srcRow, srcRow + rowBytes), y * rowBytes);
-    }
-    tmpCtx.putImageData(img, 0, 0);
-    ctx.drawImage(tmp, 0, 0);
+    bytes += this.fboW * this.fboH * 4 * 2;
+    if (this.depthStencil) bytes += this.fboW * this.fboH * 4;
+    return Math.round((bytes / (1024 * 1024)) * 100) / 100;
   }
 
   /**
@@ -368,7 +443,16 @@ export class Rig2dWebGLRenderer {
         interleaved[i * 4] = deformed[i * 2] * sx;
         interleaved[i * 4 + 1] = deformed[i * 2 + 1] * sy;
         interleaved[i * 4 + 2] = mesh.uvs[i * 2];
-        interleaved[i * 4 + 3] = 1 - mesh.uvs[i * 2 + 1];
+        // v0.16.07 (orientation root cause): mesh UVs are canvas-style
+        // (v=0 at part top — see triangulatePartBounds), and the part
+        // texture is uploaded with UNPACK_FLIP_Y_WEBGL=false, so texture
+        // row 0 (canvas top) sits at v=0. Sampling v as-authored maps
+        // part-top to texture-top, matching the Canvas2D reference
+        // (drawImage at bounds origin). The previous `1 - uv.y` flipped
+        // every part's texture inside its bounds — on large parts the
+        // whole portrait rendered upside-down on Live Stage while
+        // Export (Canvas2D painter) stayed correct.
+        interleaved[i * 4 + 3] = mesh.uvs[i * 2 + 1];
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
       gl.bufferData(gl.ARRAY_BUFFER, interleaved, gl.DYNAMIC_DRAW);
@@ -466,8 +550,10 @@ export class Rig2dWebGLRenderer {
     gl.disableVertexAttribArray(0);
     gl.disableVertexAttribArray(1);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.blitToCanvas(target);
-    info.usedWebGL = true;
+    // v0.16.07: usedWebGL only when the blit actually landed — a failed
+    // blit must route the caller to the Canvas2D reference painter, not
+    // present a stale scratch frame as a successful WebGL paint.
+    info.usedWebGL = this.blitViaPoolCanvas(target, destW, destH);
     return info;
   }
 
@@ -487,11 +573,16 @@ export class Rig2dWebGLRenderer {
       if (this.vbo) gl.deleteBuffer(this.vbo);
       if (this.ibo) gl.deleteBuffer(this.ibo);
       if (this.prog) gl.deleteProgram(this.prog.program);
+      if (this.finalProg) {
+        gl.deleteBuffer(this.finalProg.buffer);
+        gl.deleteProgram(this.finalProg.program);
+      }
     }
     this.textures.clear();
     this.pooled = null;
     this.glCtx = null;
     this.prog = null;
+    this.finalProg = null;
     this.fbo = null;
     this.fboTex = null;
     this.fbo2 = null;
@@ -501,10 +592,6 @@ export class Rig2dWebGLRenderer {
     this.ibo = null;
     this.fboW = 0;
     this.fboH = 0;
-    this.blitTmp = null;
-    this.blitCtx = null;
-    this.readback = null;
-    this.readbackImg = null;
   }
 }
 
