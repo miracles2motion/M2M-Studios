@@ -8,29 +8,31 @@ import { nowMs, recordStage25dRigPaint } from '../../export/compositor25dTelemet
 
 /**
  * v0.16.1 (Living 2.5D Phase 2): Stage canvas for `kind: 'rig2d'` layers.
- * Fills the layer box and repaints from the shared rig evaluator on every
- * (layer, timeSec, audioLevel, camera) change — preferring the pooled-
- * context WebGL renderer, falling back to the Canvas2D reference path
- * headlessly. The DOM layer transform (placement/anchor/rotation/camera
- * plane) is applied by the parent, so Stage, showcase and export poses
- * agree by construction.
+ * Repaints from the shared rig evaluator on every (layer, timeSec,
+ * audioLevel, camera) change — preferring the pooled-context WebGL
+ * renderer, falling back to the Canvas2D reference path headlessly. The
+ * DOM layer transform (placement/anchor/rotation/camera plane) is
+ * applied by the parent frame, so Stage, showcase and export poses agree
+ * by construction.
  *
- * v0.16.04 hardening (W1/W2/W6): a ResizeObserver invalidates the paint
- * whenever the measured box arrives or changes; preview buffers are
- * capped to a 1080p envelope (`stage25dPreviewSize`) instead of
- * box×full-DPR; paint spans feed the Stage compositor25d telemetry
- * sampler.
+ * v0.16.04 hardening (W1/W2/W6): ResizeObserver repaint so a pre-layout
+ * measure never sticks blank; preview buffers capped to a 1080p envelope
+ * (`stage25dPreviewSize`); paint spans feed Stage telemetry.
  *
- * v0.16.05 fix (P0): the Stage layer frame sizes leaf layers by width
- * only — height derives from in-flow content. An absolutely-positioned
- * canvas contributes zero height, so the frame collapses to 0px tall and
- * the v0.16.04 parent measure read clientHeight 0 forever: the paint
- * effect early-returned on every frame and the rig never appeared on
- * Live Stage (Export, which sizes its own buffers, was unaffected). The
- * CSS box now falls back to the rig viewBox aspect when the parent
- * reports no height (mirroring how SVG vector layers derive height),
- * and the canvas carries that explicit pixel height. Parents that DO
- * report a height (Rig2dStudio's sized viewport) are measured as before.
+ * v0.16.05 fix (P0): the Stage leaf-layer frame sizes by width only —
+ * height derives from in-flow content. The old absolutely-positioned
+ * canvas contributed zero height, the frame collapsed to 0px, and the
+ * parent measure read clientHeight 0 forever: the rig never painted on
+ * Live Stage (Export, which sizes its own buffers, always worked).
+ *
+ * v0.16.06 framing parity: the canvas is now IN FLOW with a viewBox
+ * `aspect-ratio` (× heightScale), exactly like SVG vector layers — the
+ * frame gains the rig box's real height, so anchor translation
+ * (`translate(-anchorX%, -anchorY%)`), transform-origin pivots, DOF
+ * filter regions and selection outlines all behave as in Export, whose
+ * rig dest box is `bw × (rvh/rvw) × heightScale` centred on the anchor.
+ * `fillParent` restores the absolute-fill behaviour for sized parents
+ * (Rig2dStudio's tuning viewport + cage overlay alignment).
  */
 
 export interface Rig2dStageLayerViewProps {
@@ -40,6 +42,11 @@ export interface Rig2dStageLayerViewProps {
   camera25d?: Camera25dState;
   /** Studio preview overrides (Rig2dStudio sliders) — win over authored values. */
   paramOverrides?: Readonly<Record<string, number>>;
+  /**
+   * Fill the parent box absolutely (Rig2dStudio's sized viewport).
+   * Default (Stage): in-flow aspect-ratio box, Export-parity framing.
+   */
+  fillParent?: boolean;
 }
 
 /**
@@ -58,46 +65,76 @@ export function stage25dPreviewSize(boxW: number, boxH: number, dpr: number): { 
   return { width: Math.max(1, Math.round(rawW * scale)), height: Math.max(1, Math.round(rawH * scale)) };
 }
 
+export interface Rig2dStageCssBox {
+  w: number;
+  h: number;
+  /** True when the parent reported no usable height and `h` was derived. */
+  collapsed: boolean;
+}
+
 /**
- * v0.16.05 (P0): effective CSS box for the rig canvas. A measured parent
- * height wins; a collapsed (0-height) parent with a real width derives
- * height from the rig viewBox aspect — the same way an in-flow SVG gets
- * its height from its intrinsic ratio. Both zero stays zero (pre-layout;
- * the ResizeObserver repaints once layout lands).
+ * v0.16.05 (P0) / v0.16.06: effective CSS box for the rig canvas in
+ * `fillParent` mode. A measured parent height wins; a collapsed parent
+ * derives height as Export does — `w × (vh/vw) × heightScale`. A
+ * near-zero parent height (≤2px of chrome) counts as collapsed.
  */
 export function rig2dStageCssBox(
   parentW: number,
   parentH: number,
   viewBox: readonly [number, number],
-): { w: number; h: number } {
+  heightScale = 1,
+): Rig2dStageCssBox {
   const w = Number.isFinite(parentW) && parentW > 0 ? parentW : 0;
-  if (Number.isFinite(parentH) && parentH > 0) return { w, h: parentH };
-  if (w <= 0) return { w: 0, h: 0 };
+  if (Number.isFinite(parentH) && parentH > 2) return { w, h: parentH, collapsed: false };
+  if (w <= 0) return { w: 0, h: 0, collapsed: true };
   const [vw, vh] = viewBox;
   const aspect = Number.isFinite(vw) && Number.isFinite(vh) && vw > 0 && vh > 0 ? vh / vw : 1;
-  return { w, h: w * aspect };
+  const hs = Number.isFinite(heightScale) && heightScale > 0 ? heightScale : 1;
+  return { w, h: w * aspect * hs, collapsed: true };
 }
 
-export function Rig2dStageLayerView({ layer, timeSec, audioLevel = 0, camera25d, paramOverrides }: Rig2dStageLayerViewProps) {
+/**
+ * v0.16.06: vertical canvas offset inside a collapsed `fillParent`
+ * frame — the frame transform anchors via `translate(-anchorY ×
+ * frameHeight)` which vanishes at height 0, so compensate that exact
+ * term. (The default in-flow mode needs no compensation: the frame has
+ * real height and the transform applies verbatim.)
+ */
+export function rig2dStageCanvasTopOffset(box: Rig2dStageCssBox, anchorY: number): number {
+  if (!box.collapsed || box.h <= 0) return 0;
+  const clamped = Number.isFinite(anchorY) ? Math.min(2, Math.max(-1, anchorY)) : 0.5;
+  return -clamped * box.h;
+}
+
+export function Rig2dStageLayerView({ layer, timeSec, audioLevel = 0, camera25d, paramOverrides, fillParent = false }: Rig2dStageLayerViewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const scratchRef = useRef<HTMLCanvasElement | null>(null);
   const overrideKey = paramOverrides ? JSON.stringify(paramOverrides) : '';
   const viewBox = layer.meshRig2d?.viewBox ?? ([100, 100] as readonly [number, number]);
   const viewBoxKey = `${viewBox[0]}x${viewBox[1]}`;
-  const [boxCss, setBoxCss] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const heightScale = layer.heightScale ?? 1;
+  const [boxCss, setBoxCss] = useState<Rig2dStageCssBox>({ w: 0, h: 0, collapsed: true });
 
-  // v0.16.05 (P0): measure through `rig2dStageCssBox` so a Stage leaf-layer
-  // frame that collapsed to 0 height still yields a paintable box. The
-  // ResizeObserver watches the parent (width drives the derived height);
-  // the canvas itself is also observed so its own CSS-size changes (e.g.
-  // studio viewport resize with a sized parent) repaint too.
+  // Measure the box the BUFFER must cover: the canvas itself in in-flow
+  // mode (its aspect-ratio height is layout truth), the parent in
+  // fillParent mode (CSS height is forced to the measured box there).
+  // ResizeObserver on both elements repaints on any size arrival/change.
   useEffect(() => {
     const canvas = canvasRef.current;
     const parent = canvas?.parentElement;
     if (!canvas || !parent || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
-      const next = rig2dStageCssBox(parent.clientWidth || 0, parent.clientHeight || 0, viewBox);
-      setBoxCss((prev) => (prev.w === next.w && prev.h === next.h ? prev : next));
+      let next: Rig2dStageCssBox;
+      if (fillParent) {
+        next = rig2dStageCssBox(parent.clientWidth || 0, parent.clientHeight || 0, viewBox, heightScale);
+      } else {
+        const w = canvas.clientWidth || 0;
+        const h = canvas.clientHeight || 0;
+        next = w > 0 && h > 0
+          ? { w, h, collapsed: false }
+          : rig2dStageCssBox(parent.clientWidth || 0, parent.clientHeight || 0, viewBox, heightScale);
+      }
+      setBoxCss((prev) => (prev.w === next.w && prev.h === next.h && prev.collapsed === next.collapsed ? prev : next));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -106,7 +143,7 @@ export function Rig2dStageLayerView({ layer, timeSec, audioLevel = 0, camera25d,
     return () => observer.disconnect();
     // viewBox identity changes with the layer; key on its dimensions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewBoxKey]);
+  }, [viewBoxKey, heightScale, fillParent]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -153,21 +190,36 @@ export function Rig2dStageLayerView({ layer, timeSec, audioLevel = 0, camera25d,
     recordStage25dRigPaint(partsDrawn, nowMs() - startedMs);
   }, [layer, timeSec, audioLevel, camera25d, overrideKey, boxCss]);
 
+  const [vw, vh] = viewBox;
+  const safeHs = Number.isFinite(heightScale) && heightScale > 0 ? heightScale : 1;
+  const aspectCss = Number.isFinite(vw) && Number.isFinite(vh) && vw > 0 && vh > 0
+    ? `${vw} / ${vh * safeHs}`
+    : '1 / 1';
+
   return (
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        width: '100%',
-        // Explicit measured height: with a collapsed Stage frame the
-        // percentage height would resolve to 0 and the painted buffer
-        // would display at zero size even though the paint ran.
-        height: boxCss.h > 0 ? `${Math.round(boxCss.h)}px` : '100%',
-        pointerEvents: 'none',
-      }}
+      style={fillParent
+        ? {
+            position: 'absolute',
+            top: boxCss.h > 0 ? `${Math.round(rig2dStageCanvasTopOffset(boxCss, layer.anchorY ?? 0.5))}px` : 0,
+            left: 0,
+            width: '100%',
+            height: boxCss.h > 0 ? `${Math.round(boxCss.h)}px` : '100%',
+            pointerEvents: 'none',
+          }
+        : {
+            // In-flow like VectorGraphic's SVG: the frame derives its
+            // height from this box, so anchor/pivot/filter/outline math
+            // matches every other leaf layer and Export's rig dest box.
+            position: 'relative',
+            display: 'block',
+            width: '100%',
+            height: 'auto',
+            aspectRatio: aspectCss,
+            pointerEvents: 'none',
+          }}
     />
   );
 }
