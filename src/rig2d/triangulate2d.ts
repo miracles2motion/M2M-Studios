@@ -14,12 +14,28 @@ export interface PartMesh {
   indices: Uint16Array;
 }
 
+// v0.16.07: topology cache. The rest-pose mesh (positions/uvs/indices)
+// is a pure function of bounds+subdivision and time-invariant — Stage
+// evaluation previously reallocated these arrays for every part on every
+// frame. Callers treat PartMesh as read-only (deformation writes into a
+// separate array), so sharing the cached instance is safe.
+const meshTopologyCache = new Map<string, PartMesh>();
+const MESH_TOPOLOGY_CACHE_MAX = 128;
+
 export function triangulatePartBounds(
   bounds: readonly [number, number, number, number],
   subdivision: number,
 ): PartMesh {
   const [bx, by, bw, bh] = bounds;
   const s = Math.max(1, Math.min(16, Math.round(subdivision) || 1));
+  const cacheKey = `${bx},${by},${bw},${bh}|${s}`;
+  const hit = meshTopologyCache.get(cacheKey);
+  if (hit) {
+    // Refresh LRU order on hit.
+    meshTopologyCache.delete(cacheKey);
+    meshTopologyCache.set(cacheKey, hit);
+    return hit;
+  }
   const cols = s + 1;
   const positions = new Float32Array(cols * cols * 2);
   const uvs = new Float32Array(cols * cols * 2);
@@ -50,5 +66,11 @@ export function triangulatePartBounds(
       indices[k++] = e;
     }
   }
-  return { positions, uvs, indices };
+  const mesh: PartMesh = { positions, uvs, indices };
+  meshTopologyCache.set(cacheKey, mesh);
+  if (meshTopologyCache.size > MESH_TOPOLOGY_CACHE_MAX) {
+    const oldest = meshTopologyCache.keys().next().value;
+    if (oldest) meshTopologyCache.delete(oldest);
+  }
+  return mesh;
 }
