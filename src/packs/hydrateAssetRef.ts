@@ -63,7 +63,7 @@ function clone<T>(value: T): T {
 
 /** Declared dependencies (doc-level + any assetRef packs) not in the registry. */
 export function missingPackDependencies(
-  doc: { packDependencies?: PackDependency[]; beats: Array<{ layers: StageLayer[] }> },
+  doc: { packDependencies?: PackDependency[]; beats: Array<{ layers: StageLayer[] }>; stageEntities?: Array<{ layer: StageLayer }> },
   registry: PackRegistry,
 ): PackDependency[] {
   const missing = new Map<string, PackDependency>();
@@ -80,6 +80,13 @@ export function missingPackDependencies(
         const parsed = parsePackAssetRef(layer.assetRef);
         if (parsed) consider(parsed.packId);
       }
+    }
+  }
+  // v0.17 PR1: persistent stage entities may reference packs too.
+  for (const entity of doc.stageEntities ?? []) {
+    if (entity.layer.assetRef) {
+      const parsed = parsePackAssetRef(entity.layer.assetRef);
+      if (parsed) consider(parsed.packId);
     }
   }
   return [...missing.values()];
@@ -653,13 +660,18 @@ export function outdatedPackPins(
 }
 
 /** All layers in a doc that reference a given pack (for the sync banner). */
-export function layersReferencingPack(doc: { beats: Array<{ layers: StageLayer[] }> }, packId: string): StageLayer[] {
+export function layersReferencingPack(doc: { beats: Array<{ layers: StageLayer[] }>; stageEntities?: Array<{ layer: StageLayer }> }, packId: string): StageLayer[] {
   const refs: StageLayer[] = [];
   for (const beat of doc.beats) {
     for (const layer of beat.layers) {
       const parsed = layer.assetRef ? parsePackAssetRef(layer.assetRef) : null;
       if (parsed && parsed.packId === packId) refs.push(layer);
     }
+  }
+  // v0.17 PR1: include persistent stage entity layers.
+  for (const entity of doc.stageEntities ?? []) {
+    const parsed = entity.layer.assetRef ? parsePackAssetRef(entity.layer.assetRef) : null;
+    if (parsed && parsed.packId === packId) refs.push(entity.layer);
   }
   return refs;
 }

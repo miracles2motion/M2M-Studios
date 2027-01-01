@@ -339,13 +339,37 @@ function transformPointThroughChain(
   return [x, y, z];
 }
 
+/** v0.17 PR1: parts hidden by `visible: false` on themselves or any
+ *  parentPartId ancestor. Shared by the AABB table, collision obstacles,
+ *  the stage anchor resolver and the Group3D builder, so a hidden part is
+ *  absent everywhere identically (Stage ≡ Export). Cycle-safe. */
+export function hiddenGroup3dPartIds(parts: readonly Group3DPart[]): Set<string> {
+  const byId = new Map(parts.map((q) => [q.id, q]));
+  const out = new Set<string>();
+  for (const part of parts) {
+    const seen = new Set<string>();
+    let cursor: Group3DPart | undefined = part;
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      if (cursor.visible === false) {
+        out.add(part.id);
+        break;
+      }
+      cursor = cursor.parentPartId ? byId.get(cursor.parentPartId) : undefined;
+    }
+  }
+  return out;
+}
+
 /** Assembly-local AABB per part id (parent chains + rotations applied). */
 export function authoredPartLocalBoxes(layer: StageLayer): Map<string, WorldAabb> {
   const out = new Map<string, WorldAabb>();
   const parts = layer.parts3d ?? [];
   if (!parts.length) return out;
+  const hidden = hiddenGroup3dPartIds(parts);
   const byId = new Map(parts.map((q) => [q.id, q]));
   for (const part of parts) {
+    if (hidden.has(part.id)) continue;
     const half = primitivePartHalfExtents(part.primitiveShape, 1);
     const chain = partTransformChain(part, byId);
     const min: Vec3Tuple = [Infinity, Infinity, Infinity];

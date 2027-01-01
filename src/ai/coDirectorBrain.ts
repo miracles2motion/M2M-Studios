@@ -123,6 +123,8 @@ const COMMON_LAYER_KEYS = new Set([
   'frameDecoration', 'revealEffect', 'revealSeed', 'clipContent', 'cornerRadiusPx', 'scrollX', 'scrollY', 'stickyEdge',
   'layoutShrunk', 'generative', 'physics2d', 'motionBlur', 'trackMatte', 'hideMatteSource', 'spring', 'description', 'rot3dZ', 'zDepth', 'perspectivePx',
   'rovingKeyframes', 'timeRemap', 'expressions',
+  // v0.17 PR1: explicit resolved-stage visibility (all kinds).
+  'visible',
 ]);
 
 const KIND_LAYER_KEYS: Record<string, Set<string>> = {
@@ -169,6 +171,8 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
     'explodeProgress', 'glbClipName', 'glbClipIndex', 'glbClipProgress', 'glbClipMode', 'glbClipSpeed', 'glbNodeOverrides', 'gltfHeroRig',
     // v0.15.0 (\u00a7B): world-metres placement, grounding, locomotion, collision.
     'worldPosition', 'worldScaleMeters', 'groundSnap', 'groundOffsetM', 'splinePath3dOrient', 'walkDriver3d', 'collider', 'colliderPaddingM', 'actorCollision',
+    // v0.17 PR1: spatial anchoring (Pillar 6), cutaway contract (5A), action clips/sequence (Pillar 4 schemas).
+    'spatialAnchor', 'cutaway3d', 'actionClips', 'actionSequence',
   ]),
 };
 

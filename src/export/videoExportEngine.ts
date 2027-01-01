@@ -5127,16 +5127,20 @@ export async function preloadDocImages(doc: MotionDoc): Promise<Map<string, HTML
   if (doc.brandKit.customLogoDataUrl) urls.add(doc.brandKit.customLogoDataUrl);
   if (doc.brandKit.logos.white) urls.add(doc.brandKit.logos.white);
   if (doc.brandKit.logos.gradient) urls.add(doc.brandKit.logos.gradient);
-  for (const beat of doc.beats) {
-    for (const layer of beat.layers) {
-      if (layer.logoDataUrl) urls.add(layer.logoDataUrl);
-      if (layer.kind === 'media' && (layer.mediaKind === 'image' || layer.mediaKind === 'gif') && layer.mediaUrl) {
-        urls.add(layer.mediaUrl);
-      }
-      // Milestone B: direct live-asset frame URLs (sibling refs are covered by the media/logo passes above).
-      if (layer.widgetData?.frameMediaUrl && layer.widgetData.frameMediaKind !== 'video') {
-        urls.add(layer.widgetData.frameMediaUrl);
-      }
+  // v0.17 PR1: persistent stage entity layers preload exactly like beat
+  // layers (they render through the resolved beat on every export surface).
+  const preloadLayers = [
+    ...doc.beats.flatMap((beat) => beat.layers),
+    ...(doc.stageEntities ?? []).map((entity) => entity.layer),
+  ];
+  for (const layer of preloadLayers) {
+    if (layer.logoDataUrl) urls.add(layer.logoDataUrl);
+    if (layer.kind === 'media' && (layer.mediaKind === 'image' || layer.mediaKind === 'gif') && layer.mediaUrl) {
+      urls.add(layer.mediaUrl);
+    }
+    // Milestone B: direct live-asset frame URLs (sibling refs are covered by the media/logo passes above).
+    if (layer.widgetData?.frameMediaUrl && layer.widgetData.frameMediaKind !== 'video') {
+      urls.add(layer.widgetData.frameMediaUrl);
     }
   }
   for (const gLayer of doc.globalLayers ?? []) {

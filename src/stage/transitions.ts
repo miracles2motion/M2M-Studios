@@ -3,6 +3,7 @@ import type { BeatNode, MotionDoc, StageLayer, TransitionPreset } from '../types
 import { vectorPath } from '../vector/vectorScene';
 import { morphPathData } from './motionEvaluator';
 import { clamp, cubicBezierEase, evaluateLayerEasingCurve, lerp } from './physics';
+import { withResolvedBeatLayers } from './stageEntities';
 import type { EasingBezier, LayerEasing } from '../types/motionDoc';
 
 export interface ClipInsetPct {
@@ -395,7 +396,13 @@ export function resolveDualBeatComposition(doc: MotionDoc, evalTimeSec: number):
     acc = end;
   }
 
-  const activeBeat = beats[activeBeatIndex] ?? beats[0];
+  // v0.17 PR1: the shared dual-beat resolver is THE Stage/Export choke
+  // point — substitute each beat's resolved stage layers (persistent
+  // entities + inheritance + deltas + anchors) here so morph matching,
+  // transitions, Live Stage, Storyboard and MP4 all see the same layers.
+  // Identity-fast-path for docs without stage features.
+  const rawActiveBeat = beats[activeBeatIndex] ?? beats[0];
+  const activeBeat = withResolvedBeatLayers(doc, rawActiveBeat, beats[activeBeatIndex] ? activeBeatIndex : 0);
   const localSec = clamp(clampedTime - beatStartSec, 0, activeBeat?.durationSec ?? 0);
   const localProgress = clamp(localSec / Math.max(0.1, activeBeat?.durationSec ?? 1), 0, 1);
 
@@ -413,7 +420,7 @@ export function resolveDualBeatComposition(doc: MotionDoc, evalTimeSec: number):
 
   if (hasPrevious && activeBeat && localSec < win) {
     const outgoingBeatIndex = activeBeatIndex > 0 ? activeBeatIndex - 1 : beats.length - 1;
-    const outgoingBeat = beats[outgoingBeatIndex];
+    const outgoingBeat = withResolvedBeatLayers(doc, beats[outgoingBeatIndex], outgoingBeatIndex);
     const transitionProgress = clamp(localSec / win, 0, 1);
     // Overlap: the outgoing beat is sampled *before* its end while the incoming
     // beat already plays — momentum carries across the cut, zero dead frames.

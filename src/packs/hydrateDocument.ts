@@ -192,7 +192,11 @@ export interface HydrateDocumentOptions {
 
 /** True when any layer in the document carries an `assetRef`. */
 export function docHasAssetRefs(doc: MotionDoc): boolean {
-  return doc.beats.some((beat) => beat.layers.some((layer) => Boolean(layer.assetRef)));
+  // v0.17 PR1: persistent stage entities can carry assetRefs too.
+  return (
+    doc.beats.some((beat) => beat.layers.some((layer) => Boolean(layer.assetRef))) ||
+    (doc.stageEntities ?? []).some((entity) => Boolean(entity.layer.assetRef))
+  );
 }
 
 export interface HydrateRenderResult {
@@ -267,6 +271,43 @@ export function hydrateDocForRender(
       }
     }
     beat.layers = hydratedLayers;
+  }
+  // v0.17 PR1: hydrate persistent stage entity layers through the same
+  // single-entrypoint pass (entities render through the resolved beat, so
+  // an unhydrated assetRef entity would placeholder on every beat).
+  // Hydration extras become sibling entities with derived ids + same range.
+  if (next.stageEntities && next.stageEntities.length > 0) {
+    const nextEntities: MotionDoc['stageEntities'] = [];
+    for (const entity of next.stageEntities) {
+      const layer = entity.layer;
+      if (!layer.assetRef) {
+        nextEntities.push(entity);
+        continue;
+      }
+      const parsed = parsePackAssetRef(layer.assetRef);
+      const ctx: HydrationContext = {
+        paletteTokens,
+        packBinaries: parsed ? options.binariesForPack?.(parsed.packId) : undefined,
+      };
+      const result = hydrateAssetRef(layer, effective, ctx);
+      if (!result) {
+        missing.add(layer.assetRef);
+        makeSmartPlaceholderLayers(layer).forEach((placeholder, n) => {
+          nextEntities.push(
+            n === 0
+              ? { ...entity, layer: placeholder }
+              : { id: `${entity.id}__extra${n}`, beatRange: entity.beatRange, layer: placeholder },
+          );
+        });
+        continue;
+      }
+      hydrated.add(layer.assetRef);
+      nextEntities.push({ ...entity, layer: result.layer });
+      result.extraLayers.forEach((extra, n) => {
+        nextEntities.push({ id: `${entity.id}__extra${n + 1}`, beatRange: entity.beatRange, layer: extra });
+      });
+    }
+    next.stageEntities = nextEntities;
   }
   return { doc: next, hydratedRefs: [...hydrated], missingRefs: [...missing] };
 }
