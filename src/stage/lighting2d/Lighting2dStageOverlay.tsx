@@ -3,6 +3,7 @@ import type { SceneLighting2dPass, StageLayer } from '../../types/motionDoc';
 import type { Camera25dState } from '../../stage/camera2dParallax';
 import { goboLitFactor, goboPolygon, goboSignedDistance, resolveGoboAt } from './lighting2dEval';
 import { inkProtectFactor, relLuma } from './Lighting2dPass';
+import { nowMs, recordStage25dLightingPass } from '../../export/compositor25dTelemetry';
 
 /**
  * v0.16.2 (Living 2.5D Phase 3): Stage preview overlay for one lighting
@@ -13,6 +14,11 @@ import { inkProtectFactor, relLuma } from './Lighting2dPass';
  * tint at half resolution (gobo feathers are soft). MP4 export runs the
  * exact per-pixel group pipeline (`Lighting2dPass`), so exported frames
  * are the reference; this overlay tracks the same math for live feel.
+ *
+ * v0.16.04 hardening (W2): the two field buffers are pooled module-level
+ * surfaces reused across frames (no per-frame canvas/ImageData
+ * allocation), and punch+lit are evaluated in ONE pixel pass instead of
+ * two full gobo sweeps. Paint spans feed the Stage telemetry sampler.
  */
 
 export interface MatchedRect {
@@ -43,12 +49,43 @@ function hexToRgb(hex: string): [number, number, number] {
 
 const HALF = 0.5;
 
+/** v0.16.04 (W2.2): pooled half-res field surfaces, reused every frame. */
+interface PooledField {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  img: ImageData;
+}
+
+const fieldPool: PooledField[] = [];
+const FIELD_POOL_MAX = 4;
+
+function acquireField(w: number, h: number): PooledField | null {
+  let field = fieldPool.pop();
+  if (!field) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    field = { canvas, ctx, img: ctx.createImageData(1, 1) };
+  }
+  if (field.canvas.width !== w || field.canvas.height !== h) {
+    field.canvas.width = w;
+    field.canvas.height = h;
+    field.img = field.ctx.createImageData(w, h);
+  }
+  return field;
+}
+
+function releaseField(field: PooledField): void {
+  if (fieldPool.length < FIELD_POOL_MAX) fieldPool.push(field);
+}
+
 export function Lighting2dStageOverlay({ pass, matchedRects, beatId, timeSec, stageW, stageH, cameraState }: Lighting2dStageOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !pass.enabled || matchedRects.length === 0 || stageW <= 0 || stageH <= 0) return;
+    const startedMs = nowMs();
     const w = Math.max(1, Math.round(stageW * HALF));
     const h = Math.max(1, Math.round(stageH * HALF));
     if (canvas.width !== w || canvas.height !== h) {
@@ -76,84 +113,81 @@ export function Lighting2dStageOverlay({ pass, matchedRects, beatId, timeSec, st
     const ambient = pass.ambientShadow;
     const [ar, ag, ab] = ambient ? hexToRgb(ambient.color) : [45, 30, 74];
     const ambientOpacity = ambient?.opacity ?? 0.45;
+    const hasAmbient = Boolean(ambient && ambientOpacity > 0);
     const excl = pass.excludeDarkInkLuma ?? 0.06;
 
-    // Ambient multiply field: pixel = mix(white, ambient, amt) under 'multiply'.
-    if (ambient && ambientOpacity > 0) {
-      const img = ctx.createImageData(w, h);
-      const data = img.data;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          let punch = 0;
-          for (const { gobo, resolved, poly } of gobos) {
-            const sx = x / HALF - resolved.parallaxDepth * panX * stageW;
-            const sy = y / HALF - resolved.parallaxDepth * panY * stageH;
-            const d = goboSignedDistance(resolved, gobo, sx, sy, stageW, stageH, poly);
-            punch = Math.max(punch, goboLitFactor(d, resolved.featherPx) * resolved.shadowPunch);
-          }
-          const amt = ambientOpacity * (1 - punch);
-          const idx = (y * w + x) * 4;
-          data[idx] = Math.round(255 - amt * (255 - ar));
-          data[idx + 1] = Math.round(255 - amt * (255 - ag));
-          data[idx + 2] = Math.round(255 - amt * (255 - ab));
-          data[idx + 3] = 255;
-        }
-      }
-      const field = document.createElement('canvas');
-      field.width = w;
-      field.height = h;
-      const fctx = field.getContext('2d');
-      if (fctx) {
-        fctx.putImageData(img, 0, 0);
-        ctx.save();
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.drawImage(field, 0, 0);
-        ctx.restore();
-      }
-    }
-
-    // Key tint field: screen-blended colour weighted by lit*intensity —
-    // ink protection approximated by the punch-derived luma gate (preview).
+    // Key tint strength (preview): strongest gobo wins, same as before.
     const strongGobo = gobos.reduce<{ w: number; color: [number, number, number] | null }>(
       (acc, { resolved }) => (resolved.intensity > acc.w ? { w: resolved.intensity, color: hexToRgb(resolved.color) } : acc),
       { w: 0, color: null },
     );
-    if (strongGobo.color && strongGobo.w > 0) {
-      const [kr, kg, kb] = strongGobo.color;
-      const img = ctx.createImageData(w, h);
-      const data = img.data;
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          let lit = 0;
-          for (const { gobo, resolved, poly } of gobos) {
-            const sx = x / HALF - resolved.parallaxDepth * panX * stageW;
-            const sy = y / HALF - resolved.parallaxDepth * panY * stageH;
-            const d = goboSignedDistance(resolved, gobo, sx, sy, stageW, stageH, poly);
-            lit = Math.max(lit, goboLitFactor(d, resolved.featherPx) * Math.min(1, resolved.intensity));
+    const hasKey = Boolean(strongGobo.color && strongGobo.w > 0);
+    const keyAlphaScale = excl > 0 ? 0.85 : 1;
+
+    if (hasAmbient || hasKey) {
+      const ambientField = hasAmbient ? acquireField(w, h) : null;
+      const keyField = hasKey ? acquireField(w, h) : null;
+      try {
+        // On acquire failure skip the fields entirely (never draw a stale
+        // pooled surface) and fall through to the ctx.restore() below.
+        const fieldsReady = (!hasAmbient || ambientField) && (!hasKey || keyField);
+        const ambientData = fieldsReady ? ambientField?.img.data : undefined;
+        const keyData = fieldsReady ? keyField?.img.data : undefined;
+        const [kr, kg, kb] = strongGobo.color ?? [0, 0, 0];
+        // Single pixel pass evaluating punch (ambient) and lit (key tint)
+        // together — identical per-gobo math to the previous two sweeps.
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            let punch = 0;
+            let lit = 0;
+            for (const { gobo, resolved, poly } of gobos) {
+              const sx = x / HALF - resolved.parallaxDepth * panX * stageW;
+              const sy = y / HALF - resolved.parallaxDepth * panY * stageH;
+              const d = goboSignedDistance(resolved, gobo, sx, sy, stageW, stageH, poly);
+              const litFactor = goboLitFactor(d, resolved.featherPx);
+              punch = Math.max(punch, litFactor * resolved.shadowPunch);
+              lit = Math.max(lit, litFactor * Math.min(1, resolved.intensity));
+            }
+            const idx = (y * w + x) * 4;
+            if (ambientData) {
+              const amt = ambientOpacity * (1 - punch);
+              ambientData[idx] = Math.round(255 - amt * (255 - ar));
+              ambientData[idx + 1] = Math.round(255 - amt * (255 - ag));
+              ambientData[idx + 2] = Math.round(255 - amt * (255 - ab));
+              ambientData[idx + 3] = 255;
+            }
+            if (keyData) {
+              // Preview ink gate: use a mid luma so dark ink areas tint less —
+              // the exact per-pixel gate runs in export. relLuma/inkProtectFactor
+              // kept imported for parity documentation.
+              void relLuma;
+              void inkProtectFactor;
+              const a = lit * 0.5;
+              keyData[idx] = kr;
+              keyData[idx + 1] = kg;
+              keyData[idx + 2] = kb;
+              keyData[idx + 3] = Math.round(Math.min(1, a) * 255 * keyAlphaScale);
+            }
           }
-          // Preview ink gate: use a mid luma so dark ink areas tint less —
-          // the exact per-pixel gate runs in export. relLuma/inkProtectFactor
-          // kept imported for parity documentation.
-          void relLuma;
-          void inkProtectFactor;
-          const a = lit * 0.5;
-          const idx = (y * w + x) * 4;
-          data[idx] = kr;
-          data[idx + 1] = kg;
-          data[idx + 2] = kb;
-          data[idx + 3] = Math.round(Math.min(1, a) * 255 * (excl > 0 ? 0.85 : 1));
         }
-      }
-      const field = document.createElement('canvas');
-      field.width = w;
-      field.height = h;
-      const fctx = field.getContext('2d');
-      if (fctx) {
-        fctx.putImageData(img, 0, 0);
-        ctx.save();
-        ctx.globalCompositeOperation = 'screen';
-        ctx.drawImage(field, 0, 0);
-        ctx.restore();
+        if (fieldsReady && ambientField) {
+          ambientField.ctx.putImageData(ambientField.img, 0, 0);
+          ctx.save();
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.drawImage(ambientField.canvas, 0, 0);
+          ctx.restore();
+        }
+        if (fieldsReady && keyField) {
+          keyField.ctx.putImageData(keyField.img, 0, 0);
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          ctx.drawImage(keyField.canvas, 0, 0);
+          ctx.restore();
+        }
+        if (fieldsReady) recordStage25dLightingPass(nowMs() - startedMs);
+      } finally {
+        if (ambientField) releaseField(ambientField);
+        if (keyField) releaseField(keyField);
       }
     }
     ctx.restore();

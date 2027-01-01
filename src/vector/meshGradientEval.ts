@@ -193,10 +193,14 @@ export function getMeshGradientTile(
   if (hit) return hit;
   const grid = meshGradientWorkingNodes(spec);
   const tile = rasterizeMeshGradientTile(grid, spec.interpolation, px);
-  tileCache.set(key, { grid, tile });
+  // v0.16.04: return the cached entry itself (miss/hit identity) so callers
+  // can rely on referential reuse — previously a miss returned a fresh
+  // wrapper around the same grid/tile.
+  const entry = { grid, tile };
+  tileCache.set(key, entry);
   if (tileCache.size > TILE_CACHE_MAX) {
     const oldest = tileCache.keys().next().value;
-    if (oldest) tileCache.delete(oldest);
+    if (oldest && oldest !== key) tileCache.delete(oldest);
   }
-  return { grid, tile };
+  return entry;
 }

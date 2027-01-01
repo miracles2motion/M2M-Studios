@@ -4411,6 +4411,12 @@ export const renderDiagnosticEntrySchema = z.object({
      * QA points at the beat/layer instead of a bare "render failed".
      */
     'parametric_compile',
+    /**
+     * v0.16.04 (W6): live-Stage 2.5D compositor telemetry sampled from the
+     * Stage render loop (rig paints / lighting passes / pooled GPU memory),
+     * so 2.5D-only projects export non-empty renderDiagnostics.
+     */
+    'compositor25d_telemetry',
   ]),
   fps: z.number(),
   resolution: z.string(),

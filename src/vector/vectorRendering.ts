@@ -211,7 +211,43 @@ export function taperWidthAt(taper: StrokeTaperMode, u: number, angleRad = 0): n
  * nothing to taper (taper `none`, zero width, empty input) or the outline
  * cannot fit the pathValidation caps — callers then keep the plain stroke.
  */
+function vectorDataHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+// v0.16.04 (W2.1): tapered outlines are static geometry — memoize by
+// content hash instead of rebuilding per frame during playback.
+const taperedOutlineCache = new Map<string, string>();
+const TAPERED_OUTLINE_CACHE_MAX = 32;
+
+export function taperedStrokeOutlineCacheSize(): number {
+  return taperedOutlineCache.size;
+}
+
 export function taperedStrokeOutline(
+  data: string,
+  width: number,
+  taper: StrokeTaperMode
+): string {
+  if (taper === 'none' || !(width > 0) || !data.trim()) return '';
+  const key = `${vectorDataHash(data)}|${width}|${taper}`;
+  const hit = taperedOutlineCache.get(key);
+  if (hit !== undefined) return hit;
+  const result = taperedStrokeOutlineUncached(data, width, taper);
+  taperedOutlineCache.set(key, result);
+  if (taperedOutlineCache.size > TAPERED_OUTLINE_CACHE_MAX) {
+    const oldest = taperedOutlineCache.keys().next().value;
+    if (oldest) taperedOutlineCache.delete(oldest);
+  }
+  return result;
+}
+
+function taperedStrokeOutlineUncached(
   data: string,
   width: number,
   taper: StrokeTaperMode
@@ -388,7 +424,11 @@ export function vectorSvgMarkup(
     if (paint.kind === 'meshGradient' && paint.meshGradient) {
       const href = meshGradientTileDataUrl(paint.meshGradient);
       if (!href) return '';
-      return `<pattern id="${id}-${name}" patternUnits="userSpaceOnUse" x="${b.minX}" y="${b.minY}" width="${b.width}" height="${b.height}"><image href="${href}" x="${b.minX}" y="${b.minY}" width="${b.width}" height="${b.height}" preserveAspectRatio="none"/></pattern>`;
+      // v0.16.04 (W3): pattern content coordinates are tile-local — the
+      // <image> sits at the tile origin (0,0); pattern x/y already place
+      // the tile at the viewBox bbox origin (offsetting the image again
+      // double-applied minX/minY for non-zero viewBox origins).
+      return `<pattern id="${id}-${name}" patternUnits="userSpaceOnUse" x="${b.minX}" y="${b.minY}" width="${b.width}" height="${b.height}"><image href="${href}" x="0" y="0" width="${b.width}" height="${b.height}" preserveAspectRatio="none"/></pattern>`;
     }
     if (!paint.kind.endsWith('Gradient') || paint.kind === 'conicGradient') return '';
     const p = vectorGradientPoints(paint, layer.vectorViewBox);
@@ -646,8 +686,11 @@ function canvasPaint(
   if (paint.kind === 'conicGradient') return color(conicFallbackColor(paint), paint.opacity);
   if (paint.kind === 'solid') return color(paint.color);
   /* v0.16.0: mesh-gradient tile pattern clipped by the caller's path fill.
-     Pattern space is the paint-time user space (viewBox units), so the tile
-     maps [0,1]² onto the viewBox bbox exactly like the SVG pattern. */
+     v0.16.04 (W3): fills no longer use this pattern — the fill sites in
+     paintVectorCanvasInner blit the tile directly over the full viewBox
+     bbox (clip + drawImage), so pattern-transform variance across engines
+     cannot truncate the gradient to a 1:1 tile or repeat it into seams.
+     The pattern remains for stroke paints and as tile-unavailable fallback. */
   if (paint.kind === 'meshGradient' && paint.meshGradient) {
     const tileCanvas = meshGradientTileCanvas(paint.meshGradient);
     if (tileCanvas) {
@@ -710,6 +753,20 @@ export function paintVectorCanvas(
     paintVectorCanvasInner(ctx, layer, width, height, progress, fallbackColor, timeSec, layerScale);
     return;
   }
+  /* v0.16.04 (W3.3): brush grain applies STRICTLY to stroke rendering —
+     the fill pass paints direct (a meshGradient fill therefore stays a
+     pristine Coons field), and only the stroke-only raster is grained.
+     Layers without a stroke paint skip the scratch pass entirely. */
+  const strokeEntries = layer.vectorStrokes ?? null;
+  const hasStrokePaint =
+    (strokeEntries
+      ? strokeEntries.some((entry) => entry.kind !== 'none' && entry.color !== 'none')
+      : layer.vectorStroke.kind !== 'none' && layer.vectorStroke.color !== 'none') &&
+    layer.vectorStrokeWidth > 0;
+  if (!hasStrokePaint) {
+    paintVectorCanvasInner(ctx, layer, width, height, progress, fallbackColor, timeSec, layerScale);
+    return;
+  }
   try {
     const off = brushScratchCanvas(Math.round(width), Math.round(height));
     const octx = off?.getContext('2d');
@@ -717,10 +774,11 @@ export function paintVectorCanvas(
       paintVectorCanvasInner(ctx, layer, width, height, progress, fallbackColor, timeSec, layerScale);
       return;
     }
+    paintVectorCanvasInner(ctx, layer, width, height, progress, fallbackColor, timeSec, layerScale, 'fill');
     octx.clearRect(0, 0, off.width, off.height);
     octx.save();
     octx.translate(off.width / 2, off.height / 2);
-    paintVectorCanvasInner(octx, layer, width, height, progress, fallbackColor, timeSec, layerScale);
+    paintVectorCanvasInner(octx, layer, width, height, progress, fallbackColor, timeSec, layerScale, 'stroke');
     octx.restore();
     const img = octx.getImageData(0, 0, off.width, off.height);
     const modulated = applyBrushToPixels(img.data, img.width, img.height, brush, timeSec);
@@ -747,7 +805,10 @@ function paintVectorCanvasInner(
   /** Authored layer scale of the current frame's outer CTM (finalScale). When
    *  provided, non-scaling strokes divide it out so the rendered width stays at
    *  the authored vectorStrokeWidth — parity with Stage's pre-divided markup. */
-  layerScale?: number
+  layerScale?: number,
+  /** v0.16.04 (W3.3): 'fill'/'stroke' restrict the painter to that layer of
+   *  the stack so the brush wrapper can grain strokes only. Default 'all'. */
+  passMode: 'all' | 'fill' | 'stroke' = 'all'
 ): void {
   if (typeof Path2D === 'undefined') return;
   const overlay = vectorBlendOverlay(layer, fallbackColor, timeSec);
@@ -795,6 +856,21 @@ function paintVectorCanvasInner(
   const canvasFills = canvasFillEntries ?? [layer.vectorFill];
   const canvasStrokes = canvasStrokeEntries ?? [layer.vectorStroke];  const ghostPaths = overlay ? overlay.paths.map((ghost) => new Path2D(ghost)) : null;
   const box = parseVectorViewBox(layer.vectorViewBox);
+  /* v0.16.04 (W3.1/W3.2): mesh fills blit the cached 256² tile stretched
+     over the FULL viewBox bbox under the path clip — never a 1:1 pattern
+     tile (top-left truncation) and never repeated sub-quads (grid seams).
+     The tile itself is one continuous Coons evaluation. */
+  const fillMeshTile = (target: CanvasRenderingContext2D, spec: MeshGradientSpec, pathToFill: Path2D): boolean => {
+    const tile = meshGradientTileCanvas(spec);
+    if (!tile) return false;
+    target.save();
+    target.clip(pathToFill, layer.vectorFillRule);
+    target.imageSmoothingEnabled = true;
+    target.imageSmoothingQuality = 'high';
+    target.drawImage(tile, box.minX, box.minY, box.width, box.height);
+    target.restore();
+    return true;
+  };
   const scaleX = width / box.width;
   const scaleY = height / box.height;
   const dash = vectorDash(layer, progress);
@@ -870,7 +946,7 @@ function paintVectorCanvasInner(
           }))
         : [{ path, data, fill: layer.vectorFill }];
     if (canvasStacked) {
-      for (const entry of canvasFills) {
+      if (passMode !== 'stroke') for (const entry of canvasFills) {
         if (entry.kind === 'none' || entry.color === 'none') continue;
         if (entry.kind === 'conicGradient') {
           for (const seg of conicGradientSegments(entry, layer.vectorViewBox)) {
@@ -884,11 +960,13 @@ function paintVectorCanvasInner(
         }
         target.save();
         target.globalAlpha *= entry.opacity;
-        target.fillStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor, false, progress);
-        target.fill(path, layer.vectorFillRule);
+        if (!(entry.kind === 'meshGradient' && entry.meshGradient && fillMeshTile(target, entry.meshGradient, path))) {
+          target.fillStyle = canvasPaint(target, entry, layer.vectorViewBox, fallbackColor, false, progress);
+          target.fill(path, layer.vectorFillRule);
+        }
         target.restore();
       }
-      for (const entry of canvasStrokes) {
+      if (passMode !== 'fill') for (const entry of canvasStrokes) {
         if (entry.kind === 'none' || entry.color === 'none' || layer.vectorStrokeWidth <= 0) continue;
         const entryTaper = (entry.strokeTaper ?? 'none') as StrokeTaperMode;
         if (entryTaper !== 'none') {
@@ -916,7 +994,7 @@ function paintVectorCanvasInner(
       }
     } else
     for (const pass of passes) {
-      if (layer.vectorFill.kind !== 'none' && layer.vectorFill.color !== 'none') {
+      if (passMode !== 'stroke' && layer.vectorFill.kind !== 'none' && layer.vectorFill.color !== 'none') {
         if (pass.fill.kind === 'conicGradient') {
           /* Phase 6 (C1b): same sampled wedges as Stage SVG (parity). */
           for (const seg of conicGradientSegments(pass.fill, layer.vectorViewBox)) {
@@ -929,12 +1007,15 @@ function paintVectorCanvasInner(
         } else {
           target.save();
           target.globalAlpha *= layer.vectorFill.opacity;
-          target.fillStyle = canvasPaint(target, pass.fill, layer.vectorViewBox, fallbackColor, false, progress);
-          target.fill(pass.path, layer.vectorFillRule);
+          if (!(pass.fill.kind === 'meshGradient' && pass.fill.meshGradient && fillMeshTile(target, pass.fill.meshGradient, pass.path))) {
+            target.fillStyle = canvasPaint(target, pass.fill, layer.vectorViewBox, fallbackColor, false, progress);
+            target.fill(pass.path, layer.vectorFillRule);
+          }
           target.restore();
         }
       }
       if (
+        passMode !== 'fill' &&
         layer.vectorStroke.kind !== 'none' &&
         layer.vectorStroke.color !== 'none' &&
         layer.vectorStrokeWidth > 0 &&
@@ -959,7 +1040,7 @@ function paintVectorCanvasInner(
         stroke(target, copy, pass.data, pass.path);
         target.restore();
       }
-      if (canvasTaperEffective) {
+      if (passMode !== 'fill' && canvasTaperEffective) {
         target.save();
         target.globalAlpha *= layer.vectorStroke.opacity;
         target.fillStyle = canvasPaint(
@@ -975,7 +1056,7 @@ function paintVectorCanvasInner(
       }
     }
     const innerC = layer.vectorInnerShadow;
-    if (innerC) {
+    if (passMode !== 'stroke' && innerC) {
       const avg = (scaleX + scaleY) / 2;
       target.save();
       target.clip(path, layer.vectorFillRule);

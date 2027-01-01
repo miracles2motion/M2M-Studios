@@ -79,3 +79,89 @@ export class Compositor25dTelemetryAccumulator {
     };
   }
 }
+
+/**
+ * v0.16.04 (W6): live-Stage sampler. `Rig2dStageLayerView` and the lighting
+ * overlay record their paint spans here; the Stage viewport folds them into
+ * `diagnostics.renderDiagnostics` (`compositor25d_telemetry`) so 2.5D-only
+ * projects export telemetry too — the accumulator above only sees
+ * render-to-file passes. Telemetry only (performance.now spans); never
+ * feeds render math. Reset on project switch via `resetStage25dTelemetry`.
+ */
+interface Stage25dTelemetryState {
+  peakParts: number;
+  totalMs: number;
+  spans: number;
+  touched: boolean;
+  samples: number[];
+}
+
+const stage25dState: Stage25dTelemetryState = { peakParts: 0, totalMs: 0, spans: 0, touched: false, samples: [] };
+const STAGE25D_SAMPLE_CAP = 240;
+
+function recordStageSpan(ms: number): void {
+  const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
+  stage25dState.totalMs += safe;
+  stage25dState.spans++;
+  stage25dState.samples.push(safe);
+  if (stage25dState.samples.length > STAGE25D_SAMPLE_CAP) stage25dState.samples.shift();
+  stage25dState.touched = true;
+}
+
+/** Record one live-Stage rig paint (parts drawn + wall ms). */
+export function recordStage25dRigPaint(partsDrawn: number, ms: number): void {
+  if (Number.isFinite(partsDrawn)) {
+    stage25dState.peakParts = Math.max(stage25dState.peakParts, Math.max(0, Math.round(partsDrawn)));
+  }
+  recordStageSpan(ms);
+}
+
+/** Record one live-Stage lighting2d overlay application (wall ms). */
+export function recordStage25dLightingPass(ms: number): void {
+  recordStageSpan(ms);
+}
+
+/**
+ * Stage snapshot for a `compositor25d_telemetry` diagnostic entry, or
+ * `undefined` when no Stage 2.5D paint was recorded yet (callers may still
+ * emit beat-derived counts with frame25dMs 0). `lighting2dPasses` is filled
+ * by the caller from the beat (passes applied per frame) and
+ * `gpuTextureMemMB` from the pooled compositor stats.
+ */
+export function peekStage25dSnapshot(gpuTextureMemMB: number, lighting2dPasses: number): Compositor25dTelemetrySnapshot | undefined {
+  if (!stage25dState.touched) return undefined;
+  return {
+    rig2dParts: stage25dState.peakParts,
+    gpuTextureMemMB,
+    lighting2dPasses: Math.max(0, Math.round(lighting2dPasses)),
+    frame25dMs: Math.round((stage25dState.totalMs / Math.max(1, stage25dState.spans)) * 100) / 100,
+  };
+}
+
+export interface Stage25dFrameStats {
+  meanMs: number;
+  p50Ms: number;
+  p95Ms: number;
+  maxMs: number;
+  samples: number;
+}
+
+/** Percentile frame-span stats over recorded Stage 2.5D paint spans. */
+export function peekStage25dFrameStats(): Stage25dFrameStats | undefined {
+  const samples = stage25dState.samples;
+  if (samples.length === 0) return undefined;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const at = (p: number): number => sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(p * sorted.length)))] ?? 0;
+  const mean = sorted.reduce((a, b) => a + b, 0) / sorted.length;
+  const round2 = (v: number): number => Math.round(v * 100) / 100;
+  return { meanMs: round2(mean), p50Ms: round2(at(0.5)), p95Ms: round2(at(0.95)), maxMs: round2(sorted[sorted.length - 1] ?? 0), samples: sorted.length };
+}
+
+/** Clear Stage telemetry (project switch / unmount). */
+export function resetStage25dTelemetry(): void {
+  stage25dState.peakParts = 0;
+  stage25dState.totalMs = 0;
+  stage25dState.spans = 0;
+  stage25dState.touched = false;
+  stage25dState.samples = [];
+}

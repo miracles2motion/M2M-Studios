@@ -136,7 +136,54 @@ function fnv1a(text: string): string {
  * input, zero width, or when the outline cannot fit the pathValidation caps
  * (callers then keep the plain stroke).
  */
+// v0.16.04 (W2.1): static profile expansions are memoized by content
+// hash — the Stage/export painters expand the same (path, width, profile,
+// trim) every frame during playback; the ribbon geometry does not change.
+const profileExpansionCache = new Map<string, string>();
+const PROFILE_EXPANSION_CACHE_MAX = 32;
+
+export function strokeProfileExpansionCacheSize(): number {
+  return profileExpansionCache.size;
+}
+
+export function clearStrokeProfileExpansionCache(): void {
+  profileExpansionCache.clear();
+}
+
+function profileExpansionKey(data: string, strokeWidthPx: number, profile: VectorStrokeProfile, trimStart: number, trimEnd: number): string {
+  let hash = 0x811c9dc5;
+  const mix = (text: string): void => {
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+  };
+  mix(data);
+  mix(`|${strokeWidthPx}|${trimStart}|${trimEnd}|${JSON.stringify(profile)}`);
+  return (hash >>> 0).toString(16);
+}
+
 export function expandStrokeProfilePath(
+  data: string,
+  strokeWidthPx: number,
+  profile: VectorStrokeProfile,
+  trimStart = 0,
+  trimEnd = 1,
+): string {
+  if (!(strokeWidthPx > 0) || !data.trim() || profile.kind === 'uniform') return '';
+  const key = profileExpansionKey(data, strokeWidthPx, profile, trimStart, trimEnd);
+  const hit = profileExpansionCache.get(key);
+  if (hit !== undefined) return hit;
+  const result = expandStrokeProfilePathUncached(data, strokeWidthPx, profile, trimStart, trimEnd);
+  profileExpansionCache.set(key, result);
+  if (profileExpansionCache.size > PROFILE_EXPANSION_CACHE_MAX) {
+    const oldest = profileExpansionCache.keys().next().value;
+    if (oldest) profileExpansionCache.delete(oldest);
+  }
+  return result;
+}
+
+function expandStrokeProfilePathUncached(
   data: string,
   strokeWidthPx: number,
   profile: VectorStrokeProfile,

@@ -79,7 +79,10 @@ import { duplicatorPathContext, evaluateMotionLayer } from './motionEvaluator';
 import { isLayerActiveAt, layerStartSec, resolveLayerTimeWindow } from './layerTiming';
 import { formatAnimatedNumber } from './numericMotion';
 import { cameraFocusBlur, cameraWantsPlane2d, evaluateCameraMove, focalToPerspectivePx, focalVerticalFovDeg, evaluateCursorFollowZoom, combineCameraFrames, evaluateContinuousCameraFrame, plane2dForegroundBlurPx } from './cameraEvaluator';
-import { buildCamera25dContext, evaluateLayer25dCameraTransform, type Camera25dContext, type Camera25dState } from './camera2dParallax';
+import { buildCamera25dContext, dofBlurDisplayPx, evaluateLayer25dCameraTransform, type Camera25dContext, type Camera25dState } from './camera2dParallax';
+import { peekCompositor25dPool } from './compositor25d/Compositor25dPool';
+import { disposeSharedRig2dWebGLRenderer } from './rig2d/Rig2dWebGLRenderer';
+import { peekStage25dFrameStats, peekStage25dSnapshot } from '../export/compositor25dTelemetry';
 import { frameBudgetWarnings } from './frameBudget';
 import { evaluateDynamicFocus } from './three/cameraStops3d';
 import { evaluateParticles } from './particleEvaluator';
@@ -191,7 +194,10 @@ export function styledCharStyle(kind: StyledCharKind, accent: string, foreground
 export function renderTextRangeUnits(
   rangeEval: TextRangeEvaluation,
   palette: AccessibleStagePalette,
-  fontPx: number
+  fontPx: number,
+  // v0.16.04 (W5): explicit mu-scaled outer stroke (otherwise spans only
+  // inherit it from the wrapper div) — paint-order stroke fill.
+  inkStroke?: { cssWidthPx: number; hex: string } | null
 ): React.ReactNode[] {
   const lines: React.ReactNode[][] = [[]];
   const groups = groupRangeTokensByWord(rangeEval.tokens);
@@ -202,7 +208,7 @@ export function renderTextRangeUnits(
     current.push(<span key={gi} style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>{group.map((tok, ti) => {
       const pose = rangeEval.poses[tok.unitIndex];
       if (!pose) return <React.Fragment key={ti}>{tok.text}</React.Fragment>;
-      return <span key={ti} style={{ display: 'inline-block', opacity: pose.opacity, transform: `translateY(${(pose.dyEm * fontPx).toFixed(1)}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(2)}deg)`, filter: pose.blurPx > 0.05 ? `blur(${pose.blurPx.toFixed(1)}px)` : undefined, color: tok.highlight ? ensureMinContrast(palette.fgPrimary, palette.fgAccent, 4.5) : tok.accent ? palette.fgAccent : undefined, textDecoration: tok.strikethrough ? 'line-through' : tok.underline ? 'underline' : undefined, textDecorationColor: tok.underline && !tok.strikethrough ? palette.fgAccent : undefined, backgroundColor: tok.highlight ? palette.fgAccent : tok.selection ? SELECTION_FILL : undefined, boxShadow: tok.selection && !tok.highlight ? `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}` : undefined, borderRadius: tok.highlight ? '0.22em' : tok.selection ? '2px' : undefined, padding: tok.highlight ? '0.025em 0.14em' : undefined }}>{tok.text}</span>;
+      return <span key={ti} style={{ display: 'inline-block', opacity: pose.opacity, transform: `translateY(${(pose.dyEm * fontPx).toFixed(1)}px) scale(${pose.scale.toFixed(3)}) rotate(${pose.rotationDeg.toFixed(2)}deg)`, filter: pose.blurPx > 0.05 ? `blur(${pose.blurPx.toFixed(1)}px)` : undefined, color: tok.highlight ? ensureMinContrast(palette.fgPrimary, palette.fgAccent, 4.5) : tok.accent ? palette.fgAccent : undefined, textDecoration: tok.strikethrough ? 'line-through' : tok.underline ? 'underline' : undefined, textDecorationColor: tok.underline && !tok.strikethrough ? palette.fgAccent : undefined, backgroundColor: tok.highlight ? palette.fgAccent : tok.selection ? SELECTION_FILL : undefined, boxShadow: tok.selection && !tok.highlight ? `inset 2px 0 0 ${SELECTION_EDGE}, inset -2px 0 0 ${SELECTION_EDGE}` : undefined, borderRadius: tok.highlight ? '0.22em' : tok.selection ? '2px' : undefined, ...(inkStroke ? { WebkitTextStroke: `${inkStroke.cssWidthPx}px ${inkStroke.hex}`, paintOrder: 'stroke fill' } : {}), padding: tok.highlight ? '0.025em 0.14em' : undefined }}>{tok.text}</span>;
     })}</span>);
   });
   return lines.map((line, li) => (<React.Fragment key={li}>{line}{li < lines.length - 1 && <br />}</React.Fragment>));
@@ -844,7 +850,7 @@ export function PassiveStageLayerView({
         perspective: editorCanvas ? undefined : (motionLayer.perspectivePx ?? 960) + 'px',
         ...(motionLayer.clipContent || children.length && motionLayer.autoLayout && containerRadius(motionLayer, plane?.height ?? height) > 0 ? { overflow: 'hidden' as const, borderRadius: `${containerRadius(motionLayer, plane?.height ?? height)}px`, ...layerMaskCss(motionLayer) } : {}),
         opacity: ent.opacity,
-        filter: cssLayerFilter(cam25dActive ? cam25d!.finalBlurPx + (blurPlan?.amountPx ?? 0) : ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && webGlActive && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+        filter: cssLayerFilter(cam25dActive ? dofBlurDisplayPx(cam25d!.finalBlurPx, mu) + (blurPlan?.amountPx ?? 0) : ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && webGlActive && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
         backdropFilter: motionLayer.glassmorphic?.enabled
           ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
           : cssBackdropFilter(motionLayer.backdropBlurPx),
@@ -1231,6 +1237,11 @@ export function StageLayerVisual({
                   fontFamily: effStack.fontFamily,
                   fontSize: `${fontPx}px`,
                   ...axisCss,
+                  // v0.16.04 (W5): text-on-path glyphs carry the same
+                  // mu-scaled outer stroke as the plain text surface.
+                  ...(inkCaptionStroke && layer.textStrokeHex
+                    ? { stroke: layer.textStrokeHex, strokeWidth: inkCaptionStroke.cssWidthPx, paintOrder: 'stroke fill', strokeLinejoin: 'round' }
+                    : {}),
                   fill: toneColor,
                 }}
               >
@@ -1286,7 +1297,7 @@ export function StageLayerVisual({
         const rangeEval = evaluateTextRange(rawText, rangeParams, tRelText, inDurText);
         return (
           <div style={{ ...baseTextStyle, letterSpacing: addLetterSpacingEm(baseLetterSpacing, rangeEval.letterSpacingEm) }}>
-            {renderTextRangeUnits(rangeEval, palette, fontPx)}
+            {renderTextRangeUnits(rangeEval, palette, fontPx, inkCaptionStroke && layer.textStrokeHex ? { cssWidthPx: inkCaptionStroke.cssWidthPx, hex: layer.textStrokeHex } : null)}
           </div>
         );
       }
@@ -1352,7 +1363,7 @@ export function StageLayerVisual({
         const rangeEval = evaluateTextRange(rawText, rangeParams, tRelText, inDurText);
         return (
           <div style={{ ...baseTextStyle, letterSpacing: addLetterSpacingEm(baseLetterSpacing, rangeEval.letterSpacingEm) }}>
-            {renderTextRangeUnits(rangeEval, palette, fontPx)}
+            {renderTextRangeUnits(rangeEval, palette, fontPx, inkCaptionStroke && layer.textStrokeHex ? { cssWidthPx: inkCaptionStroke.cssWidthPx, hex: layer.textStrokeHex } : null)}
           </div>
         );
       }
@@ -1459,7 +1470,7 @@ export function StageLayerVisual({
         const rangeEval = evaluateTextRange(rawText, rangeParams, tRelText, inDurText);
         return (
           <div style={{ ...baseTextStyle, letterSpacing: addLetterSpacingEm(baseLetterSpacing, rangeEval.letterSpacingEm) }}>
-            {renderTextRangeUnits(rangeEval, palette, fontPx)}
+            {renderTextRangeUnits(rangeEval, palette, fontPx, inkCaptionStroke && layer.textStrokeHex ? { cssWidthPx: inkCaptionStroke.cssWidthPx, hex: layer.textStrokeHex } : null)}
           </div>
         );
       }
@@ -2296,6 +2307,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   const advancePlayhead = useStudioStore((s) => s.advancePlayhead);
   /** G4: needle denominator — totalDuration is computed below the doc guard. */
   const totalDurRef = useRef(0);
+  /** v0.16.04 (W6): Stage 2.5D telemetry sampler state (effect below). */
+  const stage25dBeatRef = useRef<string | null>(null);
+  const stage25dLastPushRef = useRef(0);
+  const stage25dSizeRef = useRef({ w: 0, h: 0 });
   const setSafeZoneOverlay = useStudioStore((s) => s.setSafeZoneOverlay);
   const setInspectorTab = useStudioStore((s) => s.setInspectorTab);
   const setMobileTab = useStudioStore((s) => s.setMobileTab);
@@ -2390,6 +2405,74 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, motionPreview, advancePlayhead]);
+
+  // v0.16.04 (W6): release pooled 2.5D GPU objects on unmount; project
+  // switches additionally destroy the whole pool from the store.
+  useEffect(() => () => {
+    disposeSharedRig2dWebGLRenderer();
+  }, []);
+
+  // v0.16.04 (W6): sample live-Stage 2.5D compositor telemetry into
+  // renderDiagnostics so 2.5D-only projects export non-empty diagnostics
+  // (previously only the Three.js volumetric stage pushed entries).
+  // Runs every commit but pushes at most once per 2s per beat — and once
+  // immediately on beat change — deriving counts from the beat at the
+  // live playhead clock.
+  useEffect(() => {
+    const state = useStudioStore.getState();
+    const proj = state.activeProject;
+    if (!proj) return;
+    const doc = proj.doc;
+    const t = playhead.timeSec || state.currentTimeSec;
+    let acc = 0;
+    let beat = doc.beats[0];
+    for (const b of doc.beats) {
+      if (t >= acc && t < acc + b.durationSec) { beat = b; break; }
+      acc += b.durationSec;
+    }
+    if (!beat) return;
+    const passes = (beat.lighting2d ?? []).filter((p) => p.enabled);
+    const rigParts = beat.layers.reduce((n, l) => n + (l.kind === 'rig2d' ? (l.meshRig2d?.parts.length ?? 0) : 0), 0);
+    const hasMesh = beat.layers.some(
+      (l) =>
+        l.vectorFill?.kind === 'meshGradient' ||
+        (l.vectorFills?.some((f) => f.kind === 'meshGradient') ?? false) ||
+        (l.vectorStrokes?.some((s) => s.kind === 'meshGradient') ?? false),
+    );
+    const uses25d = rigParts > 0 || passes.length > 0 || hasMesh || Boolean(beat.camera?.camera2dParallax?.enabled || beat.camera?.dof2d?.enabled);
+    if (!uses25d) {
+      stage25dBeatRef.current = beat.id;
+      return;
+    }
+    const nowMs = performance.now();
+    const beatChanged = stage25dBeatRef.current !== beat.id;
+    const windowMs = stage25dLastPushRef.current > 0 ? nowMs - stage25dLastPushRef.current : 0;
+    if (!beatChanged && windowMs < 2000) return;
+    stage25dBeatRef.current = beat.id;
+    stage25dLastPushRef.current = nowMs;
+    const gpu = peekCompositor25dPool()?.stats().gpuTextureMemMB ?? 0;
+    const snap = peekStage25dSnapshot(gpu, passes.length);
+    const stats = peekStage25dFrameStats();
+    const size = stage25dSizeRef.current;
+    recordRenderDiagnostic({
+      at: Date.now(),
+      kind: 'compositor25d_telemetry',
+      fps: doc.format.fps ?? 30,
+      resolution: size.w > 0 ? `${Math.round(size.w)}x${Math.round(size.h)}` : 'stage',
+      durationMs: Math.round(windowMs),
+      warnings: [],
+      frameTimeMs: snap?.frame25dMs ?? stats?.meanMs,
+      frameP50Ms: stats?.p50Ms,
+      frameP95Ms: stats?.p95Ms,
+      frameMaxMs: stats?.maxMs,
+      compositor25d: snap ?? {
+        rig2dParts: rigParts,
+        gpuTextureMemMB: gpu,
+        lighting2dPasses: passes.length,
+        frame25dMs: stats?.meanMs ?? 0,
+      },
+    });
+  });
 
   const sourceDoc = agentPreviewDoc ?? activeProject?.doc;
   // Pack v1 (v0.14.23): hydrate assetRef layers against the installed-pack
@@ -2593,6 +2676,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   const effectiveBeatDoc = useMemo(() => resolveBeatEffectiveDoc(doc, currentBeat), [doc, currentBeat]);
   const palette = resolveAccessibleStagePalette(doc, currentBeat);
   const mu = Math.min(stageSize.w, stageSize.h) / 100;
+  stage25dSizeRef.current = { w: stageSize.w, h: stageSize.h };
 
   const camPitch = isMotionActive ? monotoneSpline(beatMidTimes, pitches, evalTimeSec) : currentBeat.camera.pitchX;
   const camYaw = isMotionActive ? monotoneSpline(beatMidTimes, yaws, evalTimeSec) : currentBeat.camera.yawY;
@@ -3868,7 +3952,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                       transform: `${cam25dMainPrefix}${editorLayerTransform(motionLayer, { dxPx: ent.dxPx, dyPx: ent.dyPx, scale: cam25dMainScale, rotationDeg: finalRot }, layer, currentBeat.layers)}`,
                       ...(motionLayer.clipContent || children.length && motionLayer.autoLayout && containerRadius(motionLayer, plane?.height ?? stageSize.h) > 0 ? { overflow: 'hidden' as const, borderRadius: `${containerRadius(motionLayer, plane?.height ?? stageSize.h)}px`, ...layerMaskCss(motionLayer) } : {}),
                       opacity: ent.opacity,
-                      filter: cssLayerFilter(cam25dMainActive ? cam25dMain!.finalBlurPx + (blurPlan?.amountPx ?? 0) : ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && hasVolumetric3D && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
+                      filter: cssLayerFilter(cam25dMainActive ? dofBlurDisplayPx(cam25dMain!.finalBlurPx, mu) + (blurPlan?.amountPx ?? 0) : ent.blurPx + motionLayer.blurPx + (blurPlan?.amountPx ?? 0), motionLayer.kind === 'model3d' && hasVolumetric3D && model3dHasRenderableSource(motionLayer) ? null : resolveLayerShadow(motionLayer.shadow, palette.fgAccent)),
                       backdropFilter: motionLayer.glassmorphic?.enabled
                         ? `blur(${motionLayer.glassmorphic.blurPx}px) saturate(1.65)`
                         : cssBackdropFilter(motionLayer.backdropBlurPx),

@@ -36,6 +36,8 @@ export interface Camera25dState {
   rotYDeg: number;
   /** Interpolated stop focusZ (cameraEvaluator), when authored. */
   focusZ?: number;
+  /** v0.16.04: dof2d-track rack focus (dof2d fallback), when authored. */
+  dofFocusZ?: number;
 }
 
 export interface Layer25dCameraResult {
@@ -104,6 +106,7 @@ export function camera25dStateFromFrame(
     rotXDeg: frame.rotXAddDeg ?? 0,
     rotYDeg: frame.rotYAddDeg,
     focusZ: frame.focusZ25d,
+    dofFocusZ: frame.dofFocusZ25d,
   };
 }
 
@@ -134,7 +137,10 @@ export function evaluateLayer25dCameraTransform(
     };
   }
   const z = layer.z ?? 0;
-  const focusZ = parallax?.focusZ ?? dof?.focusZ ?? 20;
+  // v0.16.04: the parallax depth centre racks with the path focusZ track
+  // when authored; absent stops resolve to the static parallax/dof focusZ
+  // (the evaluator's per-stop fallback), so legacy framing is unchanged.
+  const focusZ = state.focusZ ?? parallax?.focusZ ?? dof?.focusZ ?? 20;
   const dz = (z - focusZ) / 100;
   const depthFactor = parallax
     ? Math.max(0.15, 1 + dz * parallax.depthStrength * (50 / Math.max(1, parallax.focalLengthMm)))
@@ -156,7 +162,11 @@ export function evaluateLayer25dCameraTransform(
 
   let dofBlurPx = 0;
   if (dof && !layer.dofExempt) {
-    const activeFocusZ = state.focusZ ?? dof.focusZ;
+    // v0.16.04: CoC centre rides the dof2d rack track; static dof.focusZ
+    // applies only when no camera2dPath stop specifies focusZ. The legacy
+    // focusZ middle fallback preserves manually-built states (evaluator-
+    // built states always carry both tracks together).
+    const activeFocusZ = state.dofFocusZ ?? state.focusZ ?? dof.focusZ;
     const distFromFocus = Math.abs(z - activeFocusZ);
     const sideScale = z > activeFocusZ ? dof.nearBlurScale : dof.farBlurScale;
     const rawCoc = (distFromFocus * 0.42 * sideScale) / Math.max(1.2, dof.aperture);
@@ -172,4 +182,18 @@ export function evaluateLayer25dCameraTransform(
     dofBlurPx,
     finalBlurPx: Math.min(60, baseBlur + dofBlurPx),
   };
+}
+
+/**
+ * v0.16.04 (W4): scale a master-space (1080p) DOF blur radius to a surface's
+ * pixels. `mu` is the shared min-dimension unit (surfaceMinPx / 100), so the
+ * 1080p master short side maps to mu 10.8 on every host (Stage CSS px,
+ * export output px, showcase). Applying the raw master radius on a 360px
+ * Stage triples the visual blur — surfaces multiply finalBlurPx by mu/10.8.
+ * Pure presentation scaling: evaluator outputs stay in master units so
+ * scrub-exact transforms are untouched.
+ */
+export function dofBlurDisplayPx(finalBlurPx: number, mu: number): number {
+  const safeMu = Number.isFinite(mu) && mu > 0 ? mu : 10.8;
+  return Math.max(0, finalBlurPx) * (safeMu / 10.8);
 }

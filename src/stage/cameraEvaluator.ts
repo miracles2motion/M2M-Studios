@@ -26,6 +26,12 @@ export interface CameraMoveFrame {
   /** v0.16.0: rack-focus plane interpolated along camera2dPath stops
    *  (per-stop focusZ, falling back to the beat parallax/dof focusZ). */
   focusZ25d?: number;
+  /** v0.16.04 (W4): rack-focus plane resolved against the dof2d fallback —
+   *  stops interpolate focusZ, falling back to static `dof2d.focusZ` only
+   *  when no stop specifies focusZ (the parallax track above falls back to
+   *  `camera2dParallax.focusZ` first; the two tracks must not be conflated
+   *  when the authored statics differ). */
+  dofFocusZ25d?: number;
 }
 
 /** CSS perspective (px) for a 36mm-full-frame-equivalent focal length. */
@@ -67,6 +73,8 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
   // so legacy frames stay field-identical.
   const stopFocusZ = (stop: { focusZ?: number }): number | undefined =>
     stop.focusZ ?? camera.camera2dParallax?.focusZ ?? camera.dof2d?.focusZ;
+  const stopDofFocusZ = (stop: { focusZ?: number }): number | undefined =>
+    stop.focusZ ?? camera.dof2d?.focusZ ?? camera.camera2dParallax?.focusZ;
   const anyFocusZ = camera.camera2dParallax !== undefined || camera.dof2d !== undefined
     || (camera.camera2dPath?.some((stop) => stop.focusZ !== undefined) ?? false);
 
@@ -89,6 +97,7 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
         followXpct: followTargetPct(beat, s.followTarget, 0).x,
         followYpct: followTargetPct(beat, s.followTarget, 0).y,
         focusZ25d: anyFocusZ ? stopFocusZ(s) : undefined,
+        dofFocusZ25d: anyFocusZ ? stopDofFocusZ(s) : undefined,
       };
     }
     const last = stops[stops.length - 1];
@@ -104,6 +113,7 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
         followXpct: followTargetPct(beat, last.followTarget, duration).x,
         followYpct: followTargetPct(beat, last.followTarget, duration).y,
         focusZ25d: anyFocusZ ? stopFocusZ(last) : undefined,
+        dofFocusZ25d: anyFocusZ ? stopDofFocusZ(last) : undefined,
       };
     }
     for (let i = 0; i < stops.length - 1; i++) {
@@ -131,6 +141,7 @@ export function evaluateCameraMove(beat: BeatNode, localSec: number): CameraMove
           followXpct: follow.x,
           followYpct: follow.y,
           focusZ25d: anyFocusZ ? lerpOpt(stopFocusZ(a), stopFocusZ(b), t) : undefined,
+          dofFocusZ25d: anyFocusZ ? lerpOpt(stopDofFocusZ(a), stopDofFocusZ(b), t) : undefined,
         };
       }
     }
@@ -352,6 +363,13 @@ export function combineCameraFrames(base: CameraMoveFrame, overlay: CameraMoveFr
   const rotZAddDeg = addOpt(base.rotZAddDeg, overlay.rotZAddDeg);
   const followXpct = addOpt(base.followXpct, overlay.followXpct);
   const followYpct = addOpt(base.followYpct, overlay.followYpct);
+  // v0.16.04 (W4 root cause): the rack-focus tracks must survive frame
+  // composition — Stage/export always wrap evaluateCameraMove in
+  // combineCameraFrames (cursor-follow + continuous-spline overlays), and
+  // dropping focusZ25d pinned dof2d to its static focusZ on those surfaces.
+  // Overlay wins when it authors a track; otherwise the base track carries.
+  const focusZ25d = overlay.focusZ25d ?? base.focusZ25d;
+  const dofFocusZ25d = overlay.dofFocusZ25d ?? base.dofFocusZ25d;
   return {
     scaleMul: base.scaleMul * overlay.scaleMul,
     txPct: base.txPct + overlay.txPct,
@@ -362,6 +380,8 @@ export function combineCameraFrames(base: CameraMoveFrame, overlay: CameraMoveFr
     ...(rotZAddDeg !== undefined ? { rotZAddDeg } : {}),
     ...(followXpct !== undefined ? { followXpct } : {}),
     ...(followYpct !== undefined ? { followYpct } : {}),
+    ...(focusZ25d !== undefined ? { focusZ25d } : {}),
+    ...(dofFocusZ25d !== undefined ? { dofFocusZ25d } : {}),
   };
 }
 
@@ -382,7 +402,9 @@ export function isIdentityCameraMoveFrame(frame: CameraMoveFrame): boolean {
     Math.abs(frame.rotXAddDeg ?? 0) <= 1e-4 &&
     Math.abs(frame.rotZAddDeg ?? 0) <= 1e-4 &&
     Math.abs(frame.followXpct ?? 0) <= 1e-4 &&
-    Math.abs(frame.followYpct ?? 0) <= 1e-4
+    Math.abs(frame.followYpct ?? 0) <= 1e-4 &&
+    frame.focusZ25d === undefined &&
+    frame.dofFocusZ25d === undefined
   );
 }
 
