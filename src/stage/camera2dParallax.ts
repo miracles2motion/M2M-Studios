@@ -110,7 +110,23 @@ export function camera25dStateFromFrame(
   };
 }
 
-type Layer25dInput = Pick<StageLayer, 'z' | 'parallaxWeight' | 'dofExempt' | 'blurPx'>;
+type Layer25dInput = Omit<Pick<StageLayer, 'kind' | 'z' | 'parallaxWeight' | 'dofExempt' | 'blurPx'>, 'kind'> & {
+  /** Optional for legacy synthetic inputs; live callers always pass the layer kind. */
+  kind?: StageLayer['kind'];
+};
+
+/**
+ * v0.16.05 (P2): readable typography stays sharp under DOF by default.
+ * `text`/`metric` layers are dof-exempt unless the author explicitly set
+ * `dofExempt: false` — templates that parked Title/Footer at z35 against
+ * a focusZ 20 hero plane blurred their own headlines everywhere
+ * (Stage + Export). Parallax (pan/zoom weights) is unaffected; only the
+ * blur term is waived, and authored `blurPx` still applies separately.
+ */
+export function layerDofExemptFor(layer: { kind?: StageLayer['kind']; dofExempt?: boolean }): boolean {
+  if (layer.dofExempt !== undefined) return layer.dofExempt;
+  return layer.kind === 'text' || layer.kind === 'metric';
+}
 
 /**
  * Exact closed-form 2.5D transform for one layer (spec A.4):
@@ -161,7 +177,7 @@ export function evaluateLayer25dCameraTransform(
   }
 
   let dofBlurPx = 0;
-  if (dof && !layer.dofExempt) {
+  if (dof && !layerDofExemptFor(layer)) {
     // v0.16.04: CoC centre rides the dof2d rack track; static dof.focusZ
     // applies only when no camera2dPath stop specifies focusZ. The legacy
     // focusZ middle fallback preserves manually-built states (evaluator-

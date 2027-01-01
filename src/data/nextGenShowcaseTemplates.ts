@@ -247,7 +247,7 @@ const LIVING25D_SHOWCASE = motionDocSchema.parse({
       camera: {
         preset: 'gentleDrift', pitchX: 0, yawY: 0, rollZ: 0, zoom: 1, dof: 0.1,
         camera2dParallax: { enabled: true, focusZ: 20, depthStrength: 1, focalLengthMm: 50, preserveRestFraming: true, tiltParallaxGain: 0.6 },
-        dof2d: { enabled: true, focusZ: 20, aperture: 2.8, maxBlurPx: 12 },
+        dof2d: { enabled: true, focusZ: 15, aperture: 2.8, maxBlurPx: 12 },
       },
       lighting2d: [
         {
@@ -374,7 +374,7 @@ const LIVING25D_SHOWCASE = motionDocSchema.parse({
       camera: {
         preset: 'gentleDrift', pitchX: 0, yawY: 0, rollZ: 0, zoom: 1, dof: 0.1,
         camera2dParallax: { enabled: true, focusZ: 20, depthStrength: 1.2, focalLengthMm: 85, preserveRestFraming: true, tiltParallaxGain: 0.4 },
-        dof2d: { enabled: true, focusZ: 20, aperture: 2.0, maxBlurPx: 16 },
+        dof2d: { enabled: true, focusZ: 12, aperture: 2.0, maxBlurPx: 16 },
       },
       layers: [
         {

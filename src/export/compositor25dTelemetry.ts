@@ -90,20 +90,35 @@ export class Compositor25dTelemetryAccumulator {
  */
 interface Stage25dTelemetryState {
   peakParts: number;
-  totalMs: number;
-  spans: number;
   touched: boolean;
-  samples: number[];
+  samples: { at: number; ms: number }[];
 }
 
-const stage25dState: Stage25dTelemetryState = { peakParts: 0, totalMs: 0, spans: 0, touched: false, samples: [] };
+const stage25dState: Stage25dTelemetryState = { peakParts: 0, touched: false, samples: [] };
 const STAGE25D_SAMPLE_CAP = 240;
+
+/**
+ * v0.16.05 (P1 telemetry): recency window for Stage span stats. The
+ * previous all-time cumulative mean froze forever once paints stopped
+ * (lighting toggled off → `lighting2dPasses: 0` but `frame25dMs` stuck
+ * at the last lighting cost). Stats now describe spans from the last
+ * `STAGE25D_RECENT_WINDOW_MS`; with no recent span, frame cost reads 0.
+ * `at` stamps ride the telemetry-only `nowMs` clock — never render math.
+ */
+export const STAGE25D_RECENT_WINDOW_MS = 4000;
+
+function recentStageSamples(now: number): { at: number; ms: number }[] {
+  const cutoff = now - STAGE25D_RECENT_WINDOW_MS;
+  return stage25dState.samples.filter((s) => s.at >= cutoff);
+}
 
 function recordStageSpan(ms: number): void {
   const safe = Number.isFinite(ms) && ms > 0 ? ms : 0;
-  stage25dState.totalMs += safe;
-  stage25dState.spans++;
-  stage25dState.samples.push(safe);
+  const at = nowMs();
+  stage25dState.samples.push({ at, ms: safe });
+  // Prune expired spans opportunistically so the ring stays recent-only.
+  const cutoff = at - STAGE25D_RECENT_WINDOW_MS;
+  while (stage25dState.samples.length > 0 && stage25dState.samples[0]!.at < cutoff) stage25dState.samples.shift();
   if (stage25dState.samples.length > STAGE25D_SAMPLE_CAP) stage25dState.samples.shift();
   stage25dState.touched = true;
 }
@@ -130,11 +145,17 @@ export function recordStage25dLightingPass(ms: number): void {
  */
 export function peekStage25dSnapshot(gpuTextureMemMB: number, lighting2dPasses: number): Compositor25dTelemetrySnapshot | undefined {
   if (!stage25dState.touched) return undefined;
+  // v0.16.05: mean over RECENT spans only — a pass toggled off (or paint
+  // stopped) decays `frame25dMs` to the surviving surfaces' cost, then 0,
+  // instead of freezing at the historical mean. `rig2dParts` keeps its
+  // documented peak semantics.
+  const recent = recentStageSamples(nowMs());
+  const mean = recent.length > 0 ? recent.reduce((acc, s) => acc + s.ms, 0) / recent.length : 0;
   return {
     rig2dParts: stage25dState.peakParts,
     gpuTextureMemMB,
     lighting2dPasses: Math.max(0, Math.round(lighting2dPasses)),
-    frame25dMs: Math.round((stage25dState.totalMs / Math.max(1, stage25dState.spans)) * 100) / 100,
+    frame25dMs: Math.round(mean * 100) / 100,
   };
 }
 
@@ -146,11 +167,11 @@ export interface Stage25dFrameStats {
   samples: number;
 }
 
-/** Percentile frame-span stats over recorded Stage 2.5D paint spans. */
+/** Percentile frame-span stats over RECENT Stage 2.5D paint spans (v0.16.05 window). */
 export function peekStage25dFrameStats(): Stage25dFrameStats | undefined {
-  const samples = stage25dState.samples;
-  if (samples.length === 0) return undefined;
-  const sorted = [...samples].sort((a, b) => a - b);
+  const recent = recentStageSamples(nowMs());
+  if (recent.length === 0) return undefined;
+  const sorted = recent.map((s) => s.ms).sort((a, b) => a - b);
   const at = (p: number): number => sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(p * sorted.length)))] ?? 0;
   const mean = sorted.reduce((a, b) => a + b, 0) / sorted.length;
   const round2 = (v: number): number => Math.round(v * 100) / 100;
@@ -160,8 +181,6 @@ export function peekStage25dFrameStats(): Stage25dFrameStats | undefined {
 /** Clear Stage telemetry (project switch / unmount). */
 export function resetStage25dTelemetry(): void {
   stage25dState.peakParts = 0;
-  stage25dState.totalMs = 0;
-  stage25dState.spans = 0;
   stage25dState.touched = false;
   stage25dState.samples = [];
 }

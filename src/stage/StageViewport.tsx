@@ -83,6 +83,7 @@ import { buildCamera25dContext, dofBlurDisplayPx, evaluateLayer25dCameraTransfor
 import { peekCompositor25dPool } from './compositor25d/Compositor25dPool';
 import { disposeSharedRig2dWebGLRenderer } from './rig2d/Rig2dWebGLRenderer';
 import { peekStage25dFrameStats, peekStage25dSnapshot } from '../export/compositor25dTelemetry';
+import { scheduleBeatSurfacePrewarm } from './beatSurfacePrewarm';
 import { frameBudgetWarnings } from './frameBudget';
 import { evaluateDynamicFocus } from './three/cameraStops3d';
 import { evaluateParticles } from './particleEvaluator';
@@ -762,7 +763,7 @@ export function PassiveStageLayerView({
   const anchorYPct = Math.round(anchorY * 10000) / 100;
   const cam25d = !editorCanvas && camera25d
     ? evaluateLayer25dCameraTransform(
-        { z: motionLayer.z ?? layer.z ?? 0, parallaxWeight: motionLayer.parallaxWeight, dofExempt: motionLayer.dofExempt, blurPx: ent.blurPx + (motionLayer.blurPx ?? 0) },
+        { kind: motionLayer.kind, z: motionLayer.z ?? layer.z ?? 0, parallaxWeight: motionLayer.parallaxWeight, dofExempt: motionLayer.dofExempt, blurPx: ent.blurPx + (motionLayer.blurPx ?? 0) },
         camera25d.state,
         camera25d.parallax,
         camera25d.dof,
@@ -2412,6 +2413,47 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
     disposeSharedRig2dWebGLRenderer();
   }, []);
 
+  // v0.16.05 (P2): beat-surface prewarm. The store dispatches
+  // `m2m:prewarm-beat` 250ms before a playback cut, but only the 3D stage
+  // consumed it — mesh-gradient tiles, boil paths, brush grain and rig
+  // textures initialized on first mount and hitched the cut for seconds.
+  // Consume the event as a final sweep, and warm the NEXT beat across the
+  // current beat (time-sliced idle fills) whenever the active beat/doc
+  // changes, so the cut paints from warm caches.
+  const prewarmCancelRef = useRef<(() => void) | null>(null);
+  const prewarmBeatRef = useRef<string>('');
+  const prewarmDocRef = useRef<unknown>(null);
+  useEffect(() => {
+    const onPrewarm = (event: Event) => {
+      const beatId = (event as CustomEvent<{ beatId?: string }>).detail?.beatId;
+      const docNow = useStudioStore.getState().activeProject?.doc;
+      if (!beatId || !docNow) return;
+      prewarmCancelRef.current?.();
+      prewarmCancelRef.current = scheduleBeatSurfacePrewarm(docNow, beatId);
+    };
+    window.addEventListener('m2m:prewarm-beat', onPrewarm);
+    return () => {
+      window.removeEventListener('m2m:prewarm-beat', onPrewarm);
+      prewarmCancelRef.current?.();
+      prewarmCancelRef.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    const state = useStudioStore.getState();
+    const docNow = state.activeProject?.doc;
+    if (!docNow) return;
+    const beatId = state.selectedBeatId ?? docNow.beats[0]?.id;
+    if (!beatId) return;
+    if (prewarmBeatRef.current === beatId && prewarmDocRef.current === docNow) return;
+    prewarmBeatRef.current = beatId;
+    prewarmDocRef.current = docNow;
+    const idx = docNow.beats.findIndex((b) => b.id === beatId);
+    const next = docNow.beats[idx + 1] ?? (docNow.format.seamlessLoop ? docNow.beats[0] : undefined);
+    if (!next || next.id === beatId) return;
+    prewarmCancelRef.current?.();
+    prewarmCancelRef.current = scheduleBeatSurfacePrewarm(docNow, next.id);
+  });
+
   // v0.16.04 (W6): sample live-Stage 2.5D compositor telemetry into
   // renderDiagnostics so 2.5D-only projects export non-empty diagnostics
   // (previously only the Three.js volumetric stage pushed entries).
@@ -3800,7 +3842,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 const anchorY25 = clamp(motionLayer.anchorY ?? 0.5, -1, 2);
                 const cam25dMain = !isEditing && camera25dCtx
                   ? evaluateLayer25dCameraTransform(
-                      { z: motionLayer.z ?? layer.z ?? 0, parallaxWeight: motionLayer.parallaxWeight, dofExempt: motionLayer.dofExempt, blurPx: ent.blurPx + (motionLayer.blurPx ?? 0) },
+                      { kind: motionLayer.kind, z: motionLayer.z ?? layer.z ?? 0, parallaxWeight: motionLayer.parallaxWeight, dofExempt: motionLayer.dofExempt, blurPx: ent.blurPx + (motionLayer.blurPx ?? 0) },
                       camera25dCtx.state,
                       camera25dCtx.parallax,
                       camera25dCtx.dof,
