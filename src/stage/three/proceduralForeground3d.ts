@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { applyGlbNodeOverrides } from './glbNodes';
+import { hiddenGroup3dPartIds } from './actorCollision3d';
 import { buildParametricGroupFromLayer, parametricCompileState } from '../../parametric/sceneBridge';
 import { updateProceduralPbrBounds } from './proceduralPbr3d';
 import {
@@ -1123,7 +1124,17 @@ function buildGroup3dAssembly(
   const assemblyGroup = new THREE.Group();
   assemblyGroup.name = 'group3d-assembly';
   const rawParts = layer.parts3d ?? [];
-  const parts = rawParts.map((p) => resolveGroup3dPart(p, layer.partTemplates3d, layer));
+  // v0.17 PR1: honor per-part `visible: false` (stageDeltas setVisible)
+  // including template-merged values and parentPartId subtrees — the part
+  // is simply not built, identically on Stage and Export (shared builder).
+  const mergedForVisibility = rawParts.map((p) => {
+    const tpl = p.templateId && layer.partTemplates3d ? layer.partTemplates3d[p.templateId] : undefined;
+    return tpl ? { ...tpl, ...p } : p;
+  });
+  const hiddenBuiltParts = hiddenGroup3dPartIds(mergedForVisibility);
+  const parts = rawParts
+    .filter((p) => !hiddenBuiltParts.has(p.id))
+    .map((p) => resolveGroup3dPart(p, layer.partTemplates3d, layer));
   const partGroups = new Map<string, THREE.Group>();
   const partDeforms = new Map<string, { box: DeformBox; deform: NonNullable<StageLayer['deform3d']> }>();
   const resolvedById = new Map<string, ResolvedGroup3DPart>();

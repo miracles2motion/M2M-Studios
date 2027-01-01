@@ -1398,6 +1398,113 @@ export const glbNodeOverrideSchema = z.object({
 });
 export type GlbNodeOverride = z.infer<typeof glbNodeOverrideSchema>;
 
+/* v0.17 PR1 (Pillar 6): declarative spatial anchoring. A layer or Group3D
+   part names a target layer/part/socket and an alignment; the pure stage
+   compiler (src/stage/stageEntities.ts) resolves it against the canonical
+   authored AABBs on BOTH hosts identically, so authors stop guessing
+   floating-point y/z alignments. Additive + optional everywhere. */
+export const spatialAlignSchema = z.enum([
+  'onTopOf', 'under', 'insideCenter', 'flushFront', 'flushBack', 'flushLeft', 'flushRight', 'perchOn',
+]);
+export type SpatialAlign = z.infer<typeof spatialAlignSchema>;
+
+export const spatialAnchorSchema = z.object({
+  targetId: z.string().min(1).max(80),
+  targetPartId: z.string().max(60).optional(),
+  socketId: z.string().max(60).optional(),
+  align: spatialAlignSchema.default('onTopOf'),
+  offsetM: z.tuple([z.number(), z.number(), z.number()]).default([0, 0, 0]),
+});
+export type SpatialAnchor = z.infer<typeof spatialAnchorSchema>;
+
+/* v0.17 PR1 (Pillar 5A schema; animated clipping renderer lands PR2):
+   deterministic cutaway volume. `plane` sweeps a clipping plane along
+   `normal` from offsetStartM to offsetEndM across [startPct, endPct] of the
+   beat; `boxCarve` discards a fragment-space box volume travelling along
+   `boxPath`. Targeted via per-material clipping planes / discard — source
+   BufferGeometry is never mutated. */
+export const cutaway3dSchema = z.object({
+  enabled: z.boolean().default(true),
+  mode: z.enum(['plane', 'boxCarve']).default('plane'),
+  normal: z.tuple([z.number(), z.number(), z.number()]).default([0, 0, 1]),
+  offsetStartM: z.number().min(-100).max(100).default(2),
+  offsetEndM: z.number().min(-100).max(100).default(0),
+  startPct: z.number().min(0).max(1).default(0),
+  endPct: z.number().min(0).max(1).default(1),
+  capColorHex: hexColorSchema.optional(),
+  boxSizeM: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  boxPath: z.array(z.tuple([z.number(), z.number(), z.number()])).max(16).optional(),
+  targetPartIds: z.array(z.string()).max(64).optional(),
+});
+export type Cutaway3d = z.infer<typeof cutaway3dSchema>;
+
+/* v0.17 PR1 (Pillar 4 schemas; deterministic evaluator lands PR4):
+   reusable pivot animation clips + sequenced action steps. Defined here in
+   PR1 because the Pillar 1 `queueActions` stage delta references them; the
+   pure evaluator (`evaluateActionSequence`) is PR4 scope. */
+export const actionClipSchema = z.object({
+  id: z.string().min(1).max(60),
+  durationSec: z.number().min(0.05).max(30),
+  loop: z.boolean().default(true),
+  pivotTracks: z.record(
+    z.array(z.object({
+      atPct: z.number().min(0).max(1),
+      pos: z.tuple([z.number(), z.number(), z.number()]).optional(),
+      rotDeg: z.tuple([z.number(), z.number(), z.number()]).optional(),
+      scale: z.tuple([z.number(), z.number(), z.number()]).optional(),
+      easing: layerEasingSchema.optional(),
+    })).min(1).max(16)
+  ),
+  surfaceVariant: z.string().max(60).optional(),
+});
+export type ActionClip = z.infer<typeof actionClipSchema>;
+
+export const actionStepSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('moveTo'),
+    startSec: z.number().min(0),
+    durationSec: z.number().min(0.05),
+    waypoints: z.array(z.tuple([z.number(), z.number(), z.number()])).min(1).max(16),
+    arcHeightM: z.number().min(0).max(20).default(0),
+    clipId: z.string().max(60).optional(),
+    orientToPath: z.boolean().default(true),
+    easing: layerEasingSchema.optional(),
+  }),
+  z.object({
+    kind: z.literal('playClip'),
+    startSec: z.number().min(0),
+    durationSec: z.number().min(0.05),
+    clipId: z.string().min(1).max(60),
+    speed: z.number().min(0.1).max(5).default(1),
+    blendSec: z.number().min(0).max(2).default(0.15),
+    surfaceVariant: z.string().max(60).optional(),
+  }),
+  z.object({
+    kind: z.literal('lookAt'),
+    startSec: z.number().min(0),
+    durationSec: z.number().min(0.05),
+    pivotId: z.string().min(1).max(60),
+    targetId: z.string().optional(),
+    targetPartId: z.string().optional(),
+    worldPoint: z.tuple([z.number(), z.number(), z.number()]).optional(),
+    maxAngleDeg: z.number().min(5).max(180).default(75),
+    blendSec: z.number().min(0).max(2).default(0.15),
+  }),
+  z.object({
+    kind: z.literal('attachTo'),
+    startSec: z.number().min(0),
+    targetId: z.string().min(1).max(80),
+    socketId: z.string().max(60).optional(),
+    partId: z.string().max(60).optional(),
+    offsetM: z.tuple([z.number(), z.number(), z.number()]).default([0, 0, 0]),
+  }),
+  z.object({
+    kind: z.literal('detach'),
+    startSec: z.number().min(0),
+  }),
+]);
+export type ActionStep = z.infer<typeof actionStepSchema>;
+
 export const group3dPartSchema = z.object({
   id: z.string().min(1).max(60),
   templateId: z.string().min(1).max(60).optional(),
@@ -1491,6 +1598,11 @@ export const group3dPartSchema = z.object({
   pbr: pbrOverridesSchema.optional(),
   customVertexShader: z.string().max(4000).optional(),
   customFragmentShader: z.string().max(4000).optional(),
+  // v0.17 PR1: per-part visibility (stageDeltas setVisible targets a part;
+  // the builder hides the part AND its parentPartId subtree) + declarative
+  // spatial anchoring (Pillar 6) against a sibling part or another layer.
+  visible: z.boolean().optional(),
+  spatialAnchor: spatialAnchorSchema.optional(),
 });
 export type Group3DPart = z.infer<typeof group3dPartSchema>;
 export const group3dPartTemplateSchema = group3dPartSchema.omit({ id: true, templateId: true });
@@ -2444,6 +2556,20 @@ export const stageLayerSchema = z.object({
   // stage-normalized placement untouched.
   worldPosition: z.tuple([z.number().min(-500).max(500), z.number().min(-100).max(100), z.number().min(-500).max(500)]).optional(),
   worldScaleMeters: z.number().min(0.01).max(1000).optional(),
+  // v0.17 PR1: explicit resolved-stage visibility. The pure stage compiler
+  // (src/stage/stageEntities.ts) drops `visible: false` layers from the
+  // rendered beat on Stage AND Export identically (authored doc untouched);
+  // `setVisible` stage deltas write this field. Absent = visible (legacy).
+  visible: z.boolean().optional(),
+  // v0.17 PR1 (Pillar 6): declarative spatial anchor resolved by the stage
+  // compiler against canonical authored AABBs before rendering.
+  spatialAnchor: spatialAnchorSchema.optional(),
+  // v0.17 PR1 (Pillar 5A): animated cutaway contract; clipping renderer PR2.
+  cutaway3d: cutaway3dSchema.optional(),
+  // v0.17 PR1 (Pillar 4 schemas; evaluator PR4): reusable action clips and
+  // the sequenced action timeline applied to this layer.
+  actionClips: z.array(actionClipSchema).max(24).optional(),
+  actionSequence: z.array(actionStepSchema).max(32).optional(),
   groundSnap: groundSnapModeSchema.optional(),
   groundOffsetM: z.number().min(-5).max(5).optional(),
   splinePath3dOrient: z.object({
@@ -2622,6 +2748,47 @@ export const stageLayerSchema = z.object({
     .optional(),
 });
 export type StageLayer = z.infer<typeof stageLayerSchema>;
+
+/* v0.17 PR1 (Pillar 1): persistent stage entities + additive beat deltas.
+   A stage entity declares ONE layer once at doc level (any valid model3d /
+   vector / rig2d / assetRef layer) with an optional beatRange; beats compose
+   it back in through the pure compiler `resolveBeatStageLayers`
+   (src/stage/stageEntities.ts) instead of copy-pasting layers per beat.
+   `stageDeltas` mutate the RESOLVED set for their beat only (clone-on-write;
+   authored entities/beats are never modified). */
+export const stageEntitySchema = z.object({
+  id: z.string().min(1).max(80),
+  beatRange: z.tuple([z.number().int().min(0), z.number().int().min(0)]).optional(),
+  layer: stageLayerSchema,
+}).superRefine((entity, ctx) => {
+  if (entity.beatRange && entity.beatRange[1] < entity.beatRange[0]) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['beatRange'], message: 'stageEntity beatRange end must be >= start.' });
+  }
+});
+export type StageEntity = z.infer<typeof stageEntitySchema>;
+
+export const stageDeltaOpSchema = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('setVisible'), targetId: z.string(), partId: z.string().optional(), visible: z.boolean() }),
+  z.object({ op: z.literal('addParts'), targetId: z.string(), parts: z.array(group3dPartSchema).min(1).max(64) }),
+  z.object({ op: z.literal('removeParts'), targetId: z.string(), partIds: z.array(z.string()).min(1).max(64) }),
+  z.object({
+    op: z.literal('setMaterial'),
+    targetId: z.string(),
+    partId: z.string().optional(),
+    colorHex: hexColorSchema.optional(),
+    emissiveColorHex: hexColorSchema.optional(),
+    emissiveIntensity: z.number().min(0).max(10).optional(),
+    opacity: z.number().min(0).max(1).optional(),
+    roughness: z.number().min(0).max(1).optional(),
+    metalness: z.number().min(0).max(1).optional(),
+    transmission: z.number().min(0).max(1).optional(),
+  }),
+  z.object({ op: z.literal('setAssetOverride'), targetId: z.string(), overrides: z.record(z.unknown()) }),
+  z.object({ op: z.literal('setCutaway'), targetId: z.string(), cutaway: cutaway3dSchema }),
+  z.object({ op: z.literal('queueActions'), targetId: z.string(), actions: z.array(actionStepSchema).min(1).max(16) }),
+  z.object({ op: z.literal('snapTo'), targetId: z.string(), partId: z.string().optional(), anchor: spatialAnchorSchema }),
+]);
+export type StageDeltaOp = z.infer<typeof stageDeltaOpSchema>;
 
 /** Macro 3D (v0.13.5): a target reference resolves to a layer (and optional part) at evaluation time. */
 export const cameraTargetRefSchema = z.object({
@@ -2961,6 +3128,15 @@ export const beatNodeObjectSchema = z.object({
   durationBeats: z.number().min(0.25).max(128).optional(),
   // Freeform spatial layers (primary M2+ representation)
   layers: z.array(stageLayerSchema).default([]),
+  // v0.17 PR1 (Pillar 1): persistent-stage composition. `inheritStage:
+  // 'previous'` carries the previous beat's RESOLVED layers forward (so
+  // stage deltas accumulate across cuts); `stageDeltas` mutate this beat's
+  // resolved set only. Absent = 'none' + no deltas (legacy docs untouched).
+  // NOTE: optional() rather than .default('none') — the compiler treats
+  // undefined as 'none'; identical runtime semantics without forcing every
+  // BeatNode literal in templates/tests to carry the field.
+  inheritStage: z.enum(['none', 'previous']).optional(),
+  stageDeltas: z.array(stageDeltaOpSchema).max(64).optional(),
   // Phase 1 (v0.13): declarative SceneTree AST — compiled to `layers` per
   // orientation by the Semantic Layout Compiler. Additive + optional: legacy
   // MotionDocs (no sceneTree) are untouched.
@@ -3435,6 +3611,10 @@ export const motionDocSchema = z.object({
   inkShortProfile: inkShortProfileSchema.optional(),
   // Pack v1 (v0.14.22): declared Pack dependencies for assetRef hydration.
   packDependencies: z.array(packDependencySchema).max(16).optional(),
+  // v0.17 PR1 (Pillar 1): persistent stage entities composed into beats by
+  // the pure stage compiler (src/stage/stageEntities.ts). Absent/empty =
+  // legacy per-beat layers only, byte-identical rendering.
+  stageEntities: z.array(stageEntitySchema).max(64).optional(),
   rigDefinitions: z.array(rigDefinitionSchema).max(32).default([]),
   thingDefinitions: z.array(thingDefinitionSchema).max(32).default([]),
   componentDefinitions: z.array(componentDefinitionSchema).max(32).default([]),
@@ -4818,6 +4998,23 @@ export const m2mProjectExportSchema = z.object({
             layerId: z.string(),
             kind: z.string(),
             line: z.number().optional(),
+            message: z.string(),
+          })
+        )
+        .optional(),
+      // v0.17 PR1 (Pillar 6): spatial pre-flight over the RESOLVED stage —
+      // near_miss (<=5 mm gap) / shallow overlap (<=5 mm) layer+part pairs
+      // and spatial-anchor graph issues (cycles, missing targets), in
+      // structured millimetres. Computed by lintSpatialPreflight.
+      spatialPreflight: z
+        .array(
+          z.object({
+            beatId: z.string(),
+            layerId: z.string(),
+            partId: z.string().optional(),
+            kind: z.enum(['near_miss', 'overlap', 'anchor_cycle', 'anchor_missing']),
+            gapMm: z.number().optional(),
+            overlapMm: z.number().optional(),
             message: z.string(),
           })
         )

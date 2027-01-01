@@ -4,6 +4,7 @@ import { resolveVectorSymbol, vectorRenderPath } from '../vector/vectorScene';
 import { brushBoilStep, getBrushGrainTile } from '../vector/vectorBrushPass';
 import { getRig2dPartTexture } from '../rig2d/partPaint';
 import { nowMs } from '../export/compositor25dTelemetry';
+import { docUsesStageComposition, resolveBeatStageLayers } from './stageEntities';
 
 /**
  * v0.16.05 (P2): idle pre-warming of a beat's Stage surface caches.
@@ -48,7 +49,11 @@ export function collectBeatSurfaceWarmTasks(doc: MotionDoc, beatId: string): Bea
   const tasks: BeatSurfaceWarmTask[] = [];
   const seenMeshSpecs = new Set<string>();
 
-  for (const layer of beat.layers) {
+  // v0.17 PR1: warm the RESOLVED beat surfaces (persistent entities and
+  // inherited layers included) so the first paint after a cut is cache-hot.
+  const beatIndex = doc.beats.findIndex((b) => b.id === beatId);
+  const warmLayers = docUsesStageComposition(doc) ? resolveBeatStageLayers(doc, beatIndex) : beat.layers;
+  for (const layer of warmLayers) {
     // Rig part textures: synchronous vector bakes (headless → null, safe).
     if (layer.kind === 'rig2d' && layer.meshRig2d) {
       for (const part of layer.meshRig2d.parts) {

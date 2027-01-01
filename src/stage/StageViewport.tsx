@@ -126,6 +126,7 @@ import {
   transitionParamsToCss,
   type TransitionFrameStyle,
 } from './transitions';
+import { withResolvedBeatLayers } from './stageEntities';
 import { PostFxOverlay } from './PostFxOverlay';
 import { resolvePostFx } from './postFx2d';
 import { getChromeTierProfile, resolveChromePerfTier } from './chromePerfTier';
@@ -2698,6 +2699,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   if (dualComp) {
     currentBeat = dualComp.activeBeat;
     beatIndex = dualComp.activeBeatIndex;
+  } else {
+    // v0.17 PR1: the editor (non-playing) canvas shows the same resolved
+    // stage the exporters resolve — persistent entities, inherited layers,
+    // stage deltas and spatial anchors — so Live Stage ≡ Storyboard at
+    // every scrub point. Authored beats in the store are untouched; layer
+    // patches by id still target authored beat.layers.
+    currentBeat = withResolvedBeatLayers(doc, currentBeat, beatIndex);
   }
 
   const beatStartSec = doc.beats.slice(0, beatIndex).reduce((sum, beat) => sum + beat.durationSec, 0);

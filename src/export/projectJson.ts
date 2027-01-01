@@ -23,6 +23,7 @@ import { layerAuthoringBounds } from '../types/layerBounds';
 import { migrateLegacyVectorMacros } from './legacyVectorMacros';
 import { collectParametricDiagnostics } from '../parametric/scriptDiagnostics';
 import { lintDocActorCollisionsHydrated } from '../stage/three/actorCollision3d';
+import { lintSpatialPreflight } from '../stage/stageEntities';
 import { getInstalledPackRegistry } from '../packs/packStore';
 import { lintMotionDoc } from '../ops/lintMotionDoc';
 
@@ -128,6 +129,11 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
             (e) =>
               `ParametricScript3D ${e.layerId} (beat ${e.beatId}) compiled to 0 triangles`
           );
+          // v0.17 PR1 (Pillar 6): spatial pre-flight over the resolved stage.
+          const spatialPreflight = lintSpatialPreflight(normalizedDoc);
+          const spatialWarnings = spatialPreflight.map(
+            (e) => `Spatial pre-flight ${e.kind} on layer ${e.layerId} (beat ${e.beatId}): ${e.message}`
+          );
           return {
             environment: detectEnvironment(),
             uiInteractionLog: opts.uiInteractionLog.filter((entry) => entry.projectId === opts.project.id || !entry.projectId && entry.route === `/studio/${opts.project.id}` && (!entry.detail?.projectId || entry.detail.projectId === opts.project.id)).slice(-150),
@@ -139,7 +145,8 @@ export function buildProjectJsonExport(opts: BuildExportOptions): M2MProjectExpo
             // v0.15.02: lint the HYDRATED doc so Pack environment/actor colliders evaluate.
             actorCollisions: lintDocActorCollisionsHydrated(normalizedDoc, getInstalledPackRegistry()),
             parametricPreFlight: parametric.parametricPreFlight,
-            warnings: [...scriptErrorWarnings, ...preFlightWarnings, ...zeroTriangleWarnings],
+            spatialPreflight,
+            warnings: [...scriptErrorWarnings, ...preFlightWarnings, ...zeroTriangleWarnings, ...spatialWarnings],
           };
         })()
       : undefined,

@@ -43,6 +43,7 @@ import {
   type StageLayer,
 } from '../types/motionDoc';
 import { triggerJsonDownload } from './projectJson';
+import { withResolvedBeatLayers } from '../stage/stageEntities';
 
 /** One unsupported / substituted item. Surfaced in the result AND the export UI. */
 export interface LottieDiagnostic {
@@ -469,7 +470,7 @@ export function exportDocToLottie(rawDoc: MotionDoc, options?: LottieExportOptio
   });
 
   doc.beats.forEach((beat, beatIndex) => {
-    const ctx = ctxFor(beat, beatIndex);
+    const ctx = ctxFor(withResolvedBeatLayers(doc, beat, beatIndex), beatIndex);
     // v0.12.12 Part 2.7: hideMatteSource honored from consumer OR source side.
     const hiddenMatteSources = new Set(
       beat.layers
