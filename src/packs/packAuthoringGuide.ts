@@ -6,7 +6,7 @@
  */
 export const M2M_CREATE_PACK_GUIDE_MD = `# M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.17.01 · Pack v1.1 authoring (Pack v1 + v0.16 \`rig2d\` assets) · State this version first.
+Guide version: v0.17.02 · Pack v1.1 authoring (Pack v1 + v0.16 \`rig2d\` assets) · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a \`.pack.md\` file (or \`.zip\` bundle) and click **\`+ Import Skill / Pack\`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -95,7 +95,7 @@ Rules:
 
 Skill v3 is purely additive — every Skill v2.0/v2.1 payload validates untouched. New optional blocks:
 
-- \`lookDev3d\`: \`toneMapping\` (\`agx\`|\`aces\`|\`neutral\`|\`none\`), \`exposure\` (0.2–3), \`lightingRig\` (free string, e.g. \`macroKeyLight\`), \`envPreset\` (e.g. \`warmEditorial\`), \`floorMode\` (\`auto\`|\`none\`|\`shadowCatcher\`|\`reflectiveStudio\`), \`postFxDefaults\` (\`ssao\`/\`bloom\`/\`vignette\`/\`grain\`, 0–1), optional \`inkShortProfile\`.
+- \`lookDev3d\`: \`toneMapping\` (\`agx\`|\`aces\`|\`neutral\`|\`none\`), \`exposure\` (0.2–3), \`lightingRig\` (free string, e.g. \`macroKeyLight\`), \`envPreset\` (e.g. \`warmEditorial\`), \`floorMode\` (\`auto\`|\`none\`|\`shadowCatcher\`|\`reflectiveStudio\`), \`postFxDefaults\` (\`ssao\`/\`bloom\`/\`vignette\`/\`grain\`, 0–1), optional \`inkShortProfile\`; v0.17.02 shading defaults: \`shadingMode\` (\`pbr\`|\`celQuantized\`|\`matteClay\`|\`technicalFlat\`), \`celConfig\` (\`bands\` 2–5, \`shadowTintHex\`, \`rimStrength\`), \`edgeStyle\` (\`mode\`: \`none\`|\`crease\`|\`silhouetteHull\`|\`creaseAndHull\`|\`screenEdge\`, \`colorHex\`, \`lineWidthPx\`, \`creaseAngleDeg\`, \`opacity\`) — the Skill rung of the shading cascade (part > layer > beat > Skill > default).
 - \`cameraGrammar\`: \`allowedMovePresets\`, \`focalLengthRangeMm\` \`[min, max]\`, \`preferredSplineTiming\`, \`handheldIntensityMax\`.
 - \`audioIdentity\`: \`soundPack\`, \`musicBed\`, \`targetLufs\` (default −16).
 

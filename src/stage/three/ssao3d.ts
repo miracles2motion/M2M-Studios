@@ -206,9 +206,61 @@ const BLOOM_FRAG = /* glsl */ `
   }
 `;
 
+const EDGE_FRAG = /* glsl */ `
+  uniform sampler2D tColor;
+  uniform vec3 uEdgeColor;
+  uniform float uOpacity;
+  uniform float uThreshold;
+  uniform float uStep;
+  uniform vec2 uTexel;
+  varying vec2 vUv;
+  float lumAt(vec2 uv) {
+    vec3 c = texture2D(tColor, uv).rgb;
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+  }
+  void main() {
+    vec2 s = uTexel * uStep;
+    float tl = lumAt(vUv + vec2(-s.x, -s.y));
+    float tc = lumAt(vUv + vec2(0.0, -s.y));
+    float tr = lumAt(vUv + vec2(s.x, -s.y));
+    float ml = lumAt(vUv + vec2(-s.x, 0.0));
+    float mr = lumAt(vUv + vec2(s.x, 0.0));
+    float bl = lumAt(vUv + vec2(-s.x, s.y));
+    float bc = lumAt(vUv + vec2(0.0, s.y));
+    float brc = lumAt(vUv + vec2(s.x, s.y));
+    float gx = (tr + 2.0 * mr + brc) - (tl + 2.0 * ml + bl);
+    float gy = (bl + 2.0 * bc + brc) - (tl + 2.0 * tc + tr);
+    float g = min(1.0, (abs(gx) + abs(gy)) * 0.35);
+    float m = smoothstep(uThreshold, min(1.0, uThreshold + 0.18), g);
+    gl_FragColor = vec4(uEdgeColor, m * uOpacity);
+  }
+`;
+
+/** v0.17 PR2 (Pillar 2): authored screen-space edge request (scene post). */
+export interface ScreenEdgePlan {
+  colorHex: string;
+  lineWidthPx: number;
+  opacity: number;
+  threshold: number;
+}
+
+/** Pure gate: a plan exists only for a positive-opacity authored request. */
+export function screenEdgePlanFor(plan: ScreenEdgePlan | null | undefined): ScreenEdgePlan | null {
+  if (!plan || !(plan.opacity > 0)) return null;
+  return {
+    colorHex: plan.colorHex,
+    lineWidthPx: Math.min(8, Math.max(0.5, plan.lineWidthPx)),
+    opacity: Math.min(1, Math.max(0, plan.opacity)),
+    threshold: Math.min(0.6, Math.max(0.02, plan.threshold)),
+  };
+}
+
 interface SsaoState {
   target: THREE.WebGLRenderTarget;
   bloomTarget: THREE.WebGLRenderTarget;
+  edgeTarget: THREE.WebGLRenderTarget;
+  edgeMaterial: THREE.ShaderMaterial;
+  edgeColor: THREE.Color;
   depthMaterial: THREE.MeshDepthMaterial;
   quad: THREE.Mesh;
   quadScene: THREE.Scene;
@@ -228,6 +280,7 @@ function ensureState(renderer: THREE.WebGLRenderer, width: number, height: numbe
     const depthTexture = new THREE.DepthTexture(width, height);
     const target = new THREE.WebGLRenderTarget(width, height, { depthTexture });
     const bloomTarget = new THREE.WebGLRenderTarget(Math.max(1, Math.round(width * 0.5)), Math.max(1, Math.round(height * 0.5)));
+    const edgeTarget = new THREE.WebGLRenderTarget(width, height);
     const material = new THREE.ShaderMaterial({
       uniforms: {
         tDepth: { value: depthTexture },
@@ -272,12 +325,31 @@ function ensureState(renderer: THREE.WebGLRenderer, width: number, height: numbe
       depthWrite: false,
       toneMapped: false,
     });
+    const edgeMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        tColor: { value: edgeTarget.texture },
+        uEdgeColor: { value: new THREE.Color('#111318') },
+        uOpacity: { value: 1 },
+        uThreshold: { value: 0.25 },
+        uStep: { value: 1 },
+        uTexel: { value: new THREE.Vector2(1 / width, 1 / height) },
+      },
+      vertexShader: QUAD_VERT,
+      fragmentShader: EDGE_FRAG,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
     const quadScene = new THREE.Scene();
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
     quadScene.add(quad);
     state = {
       target,
       bloomTarget,
+      edgeTarget,
+      edgeMaterial,
+      edgeColor: new THREE.Color('#111318'),
       depthMaterial: new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking }),
       quad,
       quadScene,
@@ -292,6 +364,8 @@ function ensureState(renderer: THREE.WebGLRenderer, width: number, height: numbe
   if (state.width !== width || state.height !== height) {
     state.target.setSize(width, height);
     state.bloomTarget.setSize(Math.max(1, Math.round(width * 0.5)), Math.max(1, Math.round(height * 0.5)));
+    state.edgeTarget.setSize(width, height);
+    state.edgeMaterial.uniforms.uTexel.value.set(1 / width, 1 / height);
     state.material.uniforms.uTexel.value.set(1 / width, 1 / height);
     state.bloomMaterial.uniforms.uTexel.value.set(2 / width, 2 / height);
     state.width = width;
@@ -312,11 +386,13 @@ export function renderForegroundPass(
   bloomStrength = 0,
   bloomThreshold?: number,
   heroRadius?: number,
+  screenEdge?: ScreenEdgePlan | null,
 ): void {
   renderer.render(fgScene, fgCamera);
   const plan = ssaoPlan(strength, heroRadius);
   const bloom = webglBloomPlan(bloomStrength, bloomThreshold);
-  if ((!plan && !bloom) || fgScene.children.length === 0) return;
+  const edge = screenEdgePlanFor(screenEdge);
+  if ((!plan && !bloom && !edge) || fgScene.children.length === 0) return;
 
   const size = typeof renderer.getDrawingBufferSize === 'function'
     ? renderer.getDrawingBufferSize(sharedViewportSize)
@@ -392,6 +468,25 @@ export function renderForegroundPass(
     renderer.render(state.quadScene, state.quadCamera);
     renderer.autoClear = prevAutoClear;
   }
+
+  if (edge) {
+    // v0.17 PR2: screen-edge post — re-render the foreground into the edge
+    // target, Sobel the luminance, and blend the authored edge colour over
+    // the already-rendered frame (NormalBlending, alpha = gradient mask).
+    const eu = state.edgeMaterial.uniforms;
+    (eu.uEdgeColor.value as THREE.Color).copy(state.edgeColor.set(edge.colorHex));
+    eu.uOpacity.value = edge.opacity;
+    eu.uThreshold.value = edge.threshold;
+    eu.uStep.value = Math.max(1, edge.lineWidthPx);
+    renderer.setRenderTarget(state.edgeTarget);
+    renderer.clear(true, true, true);
+    renderer.render(fgScene, fgCamera);
+    state.quad.material = state.edgeMaterial;
+    renderer.setRenderTarget(prevTarget);
+    renderer.autoClear = false;
+    renderer.render(state.quadScene, state.quadCamera);
+    renderer.autoClear = prevAutoClear;
+  }
 }
 
 export function disposeSsao(renderer: THREE.WebGLRenderer): void {
@@ -402,6 +497,8 @@ export function disposeSsao(renderer: THREE.WebGLRenderer): void {
   state.depthMaterial.dispose();
   state.material.dispose();
   state.bloomMaterial.dispose();
+  state.edgeTarget.dispose();
+  state.edgeMaterial.dispose();
   state.quad.geometry.dispose();
   stateByRenderer.delete(renderer);
 }

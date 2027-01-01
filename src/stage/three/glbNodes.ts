@@ -14,7 +14,29 @@
  * shifts the whole model.
  */
 import * as THREE from 'three';
-import type { GlbNodeOverride, PbrOverrides } from '../../types/motionDoc';
+import type {
+  CelShadingConfig,
+  Cutaway3d,
+  EdgeStyle,
+  GlbNodeOverride,
+  MaterialKeyframe,
+  PbrOverrides,
+  ShadingMode,
+} from '../../types/motionDoc';
+import {
+  applyMaterialKeyframeState,
+  attachCreaseEdgePatch,
+  buildCelMaterial,
+  createEdgeHullMesh,
+  edgeNeedsHull,
+  evaluateMaterialKeyframes,
+  layerHasShadingSurface,
+  resolveShadingCascade,
+  shadingNeedsMaterial,
+  shadingSlotKey,
+  type ShadingCascadeInputs,
+} from './shading3d';
+import { attachCutawayToMaterial, cutawayEnabled, cutawayTargetsPart, type CutawayBinding } from './cutaway3d';
 import { coupledRotationRad, partExplodePose, samplePartKeyframes } from './partKinematics';
 import { evaluateOscillateWave } from './proceduralForeground3d';
 import {
@@ -27,10 +49,22 @@ export interface GlbOverrideControls {
   /** Layer-level exploded-assembly driver (0..1); each override's `explode` config is gated by it. */
   explodeProgress?: number;
   glbNodeOverrides?: readonly GlbNodeOverride[];
+  /** v0.17 PR2: layer-level shading rung (node fields override per-field). */
+  shadingMode?: ShadingMode;
+  celConfig?: CelShadingConfig;
+  edgeStyle?: EdgeStyle;
+  materialKeyframes?: readonly MaterialKeyframe[];
+  cutaway3d?: Cutaway3d;
+  /** v0.17 PR2: beat / Skill cascade rungs threaded by the hosts. */
+  beatShading?: ShadingCascadeInputs['beat'];
+  skillShading?: ShadingCascadeInputs['skill'];
 }
 
 interface RestMaterial {
   mat: THREE.Material;
+  /** v0.17 PR2: owning mesh + slot index (material arrays) for shading swaps. */
+  mesh: THREE.Mesh;
+  index: number;
   baseOpacity: number;
   baseTransparent: boolean;
   baseDepthWrite: boolean;
@@ -129,6 +163,8 @@ function collectMaterials(node: THREE.Object3D, pbr?: PbrOverrides): RestMateria
       }
       out.push({
         mat,
+        mesh: child as THREE.Mesh,
+        index: list.indexOf(mat),
         baseOpacity: mat.opacity,
         baseTransparent: mat.transparent,
         baseDepthWrite: mat.depthWrite,
@@ -256,6 +292,144 @@ function unitFitScale(model: THREE.Object3D, node: THREE.Object3D): number {
   return fit;
 }
 
+interface MeshShadingFrame {
+  keyframes?: readonly MaterialKeyframe[];
+  cutaway: Cutaway3d | null;
+  progress01: number;
+  nodeName: string;
+}
+
+/**
+ * v0.17 PR2: one-time shading touch for a mesh's material slot(s) — clone for
+ * isolation, cel-class swap once per slot key, crease patch once, hull once.
+ * Shared materials (sceneBridge sharing, GLB clone cache) are never mutated
+ * in place; skinned meshes skip the hull (a rigid shell cannot follow bones).
+ */
+function touchMeshShading(mesh: THREE.Mesh, resolved: ReturnType<typeof resolveShadingCascade>): void {
+  // Default PBR + no edge: nothing to touch — never clone or disturb the
+  // collected rest materials (authored shading changes rebuild via signature).
+  if (!shadingNeedsMaterial(resolved)) return;
+  const isArray = Array.isArray(mesh.material);
+  const slots: THREE.Material[] = isArray ? [...(mesh.material as THREE.Material[])] : [mesh.material as THREE.Material];
+  if (slots.some((m) => !m)) return;
+  const key = shadingSlotKey(resolved);
+  let changed = false;
+  const out = slots.map((slot) => {
+    let mat = slot;
+    if ((mat.userData as Record<string, unknown>).m2mShadingKey !== key) {
+      const isolated = mat.clone();
+      const baseColor = (isolated as THREE.MeshStandardMaterial).color;
+      const colorHex = baseColor && typeof baseColor.getHexString === 'function' ? `#${baseColor.getHexString()}` : '#ffffff';
+      let effective: THREE.Material = isolated;
+      const mode = resolved.mode;
+      if (mode === 'celQuantized' || mode === 'matteClay' || mode === 'technicalFlat') {
+        effective = buildCelMaterial(mode, {
+          colorHex,
+          opacity: isolated.opacity,
+          cel: resolved.cel,
+          rimStrength: resolved.rimStrength,
+          shadowTintHex: resolved.shadowTintHex,
+          doubleSided: isolated.side === THREE.DoubleSide,
+        });
+        const srcStd = isolated as THREE.MeshStandardMaterial;
+        const effStd = effective as THREE.MeshStandardMaterial;
+        if ('emissive' in effStd && effStd.emissive && 'emissive' in srcStd && srcStd.emissive) {
+          effStd.emissive.copy(srcStd.emissive);
+          effStd.emissiveIntensity = srcStd.emissiveIntensity;
+        }
+        isolated.dispose();
+      }
+      const eud = effective.userData as Record<string, unknown>;
+      eud.m2mShadingKey = key;
+      eud.m2mShadingIsolated = true;
+      mat = effective;
+      changed = true;
+    }
+    const edge = resolved.edge;
+    if (
+      (edge.mode === 'crease' || edge.mode === 'creaseAndHull') &&
+      !(mat.userData as Record<string, unknown>).m2mCreasePatched
+    ) {
+      attachCreaseEdgePatch(mat as THREE.MeshStandardMaterial, edge);
+      (mat.userData as Record<string, unknown>).m2mCreasePatched = true;
+    }
+    return mat;
+  });
+  if (changed || isArray) mesh.material = isArray ? out : out[0];
+  if (
+    edgeNeedsHull(resolved.edge) &&
+    !(mesh as THREE.SkinnedMesh).isSkinnedMesh &&
+    !(mesh as THREE.InstancedMesh).isInstancedMesh
+  ) {
+    const hud = mesh.userData as Record<string, unknown>;
+    if (hud.m2mHullKey !== key) {
+      hud.m2mHullKey = key;
+      const geo = mesh.geometry;
+      if (geo) {
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        const bb = geo.boundingBox;
+        const size = bb && !bb.isEmpty() ? bb.getSize(new THREE.Vector3()) : new THREE.Vector3(1, 1, 1);
+        const hull = createEdgeHullMesh(geo, resolved.edge, Math.max(size.x, size.y, size.z, 1e-4));
+        mesh.add(hull);
+      }
+    }
+  }
+}
+
+/**
+ * v0.17 PR2: per-frame shading writes for a mesh — material keyframes (after
+ * the override opacity loop, so authored material animation wins) and the
+ * cutaway plane advance. Keyframed slots clone first when not yet isolated.
+ */
+function writeMeshShadingFrame(mesh: THREE.Mesh, frame: MeshShadingFrame): void {
+  const isArray = Array.isArray(mesh.material);
+  const slots: THREE.Material[] = isArray ? [...(mesh.material as THREE.Material[])] : [mesh.material as THREE.Material];
+  if (slots.some((m) => !m)) return;
+  let changed = false;
+  const out = slots.map((slot) => {
+    let mat = slot;
+    const hasKf = Boolean(frame.keyframes && frame.keyframes.length > 0);
+    if (hasKf && !(mat.userData as Record<string, unknown>).m2mShadingIsolated) {
+      mat = mat.clone();
+      (mat.userData as Record<string, unknown>).m2mShadingIsolated = true;
+      changed = true;
+    }
+    if (hasKf) {
+      applyMaterialKeyframeState(mat, evaluateMaterialKeyframes(frame.keyframes, frame.progress01));
+    }
+    if (frame.cutaway && cutawayTargetsPart(frame.cutaway, frame.nodeName)) {
+      let binding = (mat.userData as Record<string, unknown>).m2mCutawayBinding as CutawayBinding | undefined;
+      if (!binding) {
+        binding = attachCutawayToMaterial(mat, frame.cutaway);
+        (mat.userData as Record<string, unknown>).m2mCutawayBinding = binding;
+      }
+      binding.setProgress(frame.progress01);
+    }
+    return mat;
+  });
+  if (changed) mesh.material = isArray ? out : out[0];
+}
+
+/** v0.17 PR2: layer-level shading defaults for every mesh (node loop refines). */
+function applyLayerShadingDefaults(model: THREE.Object3D, controls: GlbOverrideControls, beatProgress: number): void {
+  const resolved = resolveShadingCascade({ layer: controls, beat: controls.beatShading ?? null, skill: controls.skillShading ?? null });
+  const cutaway = cutawayEnabled(controls.cutaway3d) ? controls.cutaway3d! : null;
+  const meshes: THREE.Mesh[] = [];
+  model.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh && mesh.material) meshes.push(mesh);
+  });
+  for (const mesh of meshes) {
+    touchMeshShading(mesh, resolved);
+    writeMeshShadingFrame(mesh, {
+      keyframes: controls.materialKeyframes,
+      cutaway,
+      progress01: beatProgress,
+      nodeName: mesh.name,
+    });
+  }
+}
+
 /**
  * Applies every `glbNodeOverrides[]` entry for the current frame. Must run
  * AFTER the AnimationMixer seek so authored overrides win over clip poses on
@@ -265,8 +439,14 @@ export function applyGlbNodeOverrides(
   model: THREE.Object3D,
   controls: GlbOverrideControls,
   localSec: number,
+  beatProgress = 0,
 ): void {
   const overrides = controls.glbNodeOverrides;
+  const layerShaded = layerHasShadingSurface(controls);
+  if (!overrides?.length && !layerShaded) return;
+  // v0.17 PR2: layer-level shading defaults run first; the per-node loop
+  // below refines slots that carry node overrides.
+  if (layerShaded) applyLayerShadingDefaults(model, controls, beatProgress);
   if (!overrides?.length) return;
   let cache = model.userData.glbRestCache as Map<string, RestNode | null> | undefined;
   if (!cache) {
@@ -368,6 +548,27 @@ export function applyGlbNodeOverrides(
     }
     node.scale.set(rest.scale.x * sMul, rest.scale.y * sMul, rest.scale.z * sMul);
 
+    // v0.17 PR2: node shading touch (clone/swap/patch/hull once per slot key).
+    const nodeResolved = resolveShadingCascade({
+      part: override,
+      layer: controls,
+      beat: controls.beatShading ?? null,
+      skill: controls.skillShading ?? null,
+    });
+    const nodeKeyframes =
+      override.materialKeyframes && override.materialKeyframes.length > 0
+        ? override.materialKeyframes
+        : controls.materialKeyframes;
+    const nodeCutaway = cutawayEnabled(controls.cutaway3d) ? controls.cutaway3d! : null;
+    {
+      const seenMeshes = new Set<THREE.Mesh>();
+      for (const entry of rest.materials) seenMeshes.add(entry.mesh);
+      for (const mesh of seenMeshes) touchMeshShading(mesh, nodeResolved);
+      for (const entry of rest.materials) {
+        entry.mat = Array.isArray(entry.mesh.material) ? entry.mesh.material[entry.index] : entry.mesh.material;
+      }
+    }
+
     // Visibility + opacity (keyframed opacity wins, then static override, else restore rest).
     node.visible = override.visible ?? rest.visible;
     const opacity = kf?.opacity ?? override.opacity;
@@ -421,6 +622,20 @@ export function applyGlbNodeOverrides(
         entry.mat.depthWrite = entry.baseDepthWrite;
       }
       if (entry.mat.transparent !== prevTransparent) entry.mat.needsUpdate = true;
+    }
+    // v0.17 PR2: material keyframes + cutaway advance after the opacity loop
+    // (authored material animation wins over static override opacity).
+    {
+      const seenMeshes = new Set<THREE.Mesh>();
+      for (const entry of rest.materials) seenMeshes.add(entry.mesh);
+      for (const mesh of seenMeshes) {
+        writeMeshShadingFrame(mesh, {
+          keyframes: nodeKeyframes,
+          cutaway: nodeCutaway,
+          progress01: beatProgress,
+          nodeName: override.nodeName,
+        });
+      }
     }
   }
 }

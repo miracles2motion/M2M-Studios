@@ -40,6 +40,22 @@ import { buildAsset } from '../../engine3d/buildAsset';
 import { addToonOutlines } from './toon3d';
 import { DEFORM_PANEL_SEGMENTS, attachDeform, deformDisplacementAt, geometryBox, isDeformActive, type DeformBox } from './deform3d';
 import { buildScene } from '../../engine3d/buildScene';
+import {
+  applyMaterialKeyframeState,
+  applyShadingToMaterial,
+  buildCelMaterial,
+  createEdgeHullMesh,
+  edgeNeedsHull,
+  evaluateMaterialKeyframes,
+  hasMaterialKeyframes,
+  layerHasShadingSurface,
+  resolveShadingCascade,
+  shadingNeedsMaterial,
+  shadingSlotKey,
+  type ResolvedShading,
+  type ShadingCascadeInputs,
+} from './shading3d';
+import { attachCutawayToMaterial, cutawayEnabled, cutawayTargetsPart } from './cutaway3d';
 import { disposeObject3dResources } from './dispose3d';
 import { getSettleBake, sampleSettlePosition } from './physicsSettle3d';
 import { buildShaderStageGroup3d, updateShaderStageGroup3d } from './shaderStage3d';
@@ -305,9 +321,48 @@ function batchStaticGroup3dParts(assemblyGroup: THREE.Group): void {
 const group3dMaterialCache = new Map<string, THREE.Material>();
 const GROUP3D_MATERIAL_CACHE_CAP = 512;
 
+/** v0.17 PR2: max geometry extent (local units, optionally scaled) for hull sizing. */
+function geometryWorldSize(geometry: THREE.BufferGeometry, scale?: readonly number[]): number {
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const bb = geometry.boundingBox;
+  if (!bb || bb.isEmpty()) return 1;
+  const size = bb.getSize(new THREE.Vector3());
+  const base = Math.max(size.x, size.y, size.z, 1e-4);
+  const sMul = scale ? Math.max(Math.abs(scale[0] ?? 1), Math.abs(scale[1] ?? 1), Math.abs(scale[2] ?? 1)) : 1;
+  return base * Math.max(1e-4, sMul);
+}
+
+/**
+ * v0.17 PR2: apply resolved shading onto a FRESHLY created material (caller
+ * owns it). Cel/matte/technical swap discards the base (disposed here);
+ * emissive intent carries onto the replacement when it supports it.
+ */
+function applySlotShading(base: THREE.Material, resolved: ResolvedShading, input: SurfaceMaterialInput): THREE.Material {
+  const applied = applyShadingToMaterial(base, resolved, (mode) => {
+    const cel = buildCelMaterial(mode, {
+      colorHex: input.primitiveColor,
+      opacity: input.opacity,
+      cel: resolved.cel,
+      rimStrength: resolved.rimStrength,
+      shadowTintHex: resolved.shadowTintHex,
+      doubleSided: input.doubleSided,
+    });
+    const celStd = cel as THREE.MeshStandardMaterial;
+    if ('emissive' in celStd && celStd.emissive) {
+      celStd.emissive.set(input.emissiveColor);
+      celStd.emissiveIntensity = input.emissiveIntensity;
+    }
+    return cel;
+  });
+  if (applied.base !== base) base.dispose();
+  return applied.base;
+}
+
 function acquireGroup3dMaterial(
   input: SurfaceMaterialInput,
-  silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'
+  silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette',
+  shading?: ResolvedShading,
+  forcePrivate = false
 ): THREE.Material {
   // v0.15.03: key on the MATERIAL fields only. Callers pass the whole
   // resolved part (id/position/scale vary per part), so stringifying the
@@ -319,10 +374,15 @@ function acquireGroup3dMaterial(
     deform3d?: StageLayer['deform3d'];
     customVertexShader?: string;
     customFragmentShader?: string;
+    materialKeyframes?: StageLayer['materialKeyframes'];
   };
-  if (isDeformActive(partLike.deform3d) || partLike.customVertexShader || partLike.customFragmentShader) {
-    return createSurfaceMaterial(input, silhouetteState);
+  // v0.17 PR2: keyframed slots mutate per frame and cutaway slots carry a
+  // per-material plane — both keep private materials like deform/custom.
+  if (isDeformActive(partLike.deform3d) || partLike.customVertexShader || partLike.customFragmentShader || hasMaterialKeyframes(partLike.materialKeyframes) || forcePrivate) {
+    const base = createSurfaceMaterial(input, silhouetteState);
+    return shading && shadingNeedsMaterial(shading) ? applySlotShading(base, shading, input) : base;
   }
+  const shadingKey = shading && shadingNeedsMaterial(shading) ? `|shading:${shadingSlotKey(shading)}` : '';
   const key = `${silhouetteState}|${JSON.stringify({
     material3d: input.material3d,
     primitiveColor: input.primitiveColor,
@@ -337,10 +397,11 @@ function acquireGroup3dMaterial(
     surfaceGradient: input.surfaceGradient,
     surfaceMap: input.surfaceMap,
     pbr: input.pbr,
-  })}`;
+  })}${shadingKey}`;
   const hit = group3dMaterialCache.get(key);
   if (hit) return hit;
-  const mat = createSurfaceMaterial(input, silhouetteState);
+  const created = createSurfaceMaterial(input, silhouetteState);
+  const mat = shading && shadingNeedsMaterial(shading) ? applySlotShading(created, shading, input) : created;
   if ((mat as THREE.MeshPhysicalMaterial).userData?.m2mProceduralPbr) return mat;
   while (group3dMaterialCache.size >= GROUP3D_MATERIAL_CACHE_CAP) {
     const oldest = group3dMaterialCache.keys().next();
@@ -629,7 +690,7 @@ function sampleSwarmTargets(layer: StageLayer, count: number, seed: number): Sam
   return undefined;
 }
 
-function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette'): VoxelSwarmData {
+function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette', opts?: ProceduralForegroundBuildOptions): VoxelSwarmData {
   const cap = activePreviewTier?.maxSwarmParticles ?? Infinity;
   const count = Math.min(layer.particleCount, cap);
   const palette = layer.particlePalette.length ? layer.particlePalette : ['#84CC16', '#8B5CF6'];
@@ -670,10 +731,22 @@ function makeVoxelSwarm(layer: StageLayer, pivot: THREE.Group, silhouetteState: 
     const indices = Array.from({ length: count }, (_, i) => i).filter((i) => i % palette.length === colorIndex);
     if (!indices.length) continue;
     const color = palette[colorIndex];
-    const material = createStudio3DMaterial({ preset: layer.material3d, colorHex: color, opacity: layer.opacity, silhouetteState });
+    let material = createStudio3DMaterial({ preset: layer.material3d, colorHex: color, opacity: layer.opacity, silhouetteState });
     if (material instanceof THREE.MeshPhysicalMaterial) {
       material.emissive.set(color);
       material.emissiveIntensity = 0.16;
+    }
+    // v0.17 PR2: layer shading applies per swarm colour slot.
+    const swarmShading = resolveShadingCascade({ layer, beat: opts?.beatShading, skill: opts?.skillShading });
+    if (shadingNeedsMaterial(swarmShading)) {
+      material = applySlotShading(material, swarmShading, {
+        material3d: layer.material3d,
+        primitiveColor: color,
+        opacity: layer.opacity,
+        emissiveColor: color,
+        emissiveIntensity: 0.16,
+        transmission: layer.transmission ?? 0,
+      }) as typeof material;
     }
     const mesh = new THREE.InstancedMesh(geometry, material, indices.length);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -806,6 +879,10 @@ function text3dFontReadyFlag(layer: StageLayer): string {
  */
 export interface ProceduralForegroundBuildOptions {
   coordinateSpace?: 'stageNormalized' | 'worldMeters';
+  /** v0.17 PR2: beat-level shading rung (part > layer > beat > Skill > default). */
+  beatShading?: ShadingCascadeInputs['beat'];
+  /** v0.17 PR2: Skill lookDev3d shading rung. */
+  skillShading?: ShadingCascadeInputs['skill'];
   /**
    * v0.15.03: skip static part batching (per-part meshes stay addressable
    * for Box3 measurement in tests/tooling). Production builds always batch
@@ -815,7 +892,7 @@ export interface ProceduralForegroundBuildOptions {
   disableStaticBatching?: boolean;
 }
 
-export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame, coordinateSpace?: 'stageNormalized' | 'worldMeters'): string {
+export function proceduralForegroundSignature(layer: StageLayer, silhouetteState: 'normal' | 'flashNegative' | 'flatSilhouette' = 'normal', frame?: SharedFrame, coordinateSpace?: 'stageNormalized' | 'worldMeters', shadingCascade?: { beat?: ShadingCascadeInputs['beat']; skill?: ShadingCascadeInputs['skill'] } | null): string {
   return JSON.stringify([frame ?? null,
     layer.assembly3d, layer.primitiveShape, layer.knotP, layer.knotQ, layer.envPreset, layer.envIntensity, layer.envBounceColor, layer.envBounceIntensity, layer.primitiveColor, layer.material3d, layer.bevelRadius, layer.assembly3d === 'Group3D' ? null : layer.opacity, layer.castShadow3d, silhouetteState,
     layer.emissiveColor, layer.emissiveIntensity, layer.transmission, layer.tipFade, layer.faceDecals,
@@ -828,6 +905,8 @@ export function proceduralForegroundSignature(layer: StageLayer, silhouetteState
     layer.materialGraph, layer.csgOperation, layer.csgBaseShape, layer.csgToolShape, layer.csgToolOffset, layer.csgToolScale,
     layer.asset, layer.params, layer.scene, layer.thingInstance, layer.partTemplates3d, layer.parts3d, layer.deform3d, layer.explode3d,
     layer.alphaMaskSvgPath, layer.surfaceRelief, layer.surfaceGradient, layer.surfaceMap, layer.pbr,
+    layer.shadingMode, layer.celConfig, layer.edgeStyle, layer.materialKeyframes, layer.cutaway3d,
+    shadingCascade?.beat ?? null, shadingCascade?.skill ?? null,
     layer.shaderPreset, layer.customVertexShader, layer.customFragmentShader, layer.shaderIntensity, layer.shaderSpeed,
     layer.assembly3d === 'ParametricScript3D'
       ? [layer.parametricScript3d, parametricCompileState(layer.parametricScript3d ?? ''), layer.glbNodeOverrides ?? null]
@@ -989,6 +1068,11 @@ interface ResolvedGroup3DPart {
   surfaceGradient?: StageLayer['surfaceGradient'];
   surfaceMap?: StageLayer['surfaceMap'];
   pbr?: StageLayer['pbr'];
+  /** v0.17 PR2: per-part shading cascade inputs (template-merged). */
+  shadingMode?: Group3DPart['shadingMode'];
+  celConfig?: Group3DPart['celConfig'];
+  edgeStyle?: Group3DPart['edgeStyle'];
+  materialKeyframes?: Group3DPart['materialKeyframes'];
   customVertexShader?: string;
   customFragmentShader?: string;
 }
@@ -1075,6 +1159,10 @@ function resolveGroup3dPart(
     surfaceGradient: m.surfaceGradient,
     surfaceMap: m.surfaceMap,
     pbr: m.pbr ?? (hasExplicitMaterial ? undefined : layerDefaults?.pbr),
+    shadingMode: m.shadingMode,
+    celConfig: m.celConfig,
+    edgeStyle: m.edgeStyle,
+    materialKeyframes: m.materialKeyframes,
     customVertexShader: m.customVertexShader,
     customFragmentShader: m.customFragmentShader,
   };
@@ -1172,6 +1260,10 @@ function buildGroup3dAssembly(
 
   for (const part of orderedParts) {
     resolvedById.set(part.id, part);
+    // v0.17 PR2: per-part resolved shading / keyframes / cutaway (cascade).
+    const partShading = resolveShadingCascade({ part, layer, beat: opts?.beatShading, skill: opts?.skillShading });
+    const partKeyframes = part.materialKeyframes ?? layer.materialKeyframes;
+    const partCutaway = cutawayTargetsPart(layer.cutaway3d, part.id) ? layer.cutaway3d! : null;
     const partGroup = new THREE.Group();
     partGroup.name = `group3d-part-${part.id}`;
     const piv = part.pivot ?? [0, 0, 0];
@@ -1308,7 +1400,7 @@ function buildGroup3dAssembly(
       // collapsed into the static batch — the batch would freeze its motion.
       if (updaters.length > updatersBefore) targetGroup.userData.kinematic = true;
       if (!geometry) return;
-      const material = acquireGroup3dMaterial(part, silhouetteState);
+      const material = acquireGroup3dMaterial(part, silhouetteState, partShading, Boolean(partCutaway));
       if (isDeformActive(part.deform3d)) {
         const useParentSpace = part.deform3d!.deformSpace === 'parent' && Boolean(part.parentPartId && partDeforms.has(part.parentPartId));
         const parentDef = useParentSpace && part.parentPartId ? partDeforms.get(part.parentPartId) : undefined;
@@ -1343,6 +1435,25 @@ function buildGroup3dAssembly(
       if (customShader) {
         updaters.push((timeSec) => customShader.update(timeSec));
       }
+      // v0.17 PR2: material keyframes compose through partFades for opacity
+      // (applyGroup3dLayerOpacity owns the final write) and direct writes
+      // for colour/roughness/etc.; the cutaway binding advances per frame.
+      if (hasMaterialKeyframes(partKeyframes)) {
+        const kfs = partKeyframes!;
+        updaters.push((_timeSec, _bpm, progress) => {
+          const state = evaluateMaterialKeyframes(kfs, progress ?? 0);
+          const kfOpacity = state.opacity;
+          const restState = { ...state, opacity: undefined };
+          if (kfOpacity !== undefined) partFades.set(part.id, kfOpacity);
+          applyMaterialKeyframeState(material, restState);
+        });
+        targetGroup.userData.kinematic = true;
+      }
+      if (partCutaway) {
+        const binding = attachCutawayToMaterial(material, partCutaway);
+        updaters.push((_timeSec, _bpm, progress) => binding.setProgress(progress ?? 0));
+        targetGroup.userData.kinematic = true;
+      }
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(-meshPivotOffset[0], -meshPivotOffset[1], -meshPivotOffset[2]);
       mesh.userData.isolatedMaterial = part.hasExplicitMaterial;
@@ -1357,6 +1468,9 @@ function buildGroup3dAssembly(
         !part.customVertexShader &&
         !part.customFragmentShader &&
         !part.motionKeyframes?.length &&
+        !hasMaterialKeyframes(partKeyframes) &&
+        !partCutaway &&
+        !edgeNeedsHull(partShading.edge) &&
         part.opacity > 0.999 &&
         !part.radialArray &&
         !(material as THREE.MeshPhysicalMaterial).userData?.m2mProceduralPbr;
@@ -1368,6 +1482,14 @@ function buildGroup3dAssembly(
       // so the sheet still casts.)
       mesh.receiveShadow = layer.castShadow3d && !zeroThicknessSheet;
       targetGroup.add(mesh);
+      // v0.17 PR2: silhouette hull rides beside the part mesh in the same
+      // instance group; it carries no staticBatchable flag, never collapses.
+      if (edgeNeedsHull(partShading.edge)) {
+        const hull = createEdgeHullMesh(geometry, partShading.edge, geometryWorldSize(geometry, baseScale));
+        hull.position.copy(mesh.position);
+        hull.renderOrder = mesh.renderOrder;
+        targetGroup.add(hull);
+      }
     };
 
     if (part.radialArray) {
@@ -1387,9 +1509,12 @@ function buildGroup3dAssembly(
         !part.translate &&
         !part.explode &&
         !layer.explode3d &&
+        !hasMaterialKeyframes(partKeyframes) &&
+        !partCutaway &&
+        !edgeNeedsHull(partShading.edge) &&
         part.opacity > 0.999;
       if (rigidRadial) {
-        const material = acquireGroup3dMaterial(part, silhouetteState);
+        const material = acquireGroup3dMaterial(part, silhouetteState, partShading);
         const inst = new THREE.InstancedMesh(geometry!, material, count);
         inst.name = `group3d-part-${part.id}-instances`;
         inst.userData.groupPartId = part.id;
@@ -1523,6 +1648,11 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   // v0.15.03: the update pass reads this to keep spline offsets in
   // unscaled world meters on worldMeters beats (see below).
   if (opts?.coordinateSpace === 'worldMeters') root.userData.m2mCoordinateSpace = 'worldMeters';
+  // v0.17 PR2: stash cascade rungs so the shared updater (layer + progress
+  // only) resolves GLB/parametric node shading identically to the build.
+  if (opts?.beatShading || opts?.skillShading) {
+    root.userData.m2mShadingCascade = { beat: opts.beatShading ?? null, skill: opts.skillShading ?? null };
+  }
   const pivot = new THREE.Group();
   pivot.name = 'procedural-foreground-pivot';
   root.add(pivot);
@@ -1532,7 +1662,10 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
   if (layer.assembly3d === 'Primitive3D') {
     const geometry = getPrimitiveGeometry(layer.primitiveShape, layer.bevelRadius, layer.knotP, layer.knotQ, layer.tubeRadius, layer.geometrySegments);
     if (layer.surfaceGradient) applySurfaceGradientToGeometry(geometry, layer.surfaceGradient);
-    const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
+    let material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
+    const layerShading = resolveShadingCascade({ layer, beat: opts?.beatShading, skill: opts?.skillShading });
+    if (shadingNeedsMaterial(layerShading)) material = applySlotShading(material, layerShading, layer);
+    const cutBinding = cutawayEnabled(layer.cutaway3d) ? attachCutawayToMaterial(material, layer.cutaway3d!) : null;
     // World engine Phase H + V2: deform3d applies across all Primitive3D shapes, Lathe3D, Tube3D, CSG3D, and Extrude3D.
     const deform = isDeformActive(layer.deform3d)
       ? attachDeform(material, geometryBox(geometry), layer.deform3d!)
@@ -1541,10 +1674,17 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
       customVertexShader: layer.customVertexShader,
       customFragmentShader: layer.customFragmentShader,
     });
-    if (deform || customShader) {
-      root.userData.update = (timeSec: number) => {
+    const pr2Updaters: Array<(timeSec: number, bpm?: number, progress?: number) => void> = [];
+    if (hasMaterialKeyframes(layer.materialKeyframes)) {
+      const kfs = layer.materialKeyframes!;
+      pr2Updaters.push((_t, _b, progress) => { applyMaterialKeyframeState(material, evaluateMaterialKeyframes(kfs, progress ?? 0)); });
+    }
+    if (cutBinding) pr2Updaters.push((_t, _b, progress) => cutBinding.setProgress(progress ?? 0));
+    if (deform || customShader || pr2Updaters.length > 0) {
+      root.userData.update = (timeSec: number, bpm?: number, progress?: number) => {
         deform?.update(timeSec);
         customShader?.update(timeSec);
+        for (const u of pr2Updaters) u(timeSec, bpm, progress);
       };
     }
     deformApplied = deform !== null;
@@ -1553,11 +1693,38 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     mesh.receiveShadow = layer.castShadow3d;
     updateProceduralPbrBounds(material as THREE.MeshPhysicalMaterial, geometry); // spec 2.4 q-space
     pivot.add(mesh);
+    if (edgeNeedsHull(layerShading.edge)) {
+      pivot.add(createEdgeHullMesh(geometry, layerShading.edge, geometryWorldSize(geometry)));
+    }
     for (const [face, decal] of Object.entries(layer.faceDecals ?? {})) addFaceDecal(pivot, layer.primitiveShape, face, decal, layer.opacity);
     root.userData.proceduralKind = 'Primitive3D';
   } else if (layer.assembly3d === 'VoxelSwarm3D') {
-    root.userData.voxelSwarm = makeVoxelSwarm(layer, pivot, silhouetteState);
+    root.userData.voxelSwarm = makeVoxelSwarm(layer, pivot, silhouetteState, opts);
     root.userData.proceduralKind = 'VoxelSwarm3D';
+    // v0.17 PR2: swarm material keyframes + cutaway ride a composed update
+    // (positions still advance via updateVoxelSwarm in the shared updater).
+    const swarmMaterials: THREE.Material[] = [];
+    pivot.traverse((obj) => {
+      const m = obj as THREE.InstancedMesh;
+      if (m.isInstancedMesh && m.material) swarmMaterials.push(m.material as THREE.Material);
+    });
+    const swarmUpdaters: Array<(timeSec: number, bpm?: number, progress?: number) => void> = [];
+    if (hasMaterialKeyframes(layer.materialKeyframes)) {
+      const kfs = layer.materialKeyframes!;
+      swarmUpdaters.push((_t, _b, progress) => {
+        const st = evaluateMaterialKeyframes(kfs, progress ?? 0);
+        for (const m of swarmMaterials) applyMaterialKeyframeState(m, st);
+      });
+    }
+    if (cutawayEnabled(layer.cutaway3d)) {
+      const bindings = swarmMaterials.map((m) => attachCutawayToMaterial(m, layer.cutaway3d!));
+      swarmUpdaters.push((_t, _b, progress) => { for (const b of bindings) b.setProgress(progress ?? 0); });
+    }
+    if (swarmUpdaters.length > 0) {
+      root.userData.update = (timeSec: number, bpm?: number, progress?: number) => {
+        for (const u of swarmUpdaters) u(timeSec, bpm, progress);
+      };
+    }
   } else if (layer.assembly3d === 'Asset3D') {
     // World engine (Phase A). buildAsset never throws; its lints and budget ride on userData for QA.
     const built = buildAsset({ asset: layer.asset, params: layer.params, material3d: layer.material3d, tier: activePreviewTier?.assetTier ?? 'mid' });
@@ -1586,7 +1753,10 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
       return root;
     }
     if (layer.surfaceGradient) applySurfaceGradientToGeometry(geometry, layer.surfaceGradient);
-    const material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
+    let material = createPrimitiveSurfaceMaterial(layer, silhouetteState);
+    const geoLayerShading = resolveShadingCascade({ layer, beat: opts?.beatShading, skill: opts?.skillShading });
+    if (shadingNeedsMaterial(geoLayerShading)) material = applySlotShading(material, geoLayerShading, layer);
+    const geoCutBinding = cutawayEnabled(layer.cutaway3d) ? attachCutawayToMaterial(material, layer.cutaway3d!) : null;
     const deform = isDeformActive(layer.deform3d)
       ? attachDeform(material, geometryBox(geometry), layer.deform3d!)
       : null;
@@ -1594,10 +1764,17 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
       customVertexShader: layer.customVertexShader,
       customFragmentShader: layer.customFragmentShader,
     });
-    if (deform || customShader) {
-      root.userData.update = (timeSec: number) => {
+    const geoPr2Updaters: Array<(timeSec: number, bpm?: number, progress?: number) => void> = [];
+    if (hasMaterialKeyframes(layer.materialKeyframes)) {
+      const kfs = layer.materialKeyframes!;
+      geoPr2Updaters.push((_t, _b, progress) => { applyMaterialKeyframeState(material, evaluateMaterialKeyframes(kfs, progress ?? 0)); });
+    }
+    if (geoCutBinding) geoPr2Updaters.push((_t, _b, progress) => geoCutBinding.setProgress(progress ?? 0));
+    if (deform || customShader || geoPr2Updaters.length > 0) {
+      root.userData.update = (timeSec: number, bpm?: number, progress?: number) => {
         deform?.update(timeSec);
         customShader?.update(timeSec);
+        for (const u of geoPr2Updaters) u(timeSec, bpm, progress);
       };
     }
     deformApplied = deform !== null;
@@ -1611,6 +1788,9 @@ export function buildProceduralForegroundGroup(layer: StageLayer, silhouetteStat
     mesh.receiveShadow = layer.castShadow3d && !zeroThicknessSheet;
     updateProceduralPbrBounds(material as THREE.MeshPhysicalMaterial, geometry); // spec 2.4 q-space
     pivot.add(mesh);
+    if (edgeNeedsHull(geoLayerShading.edge)) {
+      pivot.add(createEdgeHullMesh(geometry, geoLayerShading.edge, geometryWorldSize(geometry)));
+    }
     root.userData.proceduralKind = layer.assembly3d;
   } else if (layer.assembly3d === 'Group3D') {
     const { assemblyGroup, updaters, hasDeform, macroState, partFades } = buildGroup3dAssembly(layer, silhouetteState, opts);
@@ -1822,13 +2002,26 @@ export function updateProceduralForegroundGroup(
     pivot.position.set(0, 0, 0);
   }
   if (layer.assembly3d === 'Group3D') applyGroup3dLayerOpacity(group, layer.opacity, group.userData.partFades as ReadonlyMap<string, number> | undefined);
-  if (layer.assembly3d === 'ParametricScript3D' && (layer.glbNodeOverrides?.length || layer.explodeProgress)) {
+  if (layer.assembly3d === 'ParametricScript3D' && (layer.glbNodeOverrides?.length || layer.explodeProgress || layerHasShadingSurface(layer))) {
     // G5: explode/spin/keyframes on the script's named nodes — the same
-    // deterministic rest-pose applier CustomGlb uses.
+    // deterministic rest-pose applier CustomGlb uses. v0.17 PR2: the layer's
+    // shading surface (mode/edge/keyframes/cutaway) rides the same pass.
+    const cascade = group.userData.m2mShadingCascade as { beat?: ShadingCascadeInputs['beat']; skill?: ShadingCascadeInputs['skill'] } | undefined;
     applyGlbNodeOverrides(
       group,
-      { explodeProgress: layer.explodeProgress, glbNodeOverrides: layer.glbNodeOverrides },
-      localTimeSec
+      {
+        explodeProgress: layer.explodeProgress,
+        glbNodeOverrides: layer.glbNodeOverrides,
+        shadingMode: layer.shadingMode,
+        celConfig: layer.celConfig,
+        edgeStyle: layer.edgeStyle,
+        materialKeyframes: layer.materialKeyframes,
+        cutaway3d: layer.cutaway3d,
+        beatShading: cascade?.beat ?? null,
+        skillShading: cascade?.skill ?? null,
+      },
+      localTimeSec,
+      beatProgress
     );
   }
   if (layer.assembly3d === 'VoxelSwarm3D') updateVoxelSwarm(group, layer, localTimeSec);

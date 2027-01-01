@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { GlbNodeOverride } from '../../types/motionDoc';
 import { applyGlbNodeOverrides } from './glbNodes';
+import { layerHasShadingSurface, type ShadingCascadeInputs } from './shading3d';
 
 interface CachedGlbEntry {
   wrapper: THREE.Group;
@@ -102,6 +103,12 @@ export interface UploadedGlbLayerControls {
   glbClipSpeed?: number;
   glbNodeOverrides?: readonly GlbNodeOverride[];
   explodeProgress?: number;
+  // v0.17 PR2: layer shading rung (full StageLayer satisfies this structurally).
+  shadingMode?: import('../../types/motionDoc').ShadingMode;
+  celConfig?: import('../../types/motionDoc').CelShadingConfig;
+  edgeStyle?: import('../../types/motionDoc').EdgeStyle;
+  materialKeyframes?: readonly import('../../types/motionDoc').MaterialKeyframe[];
+  cutaway3d?: import('../../types/motionDoc').Cutaway3d;
 }
 
 /** Clip selection: authored name → authored index → legacy animations[0]. */
@@ -131,6 +138,9 @@ export function evaluateUploadedGlbMotion(
   localTimeSec: number,
   spinSpeed = 0,
   controls?: UploadedGlbLayerControls,
+  /** v0.17 PR2: beat progress 0..1 for material keyframes / cutaway sweeps. */
+  beatProgress01 = 0,
+  shadingCascade?: { beat?: ShadingCascadeInputs['beat']; skill?: ShadingCascadeInputs['skill'] } | null,
 ): void {
   if (group.userData.baseRotY === undefined) {
     group.userData.baseRotY = group.rotation.y;
@@ -170,7 +180,14 @@ export function evaluateUploadedGlbMotion(
     }
     mixer.setTime(clipTime);
   }
-  if (controls?.glbNodeOverrides?.length) {
-    applyGlbNodeOverrides(model, controls, localTimeSec);
+  if (controls?.glbNodeOverrides?.length || layerHasShadingSurface(controls)) {
+    applyGlbNodeOverrides(
+      model,
+      shadingCascade
+        ? { ...(controls ?? {}), beatShading: shadingCascade.beat ?? null, skillShading: shadingCascade.skill ?? null }
+        : (controls ?? {}),
+      localTimeSec,
+      beatProgress01,
+    );
   }
 }
