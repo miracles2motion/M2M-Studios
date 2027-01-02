@@ -127,6 +127,8 @@ const COMMON_LAYER_KEYS = new Set([
   'visible',
   // v0.17 PR3: 2D<->3D fusion attachments (all kinds).
   'pinTo3d', 'worldPlane3d',
+  // v0.17 PR4: FX emitters + surface decals (all kinds).
+  'fxEmitters3d', 'surfaceDecals3d',
 ]);
 
 const KIND_LAYER_KEYS: Record<string, Set<string>> = {
@@ -180,7 +182,7 @@ const KIND_LAYER_KEYS: Record<string, Set<string>> = {
   ]),
 };
 
-const STRICT_3D_KEY_RE = /^(?:mesh3d|primitive3d|deform3d|group3d|parts3d|partTemplates3d|assembly3d|parametricScript3d|material3d|rot3d|castShadow3d|glbDataUrl|primitiveShape|primitiveColor|faceDecals|swarm|particleCount|particleTier|particleShape3d|splinePath3d|thingInstance|camera3dPath|thingDefinitions|splatBackground)/i;
+const STRICT_3D_KEY_RE = /^(?:mesh3d|primitive3d|deform3d|group3d|parts3d|partTemplates3d|assembly3d|parametricScript3d|material3d|rot3d|castShadow3d|glbDataUrl|primitiveShape|primitiveColor|faceDecals|swarm|particleCount|particleTier|particleShape3d|splinePath3d|thingInstance|camera3dPath|thingDefinitions|splatBackground|fxEmitter|surfaceDecal)/i;
 
 /**
  * Serializes a MotionDoc for AI context: filters each layer's properties strictly by `layer.kind`

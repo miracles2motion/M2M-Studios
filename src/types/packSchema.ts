@@ -26,6 +26,8 @@ import {
   rig2dWarpDeformerSchema,
   rigFaceSchema,
   sceneLighting2dPassSchema,
+  fxStyleSchema,
+  worldLightClockStopSchema,
 } from './motionDoc';
 
 // ---------------------------------------------------------------------------
@@ -54,6 +56,10 @@ export const skillLookDev3dSchema = z.object({
   shadingMode: z.enum(['pbr', 'celQuantized', 'matteClay', 'technicalFlat']).optional(),
   celConfig: celShadingConfigSchema.optional(),
   edgeStyle: edgeStyleSchema.optional(),
+  // v0.17 PR4 (Pillars 4+5B): Skill defaults for FX styling and the world
+  // light clock (lowest rung under beat clocks / emitter style fields).
+  fxStyleDefault: fxStyleSchema.optional(),
+  worldLightClockDefaults: worldLightClockStopSchema.optional(),
 });
 export type SkillLookDev3d = z.infer<typeof skillLookDev3dSchema>;
 

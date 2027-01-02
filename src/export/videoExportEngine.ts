@@ -126,6 +126,9 @@ import { installShaderFailureReporter, takeShaderFailureWarnings } from '../stag
 import { rigPartWithContrastStroke } from '../stage/rigPartContrast';
 import { GRAIN_TILE_SIZE, bloomCanvasFilter, bloomDownscaleFactor, bloomPlan, chromaticAberrationMaxPx, chromaticAberrationPixels, gradeRgbaPixels, halationCanvasFilter, halationPlan, isGradeIdentity, overlayFxComposite, paintOverlayFxRgba, grainAlpha, grainOffsetPx, grainTileRgba, resolveFilmGrade, resolvePostFx, vignetteColors, vignetteGradient, darkStudioVignetteMood, type PostFxSettings } from '../stage/postFx2d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup } from '../stage/three/proceduralForeground3d';
+import { evaluateActionSequence, createRestPointResolver, applyAttachPose, type ActionState } from '../stage/actionSequence';
+import { syncBeatFxAndDecals, skillFxStyleDefault } from '../stage/three/fx3d';
+import { resolveWorldLightClockState, applyWorldLightClockToLights, syncWorldLightClockCelTint, syncWorldLightClockSky } from '../stage/three/worldLightClock';
 import { prepareWorldBeat, resolveActorWorldPlacement } from '../stage/three/worldPlacement3d';
 import { lintDocActorCollisions } from '../stage/three/actorCollision3d';
 import { EXPORT_VERTEX_BUDGET, withVertexBudget } from '../stage/three/proceduralGeometry3d';
@@ -804,8 +807,22 @@ export class OffscreenThreeExportRig {
     const worldPrep = beat.coordinateSpace === 'worldMeters' ? prepareWorldBeat(beat) : null;
 
     const shadingCascade = { beat: beatShadingRung(beat), skill: skillShadingRung(doc) };
+    // v0.17 PR4: pure action states for this frame (shared evaluator; the
+    // rest-point resolver feeds lookAt/attach context). Zero cost on beats
+    // without actionSequence layers.
+    const hasActionLayers = passModels.some((l) => l.actionSequence?.length);
+    const restPointResolver = hasActionLayers ? createRestPointResolver({ layers: beat.layers, timeSec: localSec }) : null;
+    const actionStates = new Map<string, ActionState>();
     for (const rawLayer of passModels) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
+      const actState = restPointResolver && layer.actionSequence?.length
+        ? evaluateActionSequence(layer.actionSequence, layer.actionClips ?? [], localSec, {
+            anchorM: layer.worldPosition,
+            resolveTargetPointM: restPointResolver,
+            resolvePivotPointM: (pivotId) => restPointResolver(layer.id, pivotId),
+          })
+        : null;
+      if (actState) actionStates.set(layer.id, actState);
       activeIds.add(layer.id);
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
@@ -845,7 +862,7 @@ export class OffscreenThreeExportRig {
 
       let worldX = ((layer.x - 50) / 50) * frustumHalfW;
       let worldY = ((50 - layer.y) / 50) * frustumHalfH;
-      const worldZ = (layer.z / 140) * 0.8;
+      let worldZ = (layer.z / 140) * 0.8; // let: v0.17 PR4 action travel adds here
 
       let entranceScaleMul = 1;
       let extraRotZDeg = 0;
@@ -928,6 +945,13 @@ export class OffscreenThreeExportRig {
       // v0.15.0 (\u00a7B.1/B.3): worldMeters layers place by authored meters via
       // the shared solver (identical in Stage and Export).
       const worldPlace = worldPrep ? resolveActorWorldPlacement(layer, beat, worldPrep, localSec) : null;
+      // v0.17 PR4: pure actionSequence travel on the legacy path (the
+      // worldMeters solver already carries offset + parabolic arc lift).
+      if (!worldPlace && actState) {
+        worldX += actState.offsetM[0];
+        worldY += actState.offsetM[1] + actState.arcLiftM;
+        worldZ += actState.offsetM[2];
+      }
       if (worldPlace) {
         entry.group.position.set(worldPlace.position[0], worldPlace.position[1], worldPlace.position[2]);
         const ws = worldPlace.scale * entranceScaleMul;
@@ -943,14 +967,14 @@ export class OffscreenThreeExportRig {
       }
       entry.group.rotation.set(
         THREE.MathUtils.degToRad(layer.rot3dX),
-        THREE.MathUtils.degToRad(layer.rot3dY),
+        THREE.MathUtils.degToRad(layer.rot3dY) + (actState?.yawRad ?? 0),
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
       const effEnv = layerReflectionPreset(layer, doc.background);
       if (effEnv === 'physicalSky') physicalSkyNeeded = true;
       applyEnvironmentToGroup(entry.group, effEnv, layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
-      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress, doc.format.fps);
+      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress, doc.format.fps, actState);
       else {
         evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer, localProgress, shadingCascade);
         // v0.14.21: hero-rig deltas compose over the mixer/clip pose (§4.8).
@@ -962,6 +986,37 @@ export class OffscreenThreeExportRig {
       }
     }
 
+
+    // v0.17 PR4: live attachTo — targets ride their CURRENT matrices
+    // (Pivot3D chains, explodeProgress, parent moveTo included). Runs after
+    // every layer's placement/update so matrices are this-frame fresh.
+    if (actionStates.size) {
+      for (const [layerId, actState] of actionStates) {
+        if (!actState.attach) continue;
+        const entry = this.layerCache.get(layerId);
+        const targetEntry = this.layerCache.get(actState.attach.targetId);
+        if (!entry || !targetEntry) continue;
+        const partId = actState.attach.partId ?? actState.attach.socketId;
+        const targetObj = partId
+          ? (targetEntry.group.getObjectByName(`group3d-part-${partId}`) ?? targetEntry.group.getObjectByName(partId) ?? targetEntry.group)
+          : targetEntry.group;
+        applyAttachPose(entry.group, targetObj, actState.attach.offsetM);
+      }
+    }
+    // v0.17 PR4: FX emitters + surface decals (identical sync to Stage).
+    syncBeatFxAndDecals({
+      layers: beat.layers,
+      resolveGroup: (id) => this.layerCache.get(id)?.group,
+      resolveObject: (id, partId) => {
+        const g = this.layerCache.get(id)?.group;
+        if (!g) return null;
+        return partId ? (g.getObjectByName(`group3d-part-${partId}`) ?? g.getObjectByName(partId) ?? g) : g;
+      },
+      timeSec: localSec,
+      progress: localProgress,
+      beatDurationSec: beat.durationSec ?? 4,
+      fxStyleDefault: skillFxStyleDefault(doc),
+    });
     this.layersGroup.userData.m2mScreenEdge = resolveScreenEdgeStyle(passModels, shadingCascade.beat, shadingCascade.skill);
     for (const rawLayer of rigLayers) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
@@ -1155,6 +1210,12 @@ export class OffscreenThreeExportRig {
         return new THREE.Box3().setFromObject(skyBoundsGroup);
       });
     }
+    // v0.17 PR4: world light clock (identical path to Stage — PBR rig + cel
+    // uniforms + sky ramp, evaluated purely from beat progress).
+    const lightClockState = resolveWorldLightClockState(doc, beat, localProgress);
+    if (lightClockState) applyWorldLightClockToLights(lightClockState, { key: this.keyLight, fill: this.fillLight });
+    syncWorldLightClockCelTint(this.layersGroup, lightClockState?.shadowTintHex ?? null);
+    syncWorldLightClockSky(this.bgScene, lightClockState);
     const skyOn = plane !== 'above2d' && physicalSkyNeeded && silState === 'normal';
     this.renderer.clear(true, true, true);
     if (this.worldBgGroup.visible || (this.splatBgGroup?.visible ?? false) || skyOn) {

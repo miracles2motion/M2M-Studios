@@ -21,6 +21,7 @@ import {
 import { resolveGroundSnapY, worldLayerScale, type WorldAabb } from './worldGrounding3d';
 import { evaluateWalkKinematics, type ArcLut } from './worldLocomotion3d';
 import { splineArcLutFor } from './proceduralForeground3d';
+import { evaluateActionSequence } from '../actionSequence';
 
 export interface WorldBeatPrep {
   // ObstacleBox[] (kind/layerId retained) so the sim can lift soleY from tread tops.
@@ -279,8 +280,25 @@ export function resolveActorWorldPlacement(
     // for the pivot's local spline height so soles sit flush on the surface.
     originY = snap.originY - offsetWorld[1];
   }
+  // v0.17 PR4: pure actionSequence offsets apply ABOVE the resolved surface
+  // height — the parabolic moveTo arc lift (arcHeightM) raises the actor
+  // over the groundSnap/actorCollision sole so hops never flatten mid-air,
+  // and the horizontal travel lands on the snapped surface at each instant.
+  let actX = 0;
+  let actY = 0;
+  let actZ = 0;
+  if (layer.actionSequence?.length) {
+    const act = evaluateActionSequence(layer.actionSequence, layer.actionClips ?? [], timeSec, {});
+    actX = act.offsetM[0];
+    actY = act.arcLiftM;
+    actZ = act.offsetM[2];
+  }
   return {
-    position: [resolvedX - offsetWorld[0], originY, resolvedZ - offsetWorld[2]],
+    position: [
+      resolvedX - offsetWorld[0] + actX,
+      originY + actY,
+      resolvedZ - offsetWorld[2] + actZ,
+    ],
     scale,
   };
 }
