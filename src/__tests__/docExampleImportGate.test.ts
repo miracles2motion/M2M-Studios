@@ -17,6 +17,8 @@ import { parsePackMarkdown } from '../packs/packMarkdownIO';
 import { hydrateDocumentWithPacks } from '../packs/hydrateDocument';
 import { clearPackStoreForTests, installPack, listInstalledPacks } from '../packs/packStore';
 import { FLAGSHIP_PACKS } from '../packs/flagshipPacks';
+import { resolveBeatStageLayers } from '../stage/stageEntities';
+import type { PackManifest } from '../types/packSchema';
 
 const readText = (...parts: string[]): string => readFileSync(join(process.cwd(), ...parts), 'utf8');
 
@@ -373,5 +375,109 @@ describe('v0.15.01 hotfix — procedural fields on referenced (assetRef/thingIns
     expect(() =>
       importProjectJson(filmWith([{ id: 't', kind: 'text', text: 'Hi', worldPosition: [0, 0, 0] }])),
     ).toThrow(/worldPosition/);
+  });
+});
+
+describe('v0.17 PR5 — contrasting proof fixtures (docs/examples, zero single-style lock-in)', () => {
+  const DIORAMA_PACK = {
+    id: 'diorama-props',
+    name: 'Diorama Props',
+    description: 'Pack v1.2 proof pack: quadruped actor + socketed crate.',
+    revision: 1,
+    assets: [
+      {
+        id: 'field-mule', kind: 'group3d', name: 'Field Mule', description: 'Quadruped carrier mule.', revision: 1,
+        gaitProfile: 'quadruped',
+        walkJoints: { legL: 'leg_fl', legR: 'leg_fr', strideLengthM: 0.55 },
+        actionClips: [
+          {
+            id: 'walk-cycle', durationSec: 1.2,
+            pivotTracks: { leg_fl: [{ atPct: 0, rotDeg: [20, 0, 0] }, { atPct: 0.5, rotDeg: [-15, 0, 0] }, { atPct: 1, rotDeg: [20, 0, 0] }] },
+          },
+          {
+            id: 'graze', durationSec: 2,
+            pivotTracks: { neck_pivot: [{ atPct: 0, rotDeg: [0, 0, 0] }, { atPct: 1, rotDeg: [25, 0, 0] }] },
+          },
+        ],
+        parts3d: [
+          { id: 'shell', kind: 'Primitive3D', primitiveShape: 'roundedCube', primitiveColor: '#7A8B5A' },
+          { id: 'neck_pivot', kind: 'Pivot3D', parentPartId: 'shell', position: [0.4, 0.2, 0] },
+          { id: 'head_box', kind: 'Primitive3D', primitiveShape: 'roundedCube', parentPartId: 'neck_pivot', primitiveColor: '#5D6B45' },
+          { id: 'leg_fl', kind: 'Primitive3D', primitiveShape: 'capsule', parentPartId: 'shell', position: [0.3, -0.2, 0.15] },
+          { id: 'leg_fr', kind: 'Primitive3D', primitiveShape: 'capsule', parentPartId: 'shell', position: [0.3, -0.2, -0.15] },
+        ],
+      },
+      {
+        id: 'supply-crate', kind: 'group3d', name: 'Supply Crate', description: 'Crate with a cradle socket.', revision: 1,
+        attachSockets: [{ id: 'cradle', parentPartId: 'crate_body', localPosM: [0, 0.45, 0] }],
+        cutawayTargets: ['crate_body'],
+        parts3d: [
+          { id: 'crate_body', kind: 'Primitive3D', primitiveShape: 'roundedCube', primitiveColor: '#9C7B4F' },
+          { id: 'crate_lid', kind: 'Primitive3D', primitiveShape: 'roundedCube', parentPartId: 'crate_body', position: [0, 0.3, 0], primitiveColor: '#B08D5F' },
+        ],
+      },
+    ],
+  } as unknown as PackManifest;
+
+  it('F1 cel-ink cutaway cumulative build imports and resolves the persistent stage', () => {
+    const raw = readText('docs', 'examples', 'v017-cutaway-mechanical-9x16.json');
+    expect(raw).toContain('"celQuantized"');
+    expect(raw).toContain('"creaseAndHull"');
+    const imported = importProjectJson(raw).doc;
+    expect(imported.stageEntities?.map((e) => e.id)).toEqual(['hero_assembly', 'spec_plane']);
+
+    const beat1 = resolveBeatStageLayers(imported, 0);
+    const hero1 = beat1.find((l) => l.id === 'hero_assembly')!;
+    expect(hero1.shadingMode).toBe('celQuantized');
+    expect(hero1.edgeStyle?.mode).toBe('creaseAndHull');
+    expect(hero1.cutaway3d?.enabled).toBe(true);
+    expect(hero1.cutaway3d?.mode).toBe('plane');
+    expect(hero1.fxEmitters3d?.[0]).toMatchObject({ id: 'weld_sparks', kind: 'sparkBurst', style: 'cel' });
+    const coil = hero1.parts3d?.find((p) => p.id === 'core_coil');
+    expect(coil?.materialKeyframes).toHaveLength(3);
+    const callout = beat1.find((l) => l.id === 'callout_coil');
+    expect(callout?.pinTo3d).toMatchObject({ targetId: 'hero_assembly', partId: 'core_coil' });
+    expect(callout?.pinTo3d?.leaderLine?.animatedTrim).toBe(true);
+    const note = beat1.find((l) => l.id === 'anchor_note');
+    expect(note?.spatialAnchor).toMatchObject({ targetId: 'hero_assembly', align: 'flushRight' });
+
+    const beat2 = resolveBeatStageLayers(imported, 1);
+    const hero2 = beat2.find((l) => l.id === 'hero_assembly')!;
+    expect(hero2.cutaway3d?.mode).toBe('boxCarve'); // cumulative delta 2 replaced the plane sweep
+    expect(hero2.parts3d?.find((p) => p.id === 'casing')?.opacity).toBe(0.92);
+
+    const beat3 = resolveBeatStageLayers(imported, 2);
+    expect(beat3.some((l) => l.id === 'spec_plane')).toBe(true); // beatRange [2,2] entity enters
+    expect(beat3.find((l) => l.id === 'spec_plane')?.worldPlane3d?.castShadow).toBe(true);
+    expect(beat3.find((l) => l.id === 'hero_assembly')?.cutaway3d?.mode).toBe('boxCarve'); // carried by inheritStage
+  });
+
+  it('F2 PBR living diorama imports and Pack v1.2 hydration auto-wires gait/clips/sockets', () => {
+    const raw = readText('docs', 'examples', 'v017-living-diorama-pbr-16x9.json');
+    expect(raw).not.toContain('celQuantized'); // zero cel lock-in: F2 is pure PBR/matteClay
+    expect(raw).toContain('"physicalSky"');
+    installPack(DIORAMA_PACK);
+    const imported = importProjectJson(raw).doc;
+    const hydrated = hydrateDocumentWithPacks(imported, listInstalledPacks());
+
+    const mule = hydrated.beats[0].layers.find((l) => l.id === 'mule')!;
+    expect(mule.walkDriver3d?.joints?.gait).toBe('quadruped'); // gaitProfile auto-wire
+    expect(mule.actionClips?.map((c) => c.id)).toEqual(expect.arrayContaining(['walk-cycle', 'graze']));
+    expect(mule.actionSequence?.some((s) => s.kind === 'playClip' && s.clipId === 'walk-cycle')).toBe(true); // assetOverrides.actions append
+    expect(mule.actionSequence?.some((s) => s.kind === 'moveTo')).toBe(true); // authored steps kept
+    expect(mule.edgeStyle?.mode).toBe('crease'); // edgeStyleOverride applied
+    expect(mule.parts3d?.find((p) => p.id === 'shell')?.primitiveColor).toBe('#6E7F52'); // materialOverrides recolor
+
+    const crate = hydrated.beats[0].layers.find((l) => l.id === 'crate')!;
+    const socket = crate.parts3d?.find((p) => p.id === 'socket:cradle');
+    expect(socket).toBeTruthy();
+    expect(socket?.parentPartId).toBe('crate_body');
+
+    expect(hydrated.beats[0].worldLightClock).toHaveLength(3);
+    expect(hydrated.background.envPreset).toBe('physicalSky');
+
+    const beat2 = resolveBeatStageLayers(hydrated, 1);
+    const mule2 = beat2.find((l) => l.id === 'mule')!;
+    expect(mule2.actionSequence?.some((s) => s.kind === 'playClip' && s.clipId === 'graze')).toBe(true); // queueActions delta
   });
 });

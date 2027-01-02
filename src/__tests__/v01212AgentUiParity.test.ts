@@ -157,7 +157,11 @@ function sampleFor(spec: AdvancedFieldSpec): unknown {
   if (spec.type === 'text') return 'sample';
   const min = spec.min ?? 0;
   const max = spec.max ?? 1;
-  return Math.round(((min + max) / 2) * 100) / 100;
+  const mid = (min + max) / 2;
+  // v0.17 (PR5): integer-step fields (e.g. celConfig.bands 2..5 step 1) must
+  // sample integers — the schema rejects float band counts.
+  const sampled = spec.step !== undefined && Number.isInteger(spec.step) && spec.step >= 1 ? Math.round(mid) : mid;
+  return Math.round(sampled * 100) / 100;
 }
 
 function seedParent(scope: Record<string, unknown>, path: string[]): Record<string, unknown> {

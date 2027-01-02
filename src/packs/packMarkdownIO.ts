@@ -240,6 +240,24 @@ function describeAssetControls(asset: AssetDefinition): string[] {
   if (pivots && pivots.length > 0) {
     lines.push(`  - \`exposedPivots\`: ${pivots.map((p) => `\`${p.partId}\``).join(', ')}`);
   }
+  // v0.17 PR5 (Pack v1.2): Lean control surface — clip/socket/target IDs and
+  // the gait kind only; keyframes, socket transforms and part geometry stay
+  // in the Full fence so the Director View remains <1,800 tokens.
+  const clips = record.actionClips as Array<{ id: string }> | undefined;
+  if (clips && clips.length > 0) {
+    lines.push(`  - \`actionClips\`: ${clips.map((c) => `\`${c.id}\``).join(', ')} (drive via layer \`assetOverrides.actions\` or authored playClip steps)`);
+  }
+  const sockets = record.attachSockets as Array<{ id: string }> | undefined;
+  if (sockets && sockets.length > 0) {
+    lines.push(`  - \`attachSockets\`: ${sockets.map((s) => `\`${s.id}\``).join(', ')} (attachTo socketId)`);
+  }
+  const cutTargets = record.cutawayTargets as string[] | undefined;
+  if (cutTargets && cutTargets.length > 0) {
+    lines.push(`  - \`cutawayTargets\`: ${cutTargets.map((t) => `\`${t}\``).join(', ')} (cutaway3d.targetPartIds default)`);
+  }
+  if (typeof record.gaitProfile === 'string') {
+    lines.push(`  - \`gaitProfile\`: \`${record.gaitProfile}\` (walkDriver3d joints.gait on hydration)`);
+  }
   const params = record.exposedParams as Array<{ name: string; defaultValue: number }> | undefined;
   if (params && params.length > 0) {
     lines.push(`  - \`paramValues\`: ${params.map((p) => `\`${p.name}\` (${p.defaultValue})`).join(', ')}`);

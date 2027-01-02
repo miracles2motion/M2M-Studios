@@ -365,7 +365,9 @@ function partRestOffsetM(layer: StageLayer, partId: string): Vec3 {
   const byId = new Map(parts.map((p) => [p.id, p]));
   const out: Vec3 = [0, 0, 0];
   const seen = new Set<string>();
-  let cur = byId.get(partId);
+  // v0.17 PR5: Pack attachSockets materialize as `socket:<id>` parts — accept
+  // both the bare socket id and the materialized part id.
+  let cur = byId.get(partId) ?? byId.get(`socket:${partId}`);
   while (cur && !seen.has(cur.id)) {
     seen.add(cur.id);
     const pos = cur.position ?? [0, 0, 0];
@@ -509,7 +511,7 @@ export function validateActionGraph(layers: readonly StageLayer[]): ActionGraphI
         if (step.targetId && !byId.has(step.targetId)) {
           issues.push({ code: 'unknown_target', layerId: layer.id, detail: `lookAt target ${step.targetId} not on stage` });
         }
-        if (partIds.size > 0 && !partIds.has(step.pivotId)) {
+        if (partIds.size > 0 && !partIds.has(step.pivotId) && !partIds.has(`socket:${step.pivotId}`)) {
           issues.push({ code: 'unknown_pivot', layerId: layer.id, detail: `lookAt pivot ${step.pivotId} not a part` });
         }
       }

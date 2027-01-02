@@ -2,7 +2,7 @@
  * @m2m-studio/mcp-server — official MCP surface for M2M Studio (proposal Part 3.2).
  *
  * Canonical catalog (1:1 parity with the in-app Co-Director tools):
- *   21 tools · 10 resources · 5 prompts
+ *   23 tools · 10 resources · 5 prompts
  * Dual transports: stdio (default) and Streamable HTTP (POST /mcp, session-aware).
  *
  * Zero dependencies beyond the official Model Context Protocol SDK: the server
@@ -40,6 +40,7 @@ import type { TraceImageToVectorsOptions } from '../../src/vector/traceV2/types'
 import { SCHEMA_NODE_BUDGET, SCHEMA_PATH_BUDGET } from '../../src/vector/traceV2/stage6';
 import { getSkillById, listAllSkills } from '../../src/marketplace/tasteSkillsRegistry';
 import { compileParametric } from '../../src/parametric/sceneBridge';
+import { inspectStageTopology, resolveSpatialAnchors } from '../../src/stage/stageTopology';
 import { estimateTokens, exportPackMarkdown, parsePackMarkdown } from '../../src/packs/packMarkdownIO';
 import { createPackRegistry, layersReferencingPack, missingPackDependencies, outdatedPackPins, type PackRegistry } from '../../src/packs/hydrateAssetRef';
 import { FLAGSHIP_PACKS } from '../../src/packs/flagshipPacks';
@@ -716,6 +717,47 @@ export async function createM2MServer(): Promise<McpServer> {
       });
     },
   );
+  // ── v0.17 PR5: persistent-stage topology (23-tool catalog) ─────────────
+  server.registerTool(
+    'inspectStageTopology',
+    {
+      title: 'Inspect stage topology',
+      description: 'Resolve the persistent stage for a MotionDoc: per-beat resolved layers (stageEntities + stageDeltas + inheritStage applied through the same compiler Stage/Export render with), spatial-anchor flags, and near_miss/overlap/anchor diagnostics. Pure read — use before authoring anchors or deltas against a persistent stage.',
+      inputSchema: {
+        docJson: z.string().describe('Full MotionDoc JSON (full document).'),
+      },
+    },
+    async ({ docJson }) => {
+      let doc: MotionDoc;
+      try {
+        doc = parseDoc(docJson);
+      } catch (error) {
+        return json({ ok: false, error: `Invalid MotionDoc JSON: ${error instanceof Error ? error.message : String(error)}` });
+      }
+      return json({ ok: true, topology: inspectStageTopology(doc) });
+    },
+  );
+
+  server.registerTool(
+    'resolveSpatialAnchors',
+    {
+      title: 'Resolve spatial anchors',
+      description: 'Return every spatialAnchor in the resolved stage with its resolved world position (metres) plus anchor cycle/missing diagnostics. Use to verify anchored layouts before rendering.',
+      inputSchema: {
+        docJson: z.string().describe('Full MotionDoc JSON (full document).'),
+      },
+    },
+    async ({ docJson }) => {
+      let doc: MotionDoc;
+      try {
+        doc = parseDoc(docJson);
+      } catch (error) {
+        return json({ ok: false, error: `Invalid MotionDoc JSON: ${error instanceof Error ? error.message : String(error)}` });
+      }
+      return json({ ok: true, ...resolveSpatialAnchors(doc) });
+    },
+  );
+
 
   // ── 10 canonical resources ───────────────────────────────────────────
   server.registerResource(

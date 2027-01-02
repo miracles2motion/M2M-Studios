@@ -1,6 +1,6 @@
 # M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.17.04 · Pack v1.1 authoring (Pack v1 + v0.16 `rig2d` assets) · State this version first.
+Guide version: v0.17.05 · Pack v1.2 authoring (Pack v1 + v0.16 `rig2d` assets + v0.17 director fields) · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a `.pack.md` file (or `.zip` bundle) and click **`+ Import Skill / Pack`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -332,12 +332,13 @@ Built-in `.pack.md` exemplars live in `public/packs/` (served at `/packs/<id>.pa
 
 Install one, open any asset in the Edit Asset Canvas (§13–§14), or paste its Lean view into an external LLM and direct a film with `assetRef` — the exact loop these files were built to teach.
 
-### MCP server: 21 tools · 10 resources · 5 prompts
+### MCP server: 23 tools · 10 resources · 5 prompts
 
 `@m2m-studio/mcp-server` gains the Pack v1 surface (stdio + Streamable HTTP, unchanged transports):
 
 - **Tools** — `inspectPackCatalog` (list/detail the flagship catalog), `exportPackMarkdown(packId, mode)` (`lean` Director View or `full` lossless source, with token estimate), `importPackMarkdown(markdown)` (stateless parse + field-level diagnostics), `resolvePackDependencies(doc)` (missing vs outdated pins + referencing-layer counts for a MotionDoc).
 - **Rig2d tools (v0.16.2)** — `importLayeredSvgToRig2d(svgText)` converts a layered SVG into a validated `meshRig2d` payload (iris→sclera clips, `*_closed` blink swaps, pivot + physics hair/earrings); `inspectRig2dControls(packId, assetId)` returns the Lean control surface of a flagship `rig2d` asset.
+- **Stage topology tools (v0.17.5)** — `inspectStageTopology(docJson)` resolves the persistent stage (`stageEntities` + `stageDeltas` + `inheritStage` through the render compiler) with near_miss/overlap/anchor diagnostics; `resolveSpatialAnchors(docJson)` returns every `spatialAnchor` with its resolved world position (metres). Both are pure reads over the authored document.
 - **Resources** — `m2m://packs/index.json`, `m2m://packs/{id}/pack.md` (full), `m2m://packs/{id}/director.md` (lean), alongside the existing `m2m://docs/create-a-pack-guide.md`.
 - **Prompt** — `create-pack-v1` (renamed from the early `create-a-pack` so the shipped name matches the spec; arguments unchanged).
 
@@ -355,6 +356,19 @@ Fence: ```` ```json m2m-asset:rig2d:<id> ```` + `{ kind: "rig2d", id, name, view
 - **Per-beat drive (never geometry):** `assetOverrides: { pose?, colorSlots?, rig2dParamValues? }` + layer `rig2dParamKeyframes`/`rig2dParamModifiers` in the film. **Lean views list params/poses/parts only** (no paths) and stay < 1,800 tokens.
 - **Authoring:** import a layered SVG (named `<g id>` groups) with the Studio importer or MCP `importLayeredSvgToRig2d`, pose it in the **Rig2d Studio**, and inspect it with MCP `inspectRig2dControls`. Reference implementation: the flagship `nocturne-baroque-25d` pack (`rig2d/baroque-portrait`).
 
+
+### `group3d` director fields — Pack v1.2 (v0.17)
+
+Fence fields on `group3d` assets (all optional, additive; `packVersion` stays `"1.0"`):
+
+- **`actionClips[]` (≤24)** — `{ id, durationSec (0.05..30), loop?, pivotTracks: { [partId]: [{ atPct, posM?, rotDeg? }] } }`. Auto-wired onto the hydrated carrier when the film layer authors none.
+- **`gaitProfile`** — `"biped"|"quadruped"|"avianHop"|"wheelTrack"`; auto-wires `walkDriver3d.joints.gait` at hydration (pair with `walkJoints` for leg/arm/head joints).
+- **`attachSockets[]` (≤32)** — `{ id (1..60), parentPartId?, localPosM, localRotDeg? }`. Hydration generates a `socket:<id>` Pivot3D part per socket — address it from `actionSequence.attachTo`, `pinTo3d.partId`, or `spatialAnchor.socketId` as `"socket:<id>"`.
+- **`cutawayTargets[]` (≤64 part ids)** — the default cutaway targets for instance `assetOverrides.cutaway`.
+
+Per-instance **`assetOverrides`** additions (the film layer stores only the difference): `actions[]` (≤32 `{ clipId, startSec?, durationSec?, blendSec?, speed?, surfaceVariant? }` → appended `playClip` steps; authored `actionSequence` is kept), `materialOverrides: { [partId]: { colorHex?, opacity? } }`, `cutaway` (full `cutaway3d`; targets default to the asset's `cutawayTargets`), `edgeStyleOverride` (wins over the layer edge).
+
+**Lean Director View** emits `` `actionClips` `` / `` `attachSockets` `` / `` `cutawayTargets` `` **ID lines only** (plus one `` `gaitProfile` `` line) — never geometry or keyframes — so the lean view stays **< 1,800 tokens**. The **Edit Asset Canvas** `group3d` studio previews any clip live, lists the sockets, scrubs the Cutaway/X-Ray plane, and toggles the Skill-rung `shadingMode`/`edgeStyle` preview before you save. Reference film shape: `docs/examples/v017-living-diorama-pbr-16x9.json` (hydration auto-wires in action).
 
 ### Co-Director: Lean View auto-injection
 

@@ -32,8 +32,10 @@ function listAfter(start: string, end: RegExp = /\.(\s|$)/): string[] {
 const sortEq = (a: readonly unknown[], b: readonly unknown[]) => expect([...a].map(String).sort()).toEqual([...b].map(String).sort());
 
 describe('core guide is compact', () => {
-  it('stays under 1,500 tokens (chars/4 estimate)', () => {
-    expect(guide.length / 4).toBeLessThan(1500);
+  it('stays under 1,650 tokens (chars/4 estimate)', () => {
+    // v0.17 PR5: +~150 tok for the spec-§15 contract line (the <1,500-token
+    // promise in llms.txt belongs to the separate small-model guide).
+    expect(guide.length / 4).toBeLessThan(1650);
   });
 
   it('keeps the needles the pack test and fetchers rely on', () => {

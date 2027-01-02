@@ -1,6 +1,6 @@
 # M2M Studio — Create Your Own Taste Skill Guide
 
-Guide version: v0.17.04 · Skill v2.1 orientation-polymorphic authoring · State this version first.
+Guide version: v0.17.05 · Skill v3.1 orientation-polymorphic + 3D look-dev authoring · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what aesthetic, brand, or motion style you want. Then save the generated `.md` file and click **`+ Import Skill / Pack`** in M2M Studio's **Marketplace** tab.
 
@@ -125,7 +125,20 @@ visualCriticRubric:
 - `motionSignature.easing`: `auto | linear | easeIn | easeOut | easeInOut | expoOut | expoInOut | quintOut | quintInOut | springGentle | springBouncy | overshootSnap | elasticBounce`. **Never author `easeOutExpo`** — the importer maps it to `easeOut` with a notice; native canonical values are preserved.
 - `plates[].flow` and `grid.byAspectRatio` keys above are exhaustive — do not invent flows or aspect keys.
 - `responsive.sizing`: `hug | fill | fixed` only.
-- `skillVersion`: `"2.0" | "2.1"` only.
+- `skillVersion`: `"2.0" | "2.1" | "3.0" | "3.1"` — all remain valid; `"3.1"` adds the v0.17 `lookDev3d` rungs (see Skill v3.1 below).
+
+## Skill v3.1 — 3D look-dev rungs (M2M v0.17)
+
+**Skill v3.1 is strictly additive.** `skillVersion: "2.0" | "2.1" | "3.0" | "3.1"` — every earlier version stays valid untouched; set `"3.1"` when you use the fields below. The new `lookDev3d` keys are the lowest (Skill) rung of the shading cascade `part > layer > beat > Skill > built-in`, merged **per field**:
+
+- **`shadingMode`**: `"pbr" | "celQuantized" | "matteClay" | "technicalFlat"` — the film's default 3D shading.
+- **`celConfig`**: `{ bands (2..5), shadowTintHex?, rimStrength (0..1) }`.
+- **`edgeStyle`**: `{ mode: "none"|"crease"|"silhouetteHull"|"creaseAndHull"|"screenEdge", colorHex, lineWidthPx, creaseAngleDeg, opacity }` — hard-surface/cutaway looks should default to `creaseAndHull`.
+- **`fxStyleDefault`**: `"pbr" | "cel" | "vectorCard"` — inherited by every `fxEmitter3d` that doesn't author `style`.
+- **`calloutGrammar`**: `{ enabled, badgeBgHex?, badgeTextHex?, borderHex?, leaderColorHex?, fontRole?: "display"|"body"|"mono" }` — Skill-wide defaults for `pinTo3d` callout badges/leaders (a per-pin `leaderLine` wins).
+- **`worldLightClockDefaults`**: one clock stop `{ atPct, sunAzimuthDeg, sunElevationDeg, keyColorHex?, keyIntensity?, ambientIntensity?, shadowTintHex?, skyTopHex?, skyHorizonHex? }` — the lowest rung of the per-beat `worldLightClock` (sky ramps need `envPreset: "physicalSky"`).
+
+Put **look defaults in the Skill, rigs in Packs** — that split keeps the same assets renderable cel, clay, PBR or CAD under different Skills (zero single-style lock-in). Full field/bounds contract: project-JSON spec §15.2/§15.6/§15.8. Import via **`+ Import Skill / Pack`** in the Marketplace tab.
 
 ### Legacy v2.0 → v2.1 auto-adapter
 

@@ -359,7 +359,7 @@ export const DEFAULT_ATTENUATION_COLOR = '#FFFFFF';
 export const DEFAULT_PATTERN_PRIMARY_COLOR = '#8A93A5';
 export const DEFAULT_PATTERN_SECONDARY_COLOR = '#4B5261';
 export const DEFAULT_FACE_DECAL_BACKGROUND_COLOR = '#241C3D';
-const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex color.');
+export const hexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a six-digit hex color.');
 
 export const primitive3dFaceDecalSchema = z.object({
   kind: z.enum(['text', 'icon', 'path']).default('text'),
@@ -1839,6 +1839,25 @@ export const assetOverridesSchema = z.object({
     vectorTrimEnd: z.number().min(0).max(1).optional(),
     fillHex: hexColorSchema.optional(),
   })).optional(),
+  // v0.17 PR5 (Pack v1.2): unified per-instance action/material/cutaway/edge
+  // overrides. `actions` appends playClip steps at hydration against the
+  // asset's actionClips; `materialOverrides` recolors/fades named parts;
+  // `cutaway` becomes the carrier's cutaway3d (targetPartIds default to the
+  // asset's cutawayTargets); `edgeStyleOverride` wins over the layer edge.
+  actions: z.array(z.object({
+    clipId: z.string().max(60),
+    startSec: z.number().min(0).max(3600).default(0),
+    durationSec: z.number().min(0.05).max(30).optional(),
+    blendSec: z.number().min(0).max(5).optional(),
+    speed: z.number().min(0.05).max(4).optional(),
+    surfaceVariant: z.string().max(60).optional(),
+  })).max(32).optional(),
+  materialOverrides: z.record(z.object({
+    colorHex: hexColorSchema.optional(),
+    opacity: z.number().min(0).max(1).optional(),
+  })).optional(),
+  cutaway: cutaway3dSchema.optional(),
+  edgeStyleOverride: edgeStyleSchema.optional(),
 });
 export type AssetOverrides = z.infer<typeof assetOverridesSchema>;
 

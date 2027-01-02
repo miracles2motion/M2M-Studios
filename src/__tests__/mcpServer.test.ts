@@ -1,6 +1,6 @@
 /**
  * MCP Server G7 verification (proposal Part 3.2):
- *  - in-memory transport: canonical 21 tools (13 Co-Director parity + 2 Wave 2 infra + 4 Pack v1 + 2 rig2d) + 10 resources + 5 prompts
+ *  - in-memory transport: canonical 23 tools (13 Co-Director parity + 2 Wave 2 infra + 4 Pack v1 + 2 rig2d + 2 stage topology) + 10 resources + 5 prompts
  *  - resources/read: current.json, storyboard.png, llms-full.txt, create-a-skill-guide.md, create-a-pack-guide.md
  *  - live round-trips: composeBeatsFromSceneTrees, reflowFilmOrientation, traceImageToVectors
  *  - LLM-backed tools return explicit requiresStudioSession envelopes
@@ -38,6 +38,8 @@ const EXPECTED_TOOLS = [
   'resolvePackDependencies',
   'importLayeredSvgToRig2d',
   'inspectRig2dControls',
+  'inspectStageTopology',
+  'resolveSpatialAnchors',
 ].sort();
 
 const EXPECTED_PROMPTS = ['create-motion-film', 'create-taste-skill-v21', 'reflow-to-vertical-9x16', 'critique-storyboard', 'create-pack-v1'].sort();
@@ -75,11 +77,11 @@ describe('MCP server (G7)', () => {
     await closeServer();
   });
 
-  it('exposes the canonical 21-tool catalog (13 Co-Director parity + Wave 2 infra + 4 Pack v1 + 2 rig2d tools)', async () => {
+  it('exposes the canonical 23-tool catalog (13 Co-Director parity + Wave 2 infra + 4 Pack v1 + 2 rig2d + 2 stage topology tools)', async () => {
     const result = await client.listTools();
     const names = result.tools.map((tool) => tool.name).sort();
     expect(names).toEqual(EXPECTED_TOOLS);
-    expect(result.tools).toHaveLength(21);
+    expect(result.tools).toHaveLength(23);
     for (const tool of result.tools) expect((tool.description ?? '').length).toBeGreaterThan(20);
     const rootVersion = String(JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')).version);
     expect(MCP_SERVER_VERSION).toBe(rootVersion);
@@ -324,7 +326,7 @@ describe('MCP server — Streamable HTTP (POST /mcp)', () => {
     const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`));
     await client.connect(transport);
     const tools = await client.listTools();
-    expect(tools.tools).toHaveLength(21);
+    expect(tools.tools).toHaveLength(23);
     const resource = await client.readResource({ uri: 'm2m://project/current.json' });
     expect(JSON.parse((resource.contents[0] as { text: string }).text).beats.length).toBeGreaterThan(0);
     const result = await client.callTool({

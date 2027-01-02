@@ -1,6 +1,6 @@
 # M2M Studio — Capability Map: every tab, and what an external AI can reach
 
-> **Guide version: v0.17.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.17.05** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You author films as JSON. This map walks **every tab and panel in the app**
 and marks each capability:
@@ -134,7 +134,7 @@ Trash (HUMAN).
 - **Vector Trace Engine v2** — `traceImageToVectors` cel-art/logo/silhouette/semantic25d tracing (Worker-side; `semantic25d` adds depth bands + OKLab mesh fits, v0.16.2).
 - **Multi-Beat Batch Build + Token/Request Budget HUD** — `composeBeatsFromSceneTrees` compiles 2–3 SceneTree beats per request (`BUILD_BATCH_SIZE` 3, 5 with the turbo opt-in; default ON) with honest per-call request/token/cached telemetry and an immediate daily-429 queue halt.
 - **Beat-1 Look-Dev Studies** — SHIPPED (v0.13.3): `generateBeatLookDevStudies` returns 2–3 distinct compiled Beat-1 studies in ONE call behind the "Look-Dev Beat 1 First (+1 call)" toggle.
-- **Role-Based Model Routing + M2M Studio MCP Server** — SHIPPED (v0.13.3): optional Planner/Builder/Vision-Critic roles in BYOK Vault (`role`/`provider`/`model` on every `aiFlightLog` entry) and the `@m2m-studio/mcp-server` package over `stdio` + Streamable HTTP `POST /mcp` (19 tools · 10 resources · 5 prompts since v0.14.26 — Pack v1 adds the 4 pack tools + flagship `m2m://packs/...` resources; 21 tools since v0.16.2 with the rig2d pair `importLayeredSvgToRig2d` / `inspectRig2dControls`).
+- **Role-Based Model Routing + M2M Studio MCP Server** — SHIPPED (v0.13.3): optional Planner/Builder/Vision-Critic roles in BYOK Vault (`role`/`provider`/`model` on every `aiFlightLog` entry) and the `@m2m-studio/mcp-server` package over `stdio` + Streamable HTTP `POST /mcp` (19 tools · 10 resources · 5 prompts since v0.14.26 — Pack v1 adds the 4 pack tools + flagship `m2m://packs/...` resources; 21 tools since v0.16.2 with the rig2d pair `importLayeredSvgToRig2d` / `inspectRig2dControls`; 23 tools since v0.17.5 with the stage pair `inspectStageTopology` / `resolveSpatialAnchors`. v0.17 rendering adds persistent stages, the shading cascade (cel/matteClay/technicalFlat + creaseAndHull edges), cutaway/X-ray, pinTo3d/worldPlane3d vector fusion, action choreography with multi-gait locomotion, and worldLightClock atmosphere (project-JSON spec §15).
 - **Macro 3D (exploded assembly + macro lens camera)** — SHIPPED (v0.13.5–v0.13.7): per-beat `camera.splineStops` (2–16 timed stops) + adaptive near/far + live `lookAtTarget`/`focusTarget` (Group3D part or CustomGlb node) with `explodeProgress`-driven Group3D assemblies (part keyframes, gear coupling), shared-contract CustomGlb clip scrubbing + named `glbNodeOverrides` (v0.13.6), and the Studio UI + `inspectLayer` agent parity (Advanced Engine macro rows, explode slider, PBR/pattern panels, GLB scene-graph tree) shipped in v0.13.7 — JSON + Inspector + agent ops, shared Stage + export code path.
 
 ## v0.14 Wave 2–3 capabilities (AI-reachable)

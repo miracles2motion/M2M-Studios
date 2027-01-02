@@ -1,0 +1,198 @@
+{
+  "title": "V017 Cutaway Mechanical — Cel Ink (9:16 proof)",
+  "templateId": "blank",
+  "dimensionProfile": "3d",
+  "renderMode": "3dTactileClay",
+  "format": { "aspectRatio": "9:16", "resolutionTier": "1080p", "fps": 24 },
+  "background": {
+    "family": "solid",
+    "preset": "solidColor",
+    "customBgColor": "#101319",
+    "floorMode": "shadowCatcher",
+    "envPreset": "studioSoftbox",
+    "envIntensity": 0.9
+  },
+  "stageEntities": [
+    {
+      "id": "hero_assembly",
+      "beatRange": [0, 2],
+      "layer": {
+        "id": "hero_assembly",
+        "kind": "model3d",
+        "name": "Cutaway Unit",
+        "assembly3d": "Group3D",
+        "coordinateSpace": "worldMeters",
+        "worldPosition": [0, 0, 0],
+        "shadingMode": "celQuantized",
+        "celConfig": { "bands": 3, "rimStrength": 0.2 },
+        "edgeStyle": { "mode": "creaseAndHull", "colorHex": "#14161A", "lineWidthPx": 2, "creaseAngleDeg": 28 },
+        "cutaway3d": {
+          "enabled": false,
+          "mode": "plane",
+          "normal": [0, 0, 1],
+          "offsetStartM": 0.4,
+          "offsetEndM": -0.05,
+          "targetPartIds": ["casing", "core_coil"]
+        },
+        "fxEmitters3d": [
+          {
+            "id": "weld_sparks",
+            "kind": "sparkBurst",
+            "style": "cel",
+            "originM": [0.1, 0.45, 0.15],
+            "count": 120,
+            "colorHex": "#FFC266",
+            "secondaryColorHex": "#FF5A1F",
+            "sizeM": 0.02,
+            "seed": 4242,
+            "startPct": 0.25,
+            "endPct": 0.85
+          }
+        ],
+        "parts3d": [
+          {
+            "id": "casing",
+            "kind": "Primitive3D",
+            "primitiveShape": "roundedCube",
+            "position": [0, 0, 0],
+            "scale": [0.9, 1.1, 0.7],
+            "primitiveColor": "#8A93A3"
+          },
+          {
+            "id": "core_coil",
+            "kind": "Primitive3D",
+            "primitiveShape": "torus",
+            "parentPartId": "casing",
+            "position": [0, 0.1, 0.1],
+            "emissiveColor": "#FF7A33",
+            "emissiveIntensity": 1.2,
+            "materialKeyframes": [
+              { "atPct": 0, "colorHex": "#FF8A3D", "opacity": 1, "emissiveIntensity": 1.2 },
+              { "atPct": 0.5, "colorHex": "#FF4500", "opacity": 0.55, "emissiveIntensity": 1.9 },
+              { "atPct": 1, "colorHex": "#FFB37A", "opacity": 1, "emissiveIntensity": 1.4 }
+            ]
+          },
+          {
+            "id": "rotor_pivot",
+            "kind": "Pivot3D",
+            "parentPartId": "casing",
+            "position": [0, -0.2, 0]
+          },
+          {
+            "id": "rotor",
+            "kind": "Primitive3D",
+            "primitiveShape": "cylinder",
+            "parentPartId": "rotor_pivot",
+            "primitiveColor": "#3B4252"
+          }
+        ]
+      }
+    },
+    {
+      "id": "spec_plane",
+      "beatRange": [2, 2],
+      "layer": {
+        "id": "spec_plane",
+        "kind": "vector",
+        "name": "Spec Sheet",
+        "vectorViewBox": "0 0 100 60",
+        "vectorPathData": "M4 6 H96 V54 H4 Z M10 22 H90 M10 34 H72",
+        "worldPlane3d": {
+          "enabled": true,
+          "worldPosition": [0.4, 0.5, -0.6],
+          "worldRotationDeg": [0, 25, 0],
+          "worldWidthMeters": 0.8,
+          "facing": "fixed",
+          "castShadow": true
+        }
+      }
+    }
+  ],
+  "beats": [
+    {
+      "id": "b1",
+      "role": "hook",
+      "durationSec": 4,
+      "inheritStage": "none",
+      "stageDeltas": [
+        {
+          "op": "setCutaway",
+          "targetId": "hero_assembly",
+          "cutaway": { "enabled": true, "mode": "plane", "normal": [0, 0, 1], "offsetStartM": 0.4, "offsetEndM": -0.05, "capColorHex": "#D97757" }
+        },
+        {
+          "op": "setMaterial",
+          "targetId": "hero_assembly",
+          "partId": "core_coil",
+          "emissiveColorHex": "#FF4500",
+          "emissiveIntensity": 1.8
+        }
+      ],
+      "layers": [
+        {
+          "id": "callout_coil",
+          "kind": "text",
+          "text": "HEATING CORE",
+          "pinTo3d": {
+            "targetId": "hero_assembly",
+            "partId": "core_coil",
+            "localOffsetM": [0, 0.08, 0],
+            "screenOffsetPct": [14, -10],
+            "hideWhenOccluded": true,
+            "leaderLine": { "enabled": true, "colorHex": "#14161A", "widthPx": 2, "dotRadiusPx": 4, "animatedTrim": true }
+          }
+        },
+        {
+          "id": "anchor_note",
+          "kind": "model3d",
+          "name": "Service Panel",
+          "assembly3d": "Group3D",
+          "coordinateSpace": "worldMeters",
+          "worldPosition": [0, 0, 0],
+          "parts3d": [
+            { "id": "plate", "kind": "Primitive3D", "primitiveShape": "roundedCube", "position": [0, 0, 0], "scale": [0.5, 0.18, 0.04], "primitiveColor": "#D97757" }
+          ],
+          "spatialAnchor": { "targetId": "hero_assembly", "targetPartId": "casing", "align": "flushRight", "offsetM": [0.04, 0, 0] }
+        }
+      ]
+    },
+    {
+      "id": "b2",
+      "role": "mechanism",
+      "durationSec": 4,
+      "inheritStage": "previous",
+      "stageDeltas": [
+        {
+          "op": "setCutaway",
+          "targetId": "hero_assembly",
+          "cutaway": { "enabled": true, "mode": "boxCarve", "boxSizeM": [0.5, 0.6, 0.4], "capColorHex": "#D97757" }
+        },
+        {
+          "op": "setMaterial",
+          "targetId": "hero_assembly",
+          "partId": "casing",
+          "opacity": 0.92
+        }
+      ],
+      "layers": [
+        {
+          "id": "callout_rotor",
+          "kind": "text",
+          "text": "ROTOR — SEALED",
+          "pinTo3d": {
+            "targetId": "hero_assembly",
+            "partId": "rotor",
+            "leaderLine": { "enabled": true, "colorHex": "#14161A" }
+          }
+        }
+      ]
+    },
+    {
+      "id": "b3",
+      "role": "consequence",
+      "durationSec": 4,
+      "inheritStage": "previous",
+      "layers": []
+    }
+  ]
+}

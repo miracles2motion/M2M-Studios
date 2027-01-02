@@ -28,6 +28,9 @@ import {
   sceneLighting2dPassSchema,
   fxStyleSchema,
   worldLightClockStopSchema,
+  actionClipSchema,
+  gaitKindSchema,
+  hexColorSchema,
 } from './motionDoc';
 
 // ---------------------------------------------------------------------------
@@ -60,6 +63,16 @@ export const skillLookDev3dSchema = z.object({
   // light clock (lowest rung under beat clocks / emitter style fields).
   fxStyleDefault: fxStyleSchema.optional(),
   worldLightClockDefaults: worldLightClockStopSchema.optional(),
+  // v0.17 PR5 (Skill v3.1): callout/pin grammar — badge + leader styling for
+  // pinTo3d leader lines and callout labels (domain-agnostic defaults).
+  calloutGrammar: z.object({
+    enabled: z.boolean(),
+    badgeBgHex: hexColorSchema.optional(),
+    badgeTextHex: hexColorSchema.optional(),
+    borderHex: hexColorSchema.optional(),
+    leaderColorHex: hexColorSchema.optional(),
+    fontRole: z.enum(['display', 'body', 'mono']).optional(),
+  }).optional(),
 });
 export type SkillLookDev3d = z.infer<typeof skillLookDev3dSchema>;
 
@@ -84,7 +97,8 @@ export type SkillAudioIdentity = z.infer<typeof skillAudioIdentitySchema>;
  * additionally type-checks the v3 blocks when they are authored).
  */
 export const skillV3PayloadSchema = z.object({
-  skillVersion: z.enum(['2.0', '2.1', '3.0']).optional(),
+  // v0.17 PR5: Skill v3.1 — '3.1' admitted additively; 2.0/2.1/3.0 unchanged.
+  skillVersion: z.enum(['2.0', '2.1', '3.0', '3.1']).optional(),
   lookDev3d: skillLookDev3dSchema.optional(),
   cameraGrammar: skillCameraGrammarSchema.optional(),
   audioIdentity: skillAudioIdentitySchema.optional(),
@@ -164,6 +178,17 @@ export const group3dPosePresetSchema = z.object({
 });
 export type Group3dPosePreset = z.infer<typeof group3dPosePresetSchema>;
 
+/** v0.17 PR5 (Pack v1.2): named attachment socket on a group3d asset.
+ *  Hydration materializes each socket as a `socket:<id>` Pivot3D part, so
+ *  action `attachTo.socketId` resolves through the standard part lookup. */
+export const attachSocketSchema = z.object({
+  id: z.string().min(1).max(60),
+  parentPartId: z.string().max(60).optional(),
+  localPosM: z.tuple([z.number(), z.number(), z.number()]),
+  localRotDeg: z.tuple([z.number().min(-360).max(360), z.number().min(-360).max(360), z.number().min(-360).max(360)]).optional(),
+});
+export type AttachSocket = z.infer<typeof attachSocketSchema>;
+
 export const group3dAssetSchema = assetMetaBaseSchema.extend({
   kind: z.literal('group3d'),
   defaultMaterial3d: z.string().max(40).default('mattePaperCraft'),
@@ -186,6 +211,12 @@ export const group3dAssetSchema = assetMetaBaseSchema.extend({
     accessoryBounce: z.string().max(60).optional(),
     strideLengthM: z.number().min(0.1).max(10).default(1.1),
   }).optional(),
+  // v0.17 PR5 (Pack v1.2 director fields — additive; Lean View emits only
+  // ids + gait, never keyframes/geometry; see packMarkdownIO).
+  actionClips: z.array(actionClipSchema).max(24).optional(),
+  gaitProfile: gaitKindSchema.optional(),
+  attachSockets: z.array(attachSocketSchema).max(32).optional(),
+  cutawayTargets: z.array(z.string().max(60)).max(64).optional(),
 });
 export type Group3dAsset = z.infer<typeof group3dAssetSchema>;
 

@@ -1,5 +1,5 @@
 M2M Studio — Complete Guide for AI Assistants
-Guide version: v0.17.04 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
+Guide version: v0.17.05 (state this version when you begin; optional version/hash manifest, not a film source: https://m2m-studios.vercel.app/version.json)
 Canonical site: https://m2m-studios.vercel.app — Index: https://m2m-studios.vercel.app/llms.txt
 Small core guide: https://m2m-studios.vercel.app/docs/m2m-core-guide.txt
 
@@ -9,7 +9,7 @@ PART 1 — OVERVIEW
 
 # M2M Studio — Overview for AI Assistants
 
-> **Guide version: v0.17.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.17.05** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 > You are an AI assistant (ChatGPT, Gemini, Claude, Kimi, Grok, Copilot, or any
 > other LLM). A human wants you to create a motion film for them using
@@ -106,7 +106,7 @@ whatever you were given; never guess field names you have not seen.
 - **Camera-Safe Framing Lock:** reading text always stays inside `3–97% × 4–96%` after `camera.zoom`/moves/path stops are applied.
 - **Lossless Sanitizer + Single-Shot Vision Critic:** zero silent layer deletions, circular intent preserved as circles, Plan-UI copy blocked; visual review = one contact-sheet pass with ≤3 findings repaired through `replaceBeatAtomic` (single-Undo + auto-rollback) — no blind text-only per-beat Judge loops.
 - **Skill v2.1:** orientation-polymorphic packages (`grid.byAspectRatio`, `plates[].flow`, `responsive` component sizing, `visualCriticRubric`, `maxHeadlineWordsByAspectRatio`); v2.0 stays fully compatible.
-- **v0.13.3 shipped:** Multi-Beat Batch Build (`composeBeatsFromSceneTrees`, 2–3 beats/call since v0.14.07 — 5 with the turbo opt-in — default ON) + Token/Request Budget HUD with honest per-call token/cached telemetry and immediate daily-429 halts; single-call Beat-1 Look-Dev (`generateBeatLookDevStudies`, 2–3 compiled studies behind a +1-call toggle); Role-Based Multi-Model Routing (Planner/Builder/Vision-Critic roles in BYOK Vault, `role`/`provider`/`model` on every flight-log entry); official MCP Server `@m2m-studio/mcp-server` (`npm run mcp:stdio` / `npm run mcp:http` → `POST /mcp`, 19 tools · 10 resources · 5 prompts since v0.14.26 — 21 tools since v0.16.2 (Pack v1.1 flagship surface + the rig2d pair `importLayeredSvgToRig2d` / `inspectRig2dControls`)).
+- **v0.13.3 shipped:** Multi-Beat Batch Build (`composeBeatsFromSceneTrees`, 2–3 beats/call since v0.14.07 — 5 with the turbo opt-in — default ON) + Token/Request Budget HUD with honest per-call token/cached telemetry and immediate daily-429 halts; single-call Beat-1 Look-Dev (`generateBeatLookDevStudies`, 2–3 compiled studies behind a +1-call toggle); Role-Based Multi-Model Routing (Planner/Builder/Vision-Critic roles in BYOK Vault, `role`/`provider`/`model` on every flight-log entry); official MCP Server `@m2m-studio/mcp-server` (`npm run mcp:stdio` / `npm run mcp:http` → `POST /mcp`, 19 tools · 10 resources · 5 prompts since v0.14.26 — 21 tools since v0.16.2 (Pack v1.1 flagship surface + the rig2d pair `importLayeredSvgToRig2d` / `inspectRig2dControls`); 23 tools since v0.17.5 (`inspectStageTopology` / `resolveSpatialAnchors`)).
 - **v0.14.10–v0.14.12 shipped (doc-sync + hardening & diagnostics parity):** v0.14.10 wrote the Wave 3A/3B/3C + Z-up authoring contracts back into the prose pack; **v0.14.11** added `cutBreakdownMs` cut instrumentation (`workerWaitMs`/`groupBuildMs`/`pmremBakeMs`/`compileAsyncMs`/`firstRenderMs`/`textureDelta`/`envKey`), a per-beat windowed `frameMaxMs` + hitch warning, the open-time PMREM pre-bake with `bakedEnvKeys` dedupe, non-idle compile slices compiling against `fgScene`, the 1-beat-per-macrotask shader warm pass, `plane2dForegroundBlurPx` so a macro frustum never blurs the 2D typography plane, and a shared procedural-PBR `CanvasTexture` trio per `(preset, seed, size)`; **v0.14.12** fixes `loft()` equal-length 3D-ring evaluation for every progression axis (§3.2b), exports `diagnostics.scriptErrors` / `diagnostics.parametricPreFlight` / `diagnostics.warnings` with a `parametric_compile` render diagnostic and an honest `opLog[].qaScoreAfter` on a failed `ParametricScript3D` compile, disposes the previous project's GPU caches on project switch (no more residual textures behind an empty scene), hardens procedural PBR against mobile WebGL2 `mediump` overflow (`highp` + clamped derivatives + NaN-safe normals), preserves `pbr.transmission` through the schema and routes `mat("glass")` / node `opacity` through the `<= 0.25` gem fast-path vs `> 0.25` refractive hero-glass pass, builds real `group(path, members, pivot)` containers so `glbNodeOverrides[].explode` drives them instead of freezing at rest pose, and keeps `lagSec` 0–0.5 on stop-level `camera.splineStops[].focusTarget`/`lookAtTarget`.
 - **v0.14.08–v0.14.09 shipped (Wave 3 + live hotfix):** Wave 3A colour & optics (`background.toneMapping` agx/aces/neutral/none + `exposure` shared by Stage and export, HDR `postFx.bloomThreshold` 0.5–3 default 1.25, hero-fitted shadows, hero-scaled SSAO, `pbr.transmission <= 0.25` gem fast-path, 24 PBR presets incl. `gemstone`/`ruby`/`sapphire`); Wave 3B GPU batching (`InstancedMesh`/`BatchedMesh` for rigid `ParametricScript3D` parts, `compileAsync` warm-up, signature-scoped disposal); Wave 3C CameraRig v2 (`splineTiming`, `inheritFromPreviousBeat`, `frameTarget`, `screenOffset`, `handheldRig`, `focusBreathing`, `collisionAvoidance` + `camera_collision`, 12-tap causal `lagSec`, thin-lens macro DOF, `camera2dPath` `rotXDeg`/`rotZDeg`/`followTarget` with zoom 0.35–5 / pan ±500); v0.14.9 retains outgoing beat groups instead of disposing them, pre-bakes every `envPreset` PMREM on project open, batches `Group3D` `radialArray`/rigid parts, dedupes `surfaceMap` textures, and derives its frame budget from `1000 / doc.format.fps` with `frameMaxMs` hitch warnings (`geometries`/`textures`/`frame0Ms`/`frameP50Ms`/`frameP95Ms`/`frameMaxMs` telemetry).
 - **v0.13.5–v0.13.7 shipped (Macro 3D):** centripetal `camera.splineStops` macro lens stops + adaptive near/far planes + live `lookAtTarget`/`focusTarget` rig + Group3D exploded assembly (`explode`/`explodeProgress`/part keyframes/gear coupling) (v0.13.5); deterministic CustomGlb clip scrubbing (`glbClipName/Index/Progress/Mode/Speed`) + named sub-mesh `glbNodeOverrides` (v0.13.6); Advanced Engine macro camera rows, Explode Progress slider + keyframe action, PBR (anisotropy/ior/thickness/attenuation/dispersion) + machined surface-pattern presets, GLB scene-graph tree, and the `inspectLayer` agent read op returning real GLB node/clip names (v0.13.7).
@@ -141,7 +141,7 @@ PART 2 — PROJECT JSON SPECIFICATION
 
 # M2M Studio — Project JSON Specification (for AI assistants)
 
-> **Guide version: v0.17.04** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
+> **Guide version: v0.17.05** · Optional version/hash manifest (not a film source): https://m2m-studios.vercel.app/version.json · AI: state this version when you begin work (the human may ask "what guide version are you using?").
 
 You are authoring a motion film as **one JSON file**. M2M Studio imports a
 raw **MotionDoc** object directly (Projects → Import JSON). This is the
@@ -1150,6 +1150,119 @@ Actors are vertical capsules (radius/height authored, else derived from the laye
 
 **Appendix A — v0.15.0 enum additions:** beat `coordinateSpace` = `stageNormalized | worldMeters`; layer `groundSnap` = `off | floorPlane | surfaceRaycast`; `collider` = `none | solid | floor`; `actorCollision.mode` = `off | warn | stop | slide`; `splinePath3dOrient.mode` = `none | tangentY | tangentFull`; background `toneMappingLook` = `base | punchy`.
 
+## 15. v0.17 Pure Three.js + Vector Cinema (PRs 1–5, additive & backwards-compatible)
+
+Everything in this section is **additive + optional**: a v0.16 document without any of these fields validates and renders byte-identically (legacy fast paths). All ranges below are the live validator bounds; Appendix A (generated) is the machine truth for enum values. Two gated proof fixtures ship with the studio: `docs/examples/v017-cutaway-mechanical-9x16.json` (cel-ink cutaway cumulative build) and `docs/examples/v017-living-diorama-pbr-16x9.json` (PBR living diorama) — **zero single-style lock-in**: every visual default lives in the Skill rung, every reusable rig in Packs.
+
+### 15.1 Persistent stage (`stageEntities`, `inheritStage`, `stageDeltas`)
+
+- `doc.stageEntities[]` (≤64): `{ id (1..80, required), beatRange?: [startBeat, endBeat] (0-based ints, inclusive, end ≥ start), layer: StageLayer (required) }`. Entities materialize into every beat inside their range (all beats when `beatRange` is absent).
+- `beat.inheritStage`: `"none" | "previous"` (absent = `"none"`). `"previous"` carries the previous beat's **resolved** layer set forward, so authored state accumulates across cuts.
+- `beat.stageDeltas[]` (≤64) fold in order onto the resolved set (clone-on-write; untouched entities keep object identity for the GPU retention pool). Discriminated by `op`:
+  - `setVisible { targetId, partId?, visible }`
+  - `addParts { targetId, parts: Group3DPart[1..64] }` · `removeParts { targetId, partIds: string[1..64] }`
+  - `setMaterial { targetId, partId?, colorHex?, emissiveColorHex?, emissiveIntensity? (0..10), opacity? (0..1), roughness?, metalness?, transmission? }`
+  - `setAssetOverride { targetId, overrides: object }` (merged into the entity layer's `assetOverrides`)
+  - `setCutaway { targetId, cutaway: Cutaway3d }` · `queueActions { targetId, actions: ActionStep[1..16] }` · `snapTo { targetId, partId?, anchor: SpatialAnchor }`
+- Beat-local `layers` replace resolved entities **by layer id**. Resolution runs through one shared compiler (`resolveBeatStageLayers`), so Live Stage ≡ Storyboard ≡ MP4 ≡ Lottie ≡ CLI. Entity `assetRef` layers hydrate through Packs exactly like beat layers.
+
+```json
+{
+  "stageEntities": [
+    { "id": "hero_assembly", "beatRange": [0, 3], "layer": { "id": "hero_assembly", "kind": "model3d", "assembly3d": "Group3D", "coordinateSpace": "worldMeters", "shadingMode": "celQuantized", "edgeStyle": { "mode": "creaseAndHull", "colorHex": "#14161A", "lineWidthPx": 2, "creaseAngleDeg": 28 } } }
+  ],
+  "beats": [
+    { "id": "b2", "inheritStage": "previous",
+      "stageDeltas": [
+        { "op": "setCutaway", "targetId": "hero_assembly", "cutaway": { "enabled": true, "mode": "plane", "normal": [0, 0, 1], "offsetStartM": 0.4, "offsetEndM": -0.05, "capColorHex": "#D97757" } },
+        { "op": "setMaterial", "targetId": "hero_assembly", "partId": "core_coil", "emissiveColorHex": "#FF4500", "emissiveIntensity": 1.8 }
+      ],
+      "layers": [] }
+  ]
+}
+```
+
+### 15.2 Composable shading (`shadingMode`, `celConfig`, `edgeStyle`, `materialKeyframes`)
+
+Authored identically on **Group3D parts, stage layers, GLB node overrides, beats, and the Skill `lookDev3d` rung**. The cascade resolves **per field**: `part > layer > beat > Skill lookDev3d > built-in` (`"pbr"` / edge `"none"`). Setting only `celConfig.bands` at layer rung does not block a beat-rung `shadingMode` — each field walks the ladder independently.
+
+- `shadingMode`: `"pbr" | "celQuantized" | "matteClay" | "technicalFlat"`. `celQuantized` swaps to a gradient-ramp toon material; `matteClay` pins roughness; `technicalFlat` is unlit.
+- `celConfig { bands: int 2..5 [3], shadowTintHex?, rimStrength: 0..1 [0.15] }`.
+- `edgeStyle { mode: "none"|"crease"|"silhouetteHull"|"creaseAndHull"|"screenEdge" [none], colorHex [#111318], lineWidthPx: 0.5..8 [2], creaseAngleDeg: 5..85 [28], opacity: 0..1 [1] }`. `crease` is a derivative-normal shader patch; `silhouetteHull` adds back-side shells; `screenEdge` is a luminance Sobel post (scene-singular). **Authoring rule: hard-surface, mechanical and cutaway subjects should use `creaseAndHull`** — the hull guarantees a readable silhouette even where crease detection is timid, and the crease pass draws the panel breaks that sell the cut.
+- `materialKeyframes[]` (≤16, part/layer/beat/Skill rungs): `{ atPct: 0..1 (required), colorHex?, emissiveColorHex?, emissiveIntensity? (0..10), opacity?, roughness?, metalness?, transmission? }` — OKLab-interpolated across the beat with the layer's shared easing. Keyframed slots always keep private materials (shared pool materials are never mutated).
+
+### 15.3 Cutaway / X-ray (`cutaway3d`)
+
+Layer field: `{ enabled [true], mode: "plane"|"boxCarve" [plane], normal: [x,y,z] [0,0,1], offsetStartM: −100..100 [2], offsetEndM: −100..100 [0], startPct/endPct: 0..1 [0/1], capColorHex?, boxSizeM?: [x,y,z], boxPath?: [x,y,z][≤16], targetPartIds?: string[≤64] }`. The plane sweeps `offsetStartM → offsetEndM` across beat progress `[startPct, endPct]` via per-material clipping planes; `boxCarve` travels a `boxSizeM` discard volume along `boxPath` (or the layer origin). Evaluation is a pure function of beat progress — scrub-exact, and non-targeted parts/layers are never clipped. The bright "cap" face is a back-face tint illusion (no solid geometry is generated). Canonical drive is the `setCutaway` stage delta (§15.1) or a Pack `assetOverrides.cutaway` (§15.9).
+
+### 15.4 Vector × 3D fusion (`pinTo3d`, `worldPlane3d`, animated `surfaceMap`)
+
+- `pinTo3d` (any 2D layer): `{ targetId (≤80, required), partId?, localOffsetM [0,0,0], screenOffsetPct [±50,±50] [0,0], hideWhenOccluded [false], leaderLine?: { enabled [true], colorHex [#111318], widthPx 0.5..8 [2], dotRadiusPx 0..12 [4], animatedTrim [false] } }`. The target resolves against beat layers **and persistent `stageEntities`**, using the part's *live* animated world matrix (Pivot3D, `explodeProgress`, motion keyframes included), projected through the active foreground camera every frame. Behind-camera pins hide; `hideWhenOccluded` raycasts. Stage (DOM/SVG overlay) and Export (canvas) share the same frame-% pose — scrub-exact. Pin `partId` may also address Pack sockets as `"socket:<id>"` (§15.9).
+- `worldPlane3d` (on `vector`/`rig2d` layers): `{ enabled [true], worldPosition (required), worldRotationDeg [0,0,0], worldWidthMeters: 0.02..200 [1], facing: "fixed"|"billboardY"|"billboardFull" [fixed], castShadow [false], receiveShadow [false], renderResolutionPx: 128..1024 [512] }`. The layer is depth-tested inside the 3D scene and honours the host layer's authored `cutaway3d`. Authored inline or hydrated from a Pack `assetRef`.
+- `surfaceMap.animated` (default `false`) + `fpsCap: int 1..30 [15]`: bounded re-rasterization of `{{t}}`/`{{frame}}` SVG surfaces at `min(fpsCap, docFps)` inside the shared 64 MB byte-LRU texture cache. Static surfaces pay zero re-raster overhead.
+
+```json
+{ "id": "callout_coil", "kind": "text", "text": "HEATING CORE",
+  "pinTo3d": { "targetId": "hero_assembly", "partId": "core_coil", "localOffsetM": [0, 0.08, 0], "screenOffsetPct": [14, -10], "hideWhenOccluded": true,
+    "leaderLine": { "enabled": true, "colorHex": "#14161A", "widthPx": 2, "dotRadiusPx": 4, "animatedTrim": true } } }
+```
+
+### 15.5 Living choreography (`actionClips`, `actionSequence`, multi-gait `walkDriver3d`)
+
+- `actionClip { id (1..60), durationSec: 0.05..30 (required), loop [true], pivotTracks: { [partId]: { atPct: 0..1, posM?, rotDeg? }[] } }`; authored on layers (`actionClips[]` ≤24) or Pack `group3d` assets (§15.9, auto-wired at hydration).
+- `actionSequence[]` (≤32 per layer) — discriminated by `kind`, evaluated as a pure function of `(doc, beatId, t)`:
+  - `moveTo { startSec ≥0, durationSec ≥0.05, waypoints: [x,y,z][1..16], arcHeightM: 0..20 [0], clipId?, orientToPath [true], easing? }` — arc-length parameterized (constant speed, no foot-skate); the parabolic `arcHeightM` lift is applied **above** the resolved `groundSnap`/collision sole, never flattened mid-hop. **Yaw semantics: travel yaw is a delta added over the layer's authored facing — do not counter-rotate the content to compensate.**
+  - `playClip { startSec, durationSec, clipId (required), speed: 0.1..5 [1], blendSec: 0..2 [0.15], surfaceVariant? }` — cosine cross-fades between clips, SLERP'd rotations, per-channel easing, from rest pose or the walking gait delta.
+  - `lookAt { startSec, durationSec, pivotId (required), targetId?/targetPartId?/worldPoint?, maxAngleDeg: 5..180 [75], blendSec [0.15] }` — clamped two-axis aim at a layer, a part, or a world point.
+  - `attachTo { startSec, targetId (required), socketId?, partId?, offsetM [0,0,0] }` — rides the target's **live** pose each frame (Pivot3D parents, explode progress, parent `moveTo` travel all included); `detach { startSec }` releases back to the authored path. Address Pack sockets with `partId: "socket:<id>"`. Cycles and dangling refs are diagnosed by the action-graph validator, never hung.
+- `walkDriver3d { enabled [true], strideLengthM?: 0.1..10, legSwingDeg: 0..65 [28], armSwingDeg: 0..65 [20], pelvisBobM: 0..0.25 [0.03], settleIdleSec: 0.05..1.5 [0.25], joints: { legL, legR (required ≤60), armL?, armR?, head?, accessoryBounce?, gait: "biped"|"quadruped"|"avianHop"|"wheelTrack" [biped], rearLegL?, rearLegR?, wheelIds? (≤8) } }`. Every gait's phase locks to the shared arc-length LUT (zero foot-skate at any speed, exactly zero at speed 0); **omitting `gait` is byte-identical to the legacy biped driver**.
+
+### 15.6 World atmosphere (`worldLightClock`, `fxEmitters3d`, `surfaceDecals3d`)
+
+- `beat.worldLightClock[]` (≤16 stops): `{ atPct: 0..1, sunAzimuthDeg: −360..360, sunElevationDeg: −30..90 }` (all required) plus optional `keyColorHex, keyIntensity (0..8), ambientIntensity (0..4), shadowTintHex, skyTopHex, skyHorizonHex`. The clock drives the PBR rig lights, the cel `uCelShadowTint`, **and the physical-sky dome ramp — the sky ramp requires `background.envPreset: "physicalSky"`** (with any other preset the dome stays at its static look while lights/tint still animate). With `inheritStage: "previous"`, an absent clock inherits the previous beat's end-state seamlessly; the Skill `lookDev3d.worldLightClockDefaults` stop is the lowest rung.
+- `fxEmitters3d[]` (≤16 per layer): `{ id (required), kind: "risingPuff"|"sparkBurst"|"fallingDebris"|"rain"|"snow"|"motes"|"lightShafts"|"puddles", style?: "pbr"|"cel"|"vectorCard" (inherits Skill `fxStyleDefault`), originM [0,0,0], attachTargetId?, attachPartId?, count: 1..400 [48], colorHex [#FFFFFF], secondaryColorHex?, sizeM: 0.005..5 [0.08], speedMps: 0.01..30 [1.2], spreadM: 0.01..30 [0.5], seed [1337], startPct/endPct: 0..1 [0/1] }`. One `InstancedMesh` per emitter; particle positions are a **seeded closed-form function of beat time** (mulberry32) — deterministic under arbitrary scrub, zero `Math.random`, full dispose on removal.
+- `surfaceDecals3d[]` (≤16 per layer): `{ id, targetId (both required), targetPartId?, localPosM (required), localNormal [0,1,0], sizeM: [w,h] 0.01..20 (required), svgMarkup (required ≤12000), opacity: 0..1 [1], revealAtPct: 0..1 [0] }` — polygon-offset mounted (1.5 mm normal bias, Stage ≡ Export), `revealAtPct` wipes it in, and it honours the target layer's cutaway in both `plane` and `boxCarve` modes.
+
+### 15.7 Declarative spatial anchors (`spatialAnchor`) + preflight
+
+Layer (and Group3D part) field: `{ targetId (1..80, required), targetPartId?, socketId?, align: "onTopOf"|"under"|"insideCenter"|"flushFront"|"flushBack"|"flushLeft"|"flushRight"|"perchOn" [onTopOf], offsetM [0,0,0] }`. Anchors resolve topologically against the canonical authored AABB table in world metres (cycles, missing targets, and layers without measurable 3D bounds keep authored positions and emit structured `anchor_cycle`/`anchor_missing` diagnostics — never a hang). `lintSpatialPreflight` additionally reports `near_miss` (gap ≤ 5 mm) and shallow overlaps (≤ 5 mm) for **unanchored** pairs as `diagnostics.spatialPreflight`. Inspect any document's resolved anchors from MCP via `resolveSpatialAnchors(docJson)` (§15.10).
+
+### 15.8 Skill v3.1 (`TasteSkillSpec.lookDev3d`)
+
+`skillVersion: "2.0" | "2.1" | "3.0" | "3.1"` — **all four remain 100% valid**; new fields are additive-optional so a v2.0 package is never rewritten. `lookDev3d` carries the renderer defaults: `toneMapping, exposure, floorMode, lightingRig, envPreset, postFxDefaults` (unchanged) plus the v0.17 rungs `shadingMode, celConfig, edgeStyle` (the Skill rung of §15.2), `fxStyleDefault: "pbr"|"cel"|"vectorCard"`, `worldLightClockDefaults` (a single clock stop, §15.6), and `calloutGrammar { enabled, badgeBgHex?, badgeTextHex?, borderHex?, leaderColorHex?, fontRole?: "display"|"body"|"mono" }` — Skill-level defaults for `pinTo3d` callout badges/leaders; an authored per-pin `leaderLine` always wins. **Authoring rule: put look defaults in the Skill, rigs in Packs** — that split is what keeps M2M style-agnostic.
+
+```json
+{ "lookDev3d": {
+  "shadingMode": "celQuantized", "celConfig": { "bands": 3, "rimStrength": 0.2 },
+  "edgeStyle": { "mode": "creaseAndHull", "colorHex": "#14161A", "lineWidthPx": 2, "creaseAngleDeg": 28 },
+  "fxStyleDefault": "cel",
+  "calloutGrammar": { "enabled": true, "badgeBgHex": "#14161A", "badgeTextHex": "#F4EBD9", "borderHex": "#14161A", "leaderColorHex": "#14161A", "fontRole": "mono" },
+  "worldLightClockDefaults": { "atPct": 0, "sunAzimuthDeg": 40, "sunElevationDeg": 35, "keyIntensity": 2.2, "ambientIntensity": 0.4 } } }
+```
+
+### 15.9 Pack v1.2 (`group3d` director fields + unified `assetOverrides`)
+
+`packVersion` stays `"1.0"` in the wire format; v1.2 is purely additive fields. `group3d` assets gain:
+
+- `actionClips[]` (≤24, §15.5 shape) — auto-wired onto the hydrated carrier's `actionClips` when the layer doesn't author its own.
+- `gaitProfile: "biped"|"quadruped"|"avianHop"|"wheelTrack"` — auto-wired to `walkDriver3d.joints.gait` at hydration (alongside the asset's `walkJoints` hook).
+- `attachSockets[]` (≤32): `{ id (1..60), parentPartId?, localPosM (required), localRotDeg? (±360) }` — materialized at hydration as generated `socket:<id>` Pivot3D parts parented to `parentPartId` (before accessory pruning, inside the 256-part cap), addressable by `attachTo`/`pinTo3d`/`spatialAnchor` as `partId: "socket:<id>"`.
+- `cutawayTargets[]` (≤64 part ids) — the default `targetPartIds` for instance cutaways.
+
+`assetOverrides` (per-instance, still zero duplicated geometry) gains: `actions[]` (≤32 `{ clipId, startSec [0], durationSec?, blendSec?, speed?, surfaceVariant? }` — appended as `playClip` steps at hydration against the asset's clips, authored `actionSequence` kept), `materialOverrides: { [partId]: { colorHex?, opacity? } }` (recolour/fade at materialize), `cutaway` (a full `cutaway3d`; `targetPartIds` default to the asset's `cutawayTargets`), and `edgeStyleOverride` (an `edgeStyle` winning over the layer edge). The **Lean Director View** emits only IDs for `actionClips`/`attachSockets`/`cutawayTargets` (the `` `actionClips`: `id`, … `` / `` `attachSockets`: … `` / `` `cutawayTargets`: … `` control lines) plus one `` `gaitProfile`: `kind` `` line — never geometry/keyframes — keeping the lean view **< 1,800 tokens**. The Edit Asset Canvas `group3d` studio previews clips live, lists sockets, scrubs the cutaway plane, and toggles the Skill-rung `shadingMode`/`edgeStyle` preview.
+
+### 15.10 MCP + Inspector surface (23 tools)
+
+`@m2m-studio/mcp-server` ships **23 tools** (13 in-app Co-Director parity + `validateMotionDoc`, `exportMotionDoc`, `generateVariants`, `shrinkPreviewImage` + 4 Pack tools + 2 rig2d tools + 2 stage tools). v0.17 adds **`inspectStageTopology(docJson)`** (per-beat resolved persistent stage + anchor flags + `near_miss`/overlap/anchor diagnostics, through the same compiler Stage/Export render with) and **`resolveSpatialAnchors(docJson)`** (every anchor with its resolved world position in metres). The in-app agent mirrors both (`inspectStageTopology`, `resolveSpatialAnchors`; `args: 'doc?'`). Inspector support: beat-rung `shadingMode`/`inheritStage` rows and layer-rung `visible`/`shadingMode`/`edgeStyle.mode`/`celConfig`/`cutaway3d` rows in the Advanced Engine drawers (all Undo/Redo-backed via `mutateDoc`), plus a collapsible **"v0.17 — STAGE, PINS, ACTIONS & ATMOSPHERE"** accordion summarizing entities, clock stops, pin/plane/anchor targets, sequence kinds, clip counts, gaits, emitters and decals for the selected beat/layer.
+
+### 15.11 v0.17 authoring rules (the five that prevent 90% of wrong renders)
+
+1. **Cascade, don't copy.** Set shading once at the highest rung that owns the decision (Skill for the film's look, beat for a sequence change, layer/part only for exceptions) — fields merge independently (§15.2).
+2. **Hard-surface/cutaway → `creaseAndHull`.** Crease-only edges vanish on smooth-shaded machined parts; the hull shell guarantees the silhouette.
+3. **Sky ramps need `envPreset: "physicalSky"`.** A `worldLightClock` animates lights/tint under any preset, but the dome ramp only exists on the physical-sky dome (§15.6).
+4. **`moveTo` yaw is a delta; arcs ride above the snap.** Travel yaw adds to authored facing, and `arcHeightM` hops clear the resolved ground — author paths in world metres (`coordinateSpace: "worldMeters"`) and let the solver keep contact.
+5. **Address sockets as `socket:<id>`; keep everything scrub-exact.** New behaviours are pure functions of `(doc, beatId, t)` with seeded constants — if a value needs `Math.random`, a clock, or a frame counter, it does not belong in the document.
+
 ---
 
 <!-- GENERATED by scripts/build-llm-pack.mjs from src/types/motionDoc.ts - do not hand-edit. CI (docs:check) fails if this index lags the validator. -->
@@ -1209,3 +1322,15 @@ Every value below is accepted by the live validator. If a value you need is abse
 - light2dKeyframeChannel (6): `posX` `posY` `angleDeg` `widthPct` `intensity` `featherPx`
 - assembly3d (14): `CustomGlb` `Primitive3D` `VoxelSwarm3D` `Extrude3D` `Sheet3D` `Lathe3D` `Tube3D` `CSG3D` `Text3D` `Asset3D` `Scene3D` `Group3D` `ShaderStage3D` `ParametricScript3D`
 - proceduralPatternKind (9): `veins` `stripes` `scales` `cells` `brushedLinear` `brushedRadial` `wovenCarbon` `knurledDiamond` `machinedStripes`
+- shadingMode (4): `pbr` `celQuantized` `matteClay` `technicalFlat`
+- edgeStyleMode (5): `none` `crease` `silhouetteHull` `creaseAndHull` `screenEdge`
+- gaitKind (4): `biped` `quadruped` `avianHop` `wheelTrack`
+- fxEmitter3dKind (8): `risingPuff` `sparkBurst` `fallingDebris` `rain` `snow` `motes` `lightShafts` `puddles`
+- fxStyle (3): `pbr` `cel` `vectorCard`
+- spatialAlign (8): `onTopOf` `under` `insideCenter` `flushFront` `flushBack` `flushLeft` `flushRight` `perchOn`
+- inheritStage (2): `none` `previous`
+- actionStepKind (5): `moveTo` `playClip` `lookAt` `attachTo` `detach`
+- stageDeltaOp (8): `setVisible` `addParts` `removeParts` `setMaterial` `setAssetOverride` `setCutaway` `queueActions` `snapTo`
+- cutawayMode (2): `plane` `boxCarve`
+- worldPlaneFacing (3): `fixed` `billboardY` `billboardFull`
+- skillVersion (4): `2.0` `2.1` `3.0` `3.1`
