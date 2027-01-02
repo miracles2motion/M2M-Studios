@@ -227,6 +227,30 @@ export function applyShadingToMaterial(
   let creasePatched = false;
   if (resolved.mode === 'celQuantized' || resolved.mode === 'matteClay' || resolved.mode === 'technicalFlat') {
     material = buildCelBase(resolved.mode);
+    // v0.17 PR3 pin 1: the swap must not drop authored surface artwork.
+    // map/alphaMap (vector faces, dials, labels, SVG alpha masks) and relief
+    // maps carry to the replacement whenever the target supports the slot;
+    // alphaTest/transparent follow the mask semantics of the base.
+    const b = base as THREE.MeshStandardMaterial;
+    const e = material as THREE.MeshStandardMaterial;
+    if (b.map && 'map' in e) e.map = b.map;
+    if (b.alphaMap && 'alphaMap' in e) {
+      e.alphaMap = b.alphaMap;
+      const at = (b as THREE.Material & { alphaTest?: number }).alphaTest ?? 0;
+      if (at > 0) {
+        (e as THREE.Material & { alphaTest?: number }).alphaTest = Math.max((e as THREE.Material & { alphaTest?: number }).alphaTest ?? 0, at);
+        e.transparent = true;
+      }
+    }
+    if (b.normalMap && 'normalMap' in e) e.normalMap = b.normalMap;
+    if (b.bumpMap && 'bumpMap' in e) {
+      e.bumpMap = b.bumpMap;
+      e.bumpScale = b.bumpScale ?? 1;
+    }
+    if (b.vertexColors && 'vertexColors' in e) e.vertexColors = true;
+    // v0.17 PR3: the animated-surfaceMap stamp follows the material so the
+    // funnel tick keeps re-rastering albedo/alpha onto the cel replacement.
+    if (base.userData?.m2mAnimatedSurface) e.userData.m2mAnimatedSurface = base.userData.m2mAnimatedSurface;
   }
   if (resolved.edge.mode === 'crease' || resolved.edge.mode === 'creaseAndHull') {
     attachCreaseEdgePatch(material as THREE.MeshStandardMaterial, resolved.edge);

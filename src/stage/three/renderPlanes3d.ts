@@ -40,7 +40,12 @@ export function hasVolumetric3dBeat(_doc: MotionDoc, effectiveBeatDoc: MotionDoc
     Boolean(bg.flatSilhouetteMode) ||
     (bg.silhouetteFlashAtPct ?? 0) > 0 ||
     beat.layers.some(
-      (l) => (l.kind === 'model3d' && model3dHasRenderableSource(l)) || (l.kind === 'rig_anchor' && l.rig?.dimension === '3d'),
+      (l) =>
+        (l.kind === 'model3d' && model3dHasRenderableSource(l)) ||
+        (l.kind === 'rig_anchor' && l.rig?.dimension === '3d') ||
+        // v0.17 PR3: a worldPlane3d vector/rig2d layer hosts its artwork in
+        // the WebGL pass — the beat is volumetric even with no model3d layer.
+        ((l.kind === 'vector' || l.kind === 'rig2d') && Boolean(l.worldPlane3d?.enabled)),
     )
   );
 }

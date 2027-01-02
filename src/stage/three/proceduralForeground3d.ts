@@ -84,6 +84,7 @@ import { PRIMITIVE_PART_BASE_DIMS } from './worldGrounding3d';
 import {
   applySurfaceGradientToGeometry,
   applySurfaceMapToMaterial,
+  tickAnimatedSurfaceMaterials,
   getSurfaceTextureAnisotropy,
   rememberSurfaceTexture,
   attachCustomMeshShader,
@@ -214,6 +215,17 @@ function createSurfaceMaterial(input: SurfaceMaterialInput, silhouetteState: 'no
     }
     if (input.surfaceMap) {
       applySurfaceMapToMaterial(material, input.surfaceMap, input.primitiveColor);
+    }
+    if (input.surfaceMap?.animated) {
+      // v0.17 PR3: bounded live re-rasterization stamp. The shared funnel
+      // tick (updateProceduralForegroundGroup) swaps channel textures in
+      // place at min(fpsCap, docFps) inside the 64 MB texture LRU; the
+      // stamp follows the material across the cel swap (shading3d).
+      material.userData.m2mAnimatedSurface = {
+        surfaceMap: input.surfaceMap,
+        fallbackBaseHex: input.primitiveColor,
+        lastFrame: -1,
+      };
     }
     if (input.alphaMaskSvgPath) {
       const alphaTex = createAlphaMaskTexture(input.alphaMaskSvgPath);
@@ -1280,7 +1292,7 @@ function buildGroup3dAssembly(
       partGroup.rotation.set(baseRx, baseRy, baseRz);
       partGroup.scale.set(part.scale[0], part.scale[1], part.scale[2]);
     }
-    partGroups.set(part.id, partGroup);
+    partGroup.userData.m2mPartId = part.id; partGroups.set(part.id, partGroup);
 
     let geometry: THREE.BufferGeometry | null = null;
     if (part.kind !== 'Pivot3D') {
@@ -1547,7 +1559,7 @@ function buildGroup3dAssembly(
         inst.computeBoundingSphere();
         inst.computeBoundingBox();
         partGroup.add(inst);
-        partGroups.set(part.id, partGroup);
+        partGroup.userData.m2mPartId = part.id; partGroups.set(part.id, partGroup);
       } else {
       for (let i = 0; i < count; i++) {
         const instGroup = new THREE.Group();
@@ -1914,7 +1926,9 @@ export function updateProceduralForegroundGroup(
   localTimeSec: number,
   musical?: { filmTimeSec: number; bpm: number },
   /** Beat progress in [0, 1]; drives the progress-based part channels (R5.8). */
-  beatProgress = 0
+  beatProgress = 0,
+  /** v0.17 PR3: document fps — animated surfaceMap ticks quantize to min(fpsCap, docFps). */
+  docFps = 0
 ): void {
   // Macro 3D (v0.13.5): stash the layer's current explodeProgress + beat-local
   // time BEFORE the updater pass so part keyframes/explode evaluate from the
@@ -1927,6 +1941,9 @@ export function updateProceduralForegroundGroup(
   // Engine-driven time (wind, poses, pulses) is film time and BPM, so Stage and Export agree and clips stay in sync
   // with the score. Falls back to local time only when no musical context is passed.
   group.userData.update?.(musical?.filmTimeSec ?? localTimeSec, musical?.bpm ?? 120, beatProgress);
+  // v0.17 PR3: animated surfaceMap tick on film time (same clock Stage and
+  // Export feed the group updater). Static surfaces are a stamped no-op.
+  tickAnimatedSurfaceMaterials(group, musical?.filmTimeSec ?? localTimeSec, docFps);
   const pivot = group.getObjectByName('procedural-foreground-pivot');
   if (!pivot) return;
   pivot.rotation.y = localTimeSec * layer.spinSpeed;

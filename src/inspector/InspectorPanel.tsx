@@ -2406,7 +2406,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({ forcedSection, p
                             const pattern = current?.proceduralPattern;
                             updateSelectedLayer(kind ? 'Changed surface pattern' : 'Cleared surface pattern', {
                               surfaceMap: {
-                                ...(current ?? { resolution: 512 as const, bumpScale: 0.04 }),
+                                ...(current ?? { resolution: 512 as const, bumpScale: 0.04, animated: false, fpsCap: 15 }),
                                 ...(kind
                                   ? {
                                       proceduralPattern: {
