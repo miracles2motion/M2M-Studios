@@ -1,0 +1,129 @@
+{
+  "title": "V017 Living Diorama — PBR (16:9 proof)",
+  "templateId": "blank",
+  "dimensionProfile": "3d",
+  "format": { "aspectRatio": "16:9", "resolutionTier": "1080p", "fps": 24 },
+  "background": {
+    "family": "solid",
+    "preset": "solidColor",
+    "customBgColor": "#BFD9E8",
+    "floorMode": "shadowCatcher",
+    "envPreset": "physicalSky",
+    "envIntensity": 1
+  },
+  "packDependencies": [{ "packId": "diorama-props", "minRevision": 1 }],
+  "beats": [
+    {
+      "id": "d1",
+      "role": "hook",
+      "durationSec": 8,
+      "coordinateSpace": "worldMeters",
+      "worldFloorY": 0,
+      "worldLightClock": [
+        { "atPct": 0, "sunAzimuthDeg": 35, "sunElevationDeg": 42, "keyColorHex": "#FFF2D9", "keyIntensity": 2.6, "ambientIntensity": 0.55, "skyTopHex": "#7FB2E5", "skyHorizonHex": "#F6E3C1" },
+        { "atPct": 0.55, "sunAzimuthDeg": 95, "sunElevationDeg": 14, "keyColorHex": "#FFB36B", "keyIntensity": 1.6, "ambientIntensity": 0.3, "skyTopHex": "#5D7FB8", "skyHorizonHex": "#F2A65A" },
+        { "atPct": 1, "sunAzimuthDeg": 150, "sunElevationDeg": -6, "keyColorHex": "#8FA8D8", "keyIntensity": 0.35, "ambientIntensity": 0.12, "skyTopHex": "#101A33", "skyHorizonHex": "#33415E" }
+      ],
+      "layers": [
+        {
+          "id": "ground",
+          "kind": "model3d",
+          "name": "Meadow",
+          "assembly3d": "Group3D",
+          "coordinateSpace": "worldMeters",
+          "worldPosition": [0, 0, 0],
+          "shadingMode": "pbr",
+          "parts3d": [
+            {
+              "id": "meadow_slab",
+              "kind": "Primitive3D",
+              "primitiveShape": "roundedCube",
+              "position": [0, -0.05, 0],
+              "scale": [14, 0.1, 10],
+              "primitiveColor": "#5E7A3E"
+            }
+          ],
+          "surfaceDecals3d": [
+            {
+              "id": "trail_decal",
+              "targetId": "ground",
+              "localPosM": [0.6, 0.02, 0.2],
+              "sizeM": [1.6, 0.5],
+              "svgMarkup": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 50'><path d='M4 30 C 50 8, 110 44, 156 20' stroke='#8A6B45' stroke-width='7' fill='none' stroke-linecap='round'/></svg>",
+              "opacity": 0.85,
+              "revealAtPct": 0.15
+            }
+          ]
+        },
+        {
+          "id": "mule",
+          "kind": "model3d",
+          "name": "Field Mule",
+          "assetRef": "diorama-props/group3d/field-mule",
+          "coordinateSpace": "worldMeters",
+          "worldPosition": [-2.2, 0, 0.4],
+          "shadingMode": "pbr",
+          "assetOverrides": {
+            "actions": [{ "clipId": "walk-cycle", "startSec": 0.4, "blendSec": 0.2, "speed": 1.1 }],
+            "materialOverrides": { "shell": { "colorHex": "#6E7F52" } },
+            "edgeStyleOverride": { "mode": "crease", "creaseAngleDeg": 40 }
+          },
+          "actionSequence": [
+            { "kind": "moveTo", "startSec": 0.4, "durationSec": 3.2, "waypoints": [[-0.8, 0, 0.2], [0.9, 0, -0.3]], "arcHeightM": 0.06, "orientToPath": true },
+            { "kind": "lookAt", "startSec": 3.8, "durationSec": 1.2, "pivotId": "neck_pivot", "targetId": "crate" },
+            { "kind": "attachTo", "startSec": 5.2, "targetId": "crate", "partId": "socket:cradle" },
+            { "kind": "detach", "startSec": 6.8 }
+          ]
+        },
+        {
+          "id": "crate",
+          "kind": "model3d",
+          "name": "Supply Crate",
+          "assetRef": "diorama-props/group3d/supply-crate",
+          "coordinateSpace": "worldMeters",
+          "worldPosition": [1.6, 0, -0.5],
+          "shadingMode": "matteClay"
+        },
+        {
+          "id": "sign_plane",
+          "kind": "vector",
+          "name": "Trail Sign",
+          "vectorViewBox": "0 0 120 40",
+          "vectorPathData": "M4 6 H116 V34 H4 Z",
+          "worldPlane3d": {
+            "enabled": true,
+            "worldPosition": [2.4, 1.1, -1.2],
+            "worldWidthMeters": 1.4,
+            "facing": "billboardY",
+            "castShadow": false
+          }
+        },
+        {
+          "id": "emu_note",
+          "kind": "text",
+          "text": "SUPPLY RUN",
+          "spatialAnchor": { "targetId": "mule", "align": "onTopOf", "offsetM": [0, 0.5, 0] }
+        }
+      ]
+    },
+    {
+      "id": "d2",
+      "role": "consequence",
+      "durationSec": 6,
+      "coordinateSpace": "worldMeters",
+      "inheritStage": "previous",
+      "worldLightClock": [
+        { "atPct": 0, "sunAzimuthDeg": 150, "sunElevationDeg": -6, "keyIntensity": 0.35, "ambientIntensity": 0.12 },
+        { "atPct": 1, "sunAzimuthDeg": 210, "sunElevationDeg": 3, "keyColorHex": "#F6D9A8", "keyIntensity": 1.1, "ambientIntensity": 0.3, "skyTopHex": "#2E4A7A", "skyHorizonHex": "#E8B07A" }
+      ],
+      "stageDeltas": [
+        {
+          "op": "queueActions",
+          "targetId": "mule",
+          "actions": [{ "kind": "playClip", "startSec": 0.2, "durationSec": 2, "clipId": "graze", "blendSec": 0.3 }]
+        }
+      ],
+      "layers": []
+    }
+  ]
+}

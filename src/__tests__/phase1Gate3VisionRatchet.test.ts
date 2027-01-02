@@ -316,6 +316,8 @@ describe('Phase 1 Gate 3 — vision critic & atomic ratchet', () => {
       'reflowFilmOrientation',
       'traceImageToVectors',
       'upgradeSkillToV21',
+      'inspectStageTopology',
+      'resolveSpatialAnchors',
     ]);
     const unknown = await callAgentTool('nopeTool', {}, { doc: baseDoc() });
     expect(unknown).toMatchObject({ ok: false });

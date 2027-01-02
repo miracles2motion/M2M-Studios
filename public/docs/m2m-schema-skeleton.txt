@@ -47,6 +47,13 @@
     "stageDark": "#111111",
     "warningAmber": "#D97706"
   },
+  "stageEntities": [
+    {
+      "id": "persistent_title",
+      "beatRange": [0, 1],
+      "layer": { "id": "persistent_title", "kind": "text", "text": "Persistent title" }
+    }
+  ],
   "beats": [
     {
       "sceneTree": {

@@ -3,8 +3,10 @@ import {
   beatNodeSchema,
   cameraMovePresetSchema,
   cameraStopListIssue,
+  edgeStyleModeSchema,
   envPresetSchema,
   motionDocSchema,
+  shadingModeSchema,
   stageLayerSchema,
   type BeatNode,
   type CameraStop,
@@ -80,6 +82,9 @@ export const ADVANCED_FIELDS: Record<'look' | 'camera' | 'props', AdvancedFieldS
     { scope: 'doc', path: ['motionBlur', 'shutterAngleDeg'], label: 'Shutter angle', type: 'number', min: 0, max: 360, step: 5, showIf: (d) => Boolean((d.motionBlur as { enabled?: boolean } | undefined)?.enabled) },
     { scope: 'doc', path: ['motionSignature', 'easing'], label: 'Signature easing', type: 'select', options: EASING_OPTIONS },
     { scope: 'doc', path: ['motionSignature', 'staggerSec'], label: 'Signature stagger (s)', type: 'number', min: 0, max: 1.5, step: 0.01 },
+    // v0.17 (PR5): beat-rung shading + persistent-stage inheritance.
+    { scope: 'beat', path: ['shadingMode'], label: 'Beat shading mode (cascade rung)', type: 'select', options: [...shadingModeSchema.options] },
+    { scope: 'beat', path: ['inheritStage'], label: 'Inherit stage composition', type: 'select', options: ['none', 'previous'] },
   ],
   camera: [
     { scope: 'beat', path: ['camera', 'move'], label: 'Camera move', type: 'select', options: ['static', 'pushIn', 'pullOut', 'panLeft', 'panRight', 'tiltUp', 'tiltDown', 'orbitLeft', 'orbitRight', 'handheld', 'dollyZoom'] },
@@ -160,6 +165,21 @@ export const ADVANCED_FIELDS: Record<'look' | 'camera' | 'props', AdvancedFieldS
     { scope: 'layer', path: ['gltfHeroRig', 'overrideMaterialWithToon'], label: 'GLB hero · toon material override', type: 'checkbox', showIf: (l) => Boolean(l.gltfHeroRig) },
     { scope: 'layer', path: ['gltfHeroRig', 'attachFace3d'], label: 'GLB hero · attach Face3D', type: 'checkbox', showIf: (l) => Boolean(l.gltfHeroRig) },
     { scope: 'layer', path: ['gltfHeroRig', 'facingOffsetRad'], label: 'GLB hero · facing offset (rad)', type: 'number', min: -3.14, max: 3.14, step: 0.05, showIf: (l) => Boolean(l.gltfHeroRig) },
+    // v0.17 (PR5): layer-rung shading cascade + cel + edge + cutaway sweep.
+    // (Anchors/pins/planes/sequences are summarized in the v0.17 accordion
+    // below — their nested objects carry required fields a lone scalar row
+    // cannot author safely.)
+    { scope: 'layer', path: ['visible'], label: 'Visible', type: 'checkbox' },
+    { scope: 'layer', path: ['shadingMode'], label: 'Shading mode (layer rung)', type: 'select', options: [...shadingModeSchema.options] },
+    { scope: 'layer', path: ['edgeStyle', 'mode'], label: 'Edge style mode', type: 'select', options: [...edgeStyleModeSchema.options] },
+    { scope: 'layer', path: ['celConfig', 'bands'], label: 'Cel quantize bands', type: 'number', min: 2, max: 5, step: 1, showIf: (l) => l.shadingMode === 'celQuantized' },
+    { scope: 'layer', path: ['celConfig', 'rimStrength'], label: 'Cel rim strength', type: 'number', min: 0, max: 1, step: 0.05, showIf: (l) => l.shadingMode === 'celQuantized' },
+    { scope: 'layer', path: ['cutaway3d', 'enabled'], label: 'Cutaway enabled', type: 'checkbox' },
+    { scope: 'layer', path: ['cutaway3d', 'mode'], label: 'Cutaway mode', type: 'select', options: ['plane', 'boxCarve'] },
+    { scope: 'layer', path: ['cutaway3d', 'startPct'], label: 'Cutaway sweep start', type: 'number', min: 0, max: 1, step: 0.01, showIf: (l) => Boolean(l.cutaway3d) },
+    { scope: 'layer', path: ['cutaway3d', 'endPct'], label: 'Cutaway sweep end', type: 'number', min: 0, max: 1, step: 0.01, showIf: (l) => Boolean(l.cutaway3d) },
+    { scope: 'layer', path: ['cutaway3d', 'offsetStartM'], label: 'Cutaway offset start (m)', type: 'number', min: -100, max: 100, step: 0.05, showIf: (l) => Boolean(l.cutaway3d) },
+    { scope: 'layer', path: ['cutaway3d', 'offsetEndM'], label: 'Cutaway offset end (m)', type: 'number', min: -100, max: 100, step: 0.05, showIf: (l) => Boolean(l.cutaway3d) },
   ],
 };
 
@@ -910,6 +930,48 @@ const PackAssetEditRow: React.FC<{ assetRef: string }> = ({ assetRef }) => {
 /* Section                                                             */
 /* ------------------------------------------------------------------ */
 
+/* v0.17 (PR5): read-only stage-composition summary. Scalar controls live in
+   ADVANCED_FIELDS above; array/object payloads (anchors, pins, planes,
+   action sequences, clips, emitters, decals, clocks) are authored via
+   JSON/import and summarized here so the Inspector always shows what the
+   stage will render. */
+const V017StageSummaryRow: React.FC<{ label: string; value: string }> = ({ label, value }) => (
+  <div style={{ display: 'flex', gap: '8px', fontSize: '11px', alignItems: 'baseline' }}>
+    <span style={{ flex: '1 1 140px', minWidth: '120px', color: 'var(--m2m-text-secondary, inherit)' }}>{label}</span>
+    <span style={{ flex: '1 1 150px', minWidth: '110px', fontFamily: 'var(--m2m-font-mono, monospace)', overflowWrap: 'anywhere' }}>{value}</span>
+  </div>
+);
+
+const V017StageSummary: React.FC<{ doc: MotionDoc; beat: BeatNode | null; layer: StageLayer | null }> = ({ doc, beat, layer }) => {
+  const entities = doc.stageEntities ?? [];
+  const clockStops = beat?.worldLightClock?.length ?? 0;
+  const pin = layer?.pinTo3d;
+  const plane = layer?.worldPlane3d;
+  const anchor = layer?.spatialAnchor;
+  const steps = layer?.actionSequence ?? [];
+  const emitters = layer?.fxEmitters3d ?? [];
+  const decals = layer?.surfaceDecals3d ?? [];
+  return (
+    <AdvancedAccordion title="v0.17 — STAGE, PINS, ACTIONS & ATMOSPHERE" defaultOpen={false}>
+      <V017StageSummaryRow label="Persistent stage entities" value={entities.length ? entities.map((e) => e.id).join(', ') : '(none — beats are self-contained)'} />
+      <V017StageSummaryRow label="Beat inheritStage" value={beat?.inheritStage ?? 'none'} />
+      <V017StageSummaryRow label="Beat worldLightClock" value={clockStops ? `${clockStops} stop(s)` : '(no clock)'} />
+      {layer && (
+        <>
+          <V017StageSummaryRow label="Layer spatial anchor" value={anchor ? `${anchor.align} → ${anchor.targetId}${anchor.targetPartId ? `/${anchor.targetPartId}` : ''}` : '(none)'} />
+          <V017StageSummaryRow label="Layer pinTo3d" value={pin ? `${pin.targetId}${pin.partId ? `/${pin.partId}` : ''}` : '(none)'} />
+          <V017StageSummaryRow label="Layer worldPlane3d" value={plane ? plane.facing : '(none)'} />
+          <V017StageSummaryRow label="Layer actionSequence" value={steps.length ? steps.map((s) => s.kind).join(' → ') : '(none)'} />
+          <V017StageSummaryRow label="Layer actionClips" value={String(layer.actionClips?.length ?? 0)} />
+          <V017StageSummaryRow label="Layer walk gait" value={layer.walkDriver3d?.joints?.gait ?? '(none)'} />
+          <V017StageSummaryRow label="Layer fxEmitters3d" value={emitters.length ? emitters.map((e) => e.id).join(', ') : '(none)'} />
+          <V017StageSummaryRow label="Layer surfaceDecals3d" value={decals.length ? decals.map((d) => d.id).join(', ') : '(none)'} />
+        </>
+      )}
+    </AdvancedAccordion>
+  );
+};
+
 export const AdvancedEngineSection: React.FC<{
   tab: AdvancedTab;
   doc: MotionDoc;
@@ -966,6 +1028,7 @@ export const AdvancedEngineSection: React.FC<{
         {visibleFields.map((spec) => (
           <AdvancedFieldRow key={`${spec.scope}-${spec.path.join('.')}`} spec={spec} value={getPath(scopeValue(spec.scope), spec.path)} onChange={(value) => applyField(spec, value)} />
         ))}
+        <V017StageSummary doc={doc} beat={beat} layer={layer} />
         {tab === 'camera' && (
           <CameraPathEditor
             stops={beat?.camera.camera2dPath}

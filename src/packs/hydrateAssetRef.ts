@@ -302,6 +302,36 @@ function materializeGroup3dParts(asset: Group3dAsset | Prop3dAsset, overrides: S
 
   applyPartOverrides(mutable, { assetOverrides: overrides } as StageLayer);
 
+  // v0.17 PR5 (Pack v1.2): per-instance material overrides (recolor/fade).
+  if (overrides?.materialOverrides) {
+    for (const [partId, mo] of Object.entries(overrides.materialOverrides)) {
+      const part = byId.get(partId);
+      if (!part) continue;
+      if (mo.colorHex) part.primitiveColor = mo.colorHex;
+      if (mo.opacity !== undefined) part.opacity = mo.opacity;
+    }
+  }
+
+  // v0.17 PR5 (Pack v1.2): attach sockets materialize as `socket:<id>`
+  // Pivot3D parts so `attachTo.socketId` resolves via the part-id lookup
+  // (hosts + rest resolver also try the prefixed name). Appended before
+  // accessory pruning so sockets under pruned accessories vanish with them.
+  if (asset.kind === 'group3d' && asset.attachSockets?.length) {
+    for (const socket of asset.attachSockets) {
+      const socketPartId = `socket:${socket.id}`;
+      if (byId.has(socketPartId) || mutable.length >= 256) continue;
+      const part = {
+        id: socketPartId,
+        kind: 'Pivot3D',
+        position: [...socket.localPosM],
+        ...(socket.localRotDeg ? { rotation: [...socket.localRotDeg] } : {}),
+        ...(socket.parentPartId ? { parentPartId: socket.parentPartId } : {}),
+      } as unknown as MutablePart;
+      mutable.push(part);
+      byId.set(socketPartId, part);
+    }
+  }
+
   // Accessory pruning (root parts + their whole parentPartId sub-tree).
   if (asset.kind === 'group3d' && (asset.accessoryToggles ?? []).length > 0) {
     const removed = new Set<string>();
@@ -554,10 +584,39 @@ export function hydrateAssetRef(layer: StageLayer, registry: PackRegistry, ctx: 
             ...(asset.walkJoints.armR ? { armR: asset.walkJoints.armR } : {}),
             ...(asset.walkJoints.head ? { head: asset.walkJoints.head } : {}),
             ...(asset.walkJoints.accessoryBounce ? { accessoryBounce: asset.walkJoints.accessoryBounce } : {}),
+            // v0.17 PR5 (Pack v1.2): gaitProfile auto-wires the multi-gait driver.
+            ...(asset.gaitProfile ? { gait: asset.gaitProfile } : {}),
           },
         } as NonNullable<StageLayer['walkDriver3d']>;
       }
       if (overrides?.explodeProgress !== undefined) carrier.explodeProgress = overrides.explodeProgress;
+      // v0.17 PR5 (Pack v1.2): action clips auto-wire; per-instance `actions`
+      // overrides append playClip steps against them (authored sequence kept).
+      if (asset.actionClips?.length && !carrier.actionClips?.length) {
+        carrier.actionClips = clone(asset.actionClips);
+      }
+      if (overrides?.actions?.length) {
+        const clipsById = new Map((carrier.actionClips ?? []).map((c) => [c.id, c]));
+        const steps = overrides.actions.map((a) => ({
+          kind: 'playClip' as const,
+          startSec: a.startSec,
+          durationSec: a.durationSec ?? clipsById.get(a.clipId)?.durationSec ?? 2,
+          clipId: a.clipId,
+          blendSec: a.blendSec ?? 0.15,
+          speed: a.speed ?? 1,
+          ...(a.surfaceVariant ? { surfaceVariant: a.surfaceVariant } : {}),
+        }));
+        carrier.actionSequence = [...(carrier.actionSequence ?? []), ...steps] as StageLayer['actionSequence'];
+      }
+      // v0.17 PR5 (Pack v1.2): edge + cutaway instance overrides win; cutaway
+      // targetPartIds default to the asset's declared cutawayTargets.
+      if (overrides?.edgeStyleOverride) carrier.edgeStyle = clone(overrides.edgeStyleOverride);
+      if (overrides?.cutaway) {
+        carrier.cutaway3d = clone(overrides.cutaway);
+        if (!carrier.cutaway3d.targetPartIds?.length && asset.cutawayTargets?.length) {
+          carrier.cutaway3d = { ...carrier.cutaway3d, targetPartIds: [...asset.cutawayTargets] };
+        }
+      }
       return { layer: carrier, extraLayers: [] };
     }
     case 'prop3d': {

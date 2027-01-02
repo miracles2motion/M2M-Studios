@@ -31,6 +31,7 @@ import {
   stageLayerSchema,
   type BeatNode,
   type MotionDoc,
+  type StageLayer,
 } from '../types/motionDoc';
 import type {
   AssetDefinition,
@@ -143,6 +144,13 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
   const [previewExplode, setPreviewExplode] = useState(0);
   const [previewExpression, setPreviewExpression] = useState<string | undefined>(undefined);
   const [previewParams, setPreviewParams] = useState<Record<string, number>>({});
+  // v0.17 (PR5): action-clip preview (Pack v1.2 actions override), cutaway
+  // scrubber (frozen plane via equal start/end offsets), and Skill-rung
+  // shading/edge preview toggles applied to the hydrated carrier's layer rung.
+  const [previewClipId, setPreviewClipId] = useState<string | null>(null);
+  const [previewCutaway, setPreviewCutaway] = useState<number | null>(null);
+  const [previewShading, setPreviewShading] = useState('');
+  const [previewEdge, setPreviewEdge] = useState('');
   const [svgDrawer, setSvgDrawer] = useState<{ groupId: string; variant: string; channel: SurfaceVariantChannel } | null>(null);
   const [svgDraft, setSvgDraft] = useState('');
 
@@ -206,6 +214,10 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
           // StageLayer assetOverrides expression type is the face enum; char3d pills only offer those.
           expression: previewExpression as never,
           paramValues: Object.keys(previewParams).length > 0 ? previewParams : undefined,
+          actions: previewClipId ? [{ clipId: previewClipId, startSec: 0, blendSec: 0.15 }] : undefined,
+          cutaway: previewCutaway !== null
+            ? { enabled: true, mode: 'plane' as const, offsetStartM: 2 * (1 - previewCutaway), offsetEndM: 2 * (1 - previewCutaway) }
+            : undefined,
         },
       });
       const skill = (pack.skill ?? {}) as Record<string, unknown>;
@@ -216,6 +228,10 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
         packBinaries: getPackBinaries(pack.id),
       });
       const layer = hydrated?.layer ?? null;
+      if (layer) {
+        if (previewShading) (layer as StageLayer).shadingMode = previewShading as never;
+        if (previewEdge) (layer as StageLayer).edgeStyle = { mode: previewEdge } as never;
+      }
       const extras = hydrated?.extraLayers ?? [];
 
       const base = createBlankProjectRecord().doc;
@@ -244,7 +260,7 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
     } catch {
       return null;
     }
-  }, [draft, pack, assetRef, previewPose, previewPivots, previewVariants, previewAccessories, previewExplode, previewExpression, previewParams, group?.supportsExplode]);
+  }, [draft, pack, assetRef, previewPose, previewPivots, previewVariants, previewAccessories, previewExplode, previewExpression, previewParams, group?.supportsExplode, previewClipId, previewCutaway, previewShading, previewEdge]);
 
   const palette = useMemo(
     () => (preview ? resolveAccessibleStagePalette(preview.doc, preview.beat) : null),
@@ -787,6 +803,116 @@ export const EditAssetCanvas: React.FC<EditAssetCanvasProps> = ({ pack, assetRef
                       />
                     </div>
                   )}
+                </section>
+
+                <section data-testid="edit-asset-v017">
+                  <div style={sectionTitle}>Actions, sockets &amp; look-dev (v0.17)</div>
+                  <span style={labelStyle}>Action clips</span>
+                  {(group.actionClips ?? []).length === 0 ? (
+                    <p style={{ fontSize: '11px', color: 'var(--m2m-text-muted)', margin: '0 0 8px' }}>
+                      No action clips on this asset — authors add them in the Pack markdown (Pack v1.2).
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      <button
+                        type="button"
+                        className={`m2m-btn ${!previewClipId ? 'm2m-btn-primary' : ''}`}
+                        style={{ fontSize: '11px', height: '26px', padding: '0 9px' }}
+                        onClick={() => setPreviewClipId(null)}
+                      >
+                        (none)
+                      </button>
+                      {group.actionClips!.map((clip) => (
+                        <button
+                          key={clip.id}
+                          type="button"
+                          className={`m2m-btn ${previewClipId === clip.id ? 'm2m-btn-primary' : ''}`}
+                          style={{ fontSize: '11px', height: '26px', padding: '0 9px' }}
+                          onClick={() => setPreviewClipId(previewClipId === clip.id ? null : clip.id)}
+                        >
+                          {clip.id} · {clip.durationSec}s
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {group.gaitProfile && (
+                    <p style={{ fontSize: '11px', color: 'var(--m2m-text-muted)', margin: '0 0 8px' }}>Gait profile: {group.gaitProfile}</p>
+                  )}
+                  <span style={labelStyle}>Attach sockets</span>
+                  {(group.attachSockets ?? []).length === 0 ? (
+                    <p style={{ fontSize: '11px', color: 'var(--m2m-text-muted)', margin: '0 0 8px' }}>
+                      No attach sockets on this asset.
+                    </p>
+                  ) : (
+                    <div style={{ fontSize: '11px', marginBottom: '8px' }}>
+                      {group.attachSockets!.map((socket) => (
+                        <div key={socket.id}>
+                          <span className="m2m-mono">socket:{socket.id}</span> on {socket.parentPartId ?? '(root)'} at [{socket.localPosM.map((n) => n.toFixed(2)).join(', ')}]
+                        </div>
+                      ))}
+                      <div style={{ color: 'var(--m2m-text-muted)' }}>Socket pivots materialize at hydration as generated <span className="m2m-mono">socket:&lt;id&gt;</span> parts — attachTo targets them via <span className="m2m-mono">partId: &quot;socket:&lt;id&gt;&quot;</span>.</div>
+                    </div>
+                  )}
+                  <span style={labelStyle}>Cutaway / X-Ray ({previewCutaway === null ? 'off' : `${Math.round(previewCutaway * 100)}%`})</span>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '8px' }}>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      aria-label="Cutaway sweep"
+                      style={{ flex: 1 }}
+                      value={previewCutaway ?? 0}
+                      onChange={(e) => setPreviewCutaway(Number(e.target.value))}
+                    />
+                    <button type="button" className="m2m-btn" style={{ fontSize: '11px', height: '26px', padding: '0 9px' }} onClick={() => setPreviewCutaway(null)}>
+                      Off
+                    </button>
+                  </div>
+                  <span style={labelStyle}>Shading (Skill-preview override)</span>
+                  <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                    <button
+                      type="button"
+                      className={`m2m-btn ${!previewShading ? 'm2m-btn-primary' : ''}`}
+                      style={{ fontSize: '11px', height: '26px', padding: '0 9px' }}
+                      onClick={() => setPreviewShading('')}
+                    >
+                      Skill default
+                    </button>
+                    {['pbr', 'celQuantized', 'matteClay', 'technicalFlat'].map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`m2m-btn ${previewShading === mode ? 'm2m-btn-primary' : ''}`}
+                        style={{ fontSize: '11px', height: '26px', padding: '0 9px' }}
+                        onClick={() => setPreviewShading(mode)}
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
+                  <span style={labelStyle}>Edge style (Skill-preview override)</span>
+                  <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                    <button
+                      type="button"
+                      className={`m2m-btn ${!previewEdge ? 'm2m-btn-primary' : ''}`}
+                      style={{ fontSize: '11px', height: '26px', padding: '0 9px' }}
+                      onClick={() => setPreviewEdge('')}
+                    >
+                      Skill default
+                    </button>
+                    {['none', 'crease', 'silhouetteHull', 'creaseAndHull', 'screenEdge'].map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`m2m-btn ${previewEdge === mode ? 'm2m-btn-primary' : ''}`}
+                        style={{ fontSize: '11px', height: '26px', padding: '0 9px' }}
+                        onClick={() => setPreviewEdge(mode)}
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
                 </section>
               </>
             )}

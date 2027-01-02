@@ -6,7 +6,7 @@
  */
 export const M2M_CREATE_PACK_GUIDE_MD = `# M2M Studio — Create a Pack (Pack v1 + Skill v3) Guide
 
-Guide version: v0.17.04 · Pack v1.1 authoring (Pack v1 + v0.16 \`rig2d\` assets) · State this version first.
+Guide version: v0.17.05 · Pack v1.2 authoring (Pack v1 + v0.16 \`rig2d\` assets + v0.17 director fields) · State this version first.
 
 > Paste this entire guide into **ChatGPT, Claude, Gemini, Cursor, or OpenCode** and tell the AI what reusable Skill, characters, props, or environments you want. Save the result as a \`.pack.md\` file (or \`.zip\` bundle) and click **\`+ Import Skill / Pack\`** in M2M Studio's **Marketplace** tab. Bad asset blocks are skipped with field-level diagnostics — a pack never dies wholesale because one fence is wrong.
 
@@ -107,7 +107,7 @@ Discriminated union on \`kind\`. Every asset shares \`id\`, \`name\`, \`descript
 
 | Kind | Use for | Key fields |
 | --- | --- | --- |
-| \`group3d\` | Articulated 3D assemblies (robots, vehicles, furniture) | \`parts3d\` (validated parts, \`geometrySegments >= 8\` hard floor), \`surfaceVariants\`, \`accessoryToggles\`, \`exposedPivots\`, \`posePresets\`, \`supportsExplode\`, optional \`walkJoints\`, \`worldScaleMeters\`, part-level \`collider\`/\`colliderPaddingM\` |
+| \`group3d\` | Articulated 3D assemblies (robots, vehicles, furniture) | \`parts3d\` (validated parts, \`geometrySegments >= 8\` hard floor), \`surfaceVariants\`, \`accessoryToggles\`, \`exposedPivots\`, \`posePresets\`, \`supportsExplode\`, optional \`walkJoints\`, \`worldScaleMeters\`, part-level \`collider\`/\`colliderPaddingM\`, v0.17.5: \`actionClips\`, \`gaitProfile\`, \`attachSockets\`, \`cutawayTargets\` (auto-wired at hydration; Lean view IDs only) |
 | \`char3d\` | Parametric procedural characters | \`rig\` (char3dRig), optional \`face\`, \`exposedExpressions\` |
 | \`vector\` | Multi-part vector graphics with animatable parts | \`viewBox\`, \`aspectRatio\`, \`animatableParts\`, full-fidelity \`layers\` |
 | \`prop3d\` | Parametric-script props, group payloads, GLB props | \`sourceKind\` (\`parametricScript\`\|\`group3d\`\|\`customGlb\`), \`parametricScript\` with \`{{param}}\` tokens, \`exposedParams\`, \`glbRelativePath\`, optional \`gltfHeroRig\` |
@@ -338,12 +338,13 @@ Built-in \`.pack.md\` exemplars live in \`public/packs/\` (served at \`/packs/<i
 
 Install one, open any asset in the Edit Asset Canvas (§13–§14), or paste its Lean view into an external LLM and direct a film with \`assetRef\` — the exact loop these files were built to teach.
 
-### MCP server: 21 tools · 10 resources · 5 prompts
+### MCP server: 23 tools · 10 resources · 5 prompts
 
 \`@m2m-studio/mcp-server\` gains the Pack v1 surface (stdio + Streamable HTTP, unchanged transports):
 
 - **Tools** — \`inspectPackCatalog\` (list/detail the flagship catalog), \`exportPackMarkdown(packId, mode)\` (\`lean\` Director View or \`full\` lossless source, with token estimate), \`importPackMarkdown(markdown)\` (stateless parse + field-level diagnostics), \`resolvePackDependencies(doc)\` (missing vs outdated pins + referencing-layer counts for a MotionDoc).
 - **Rig2d tools (v0.16.2)** — \`importLayeredSvgToRig2d(svgText)\` converts a layered SVG into a validated \`meshRig2d\` payload (iris→sclera clips, \`*_closed\` blink swaps, pivot + physics hair/earrings); \`inspectRig2dControls(packId, assetId)\` returns the Lean control surface of a flagship \`rig2d\` asset.
+- **Stage topology tools (v0.17.5)** — \`inspectStageTopology(docJson)\` resolves the persistent stage (\`stageEntities\` + \`stageDeltas\` + \`inheritStage\` through the render compiler) with near_miss/overlap/anchor diagnostics; \`resolveSpatialAnchors(docJson)\` returns every \`spatialAnchor\` with its resolved world position (metres). Both are pure reads over the authored document.
 - **Resources** — \`m2m://packs/index.json\`, \`m2m://packs/{id}/pack.md\` (full), \`m2m://packs/{id}/director.md\` (lean), alongside the existing \`m2m://docs/create-a-pack-guide.md\`.
 - **Prompt** — \`create-pack-v1\` (renamed from the early \`create-a-pack\` so the shipped name matches the spec; arguments unchanged).
 

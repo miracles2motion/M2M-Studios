@@ -998,7 +998,7 @@ export class OffscreenThreeExportRig {
         if (!entry || !targetEntry) continue;
         const partId = actState.attach.partId ?? actState.attach.socketId;
         const targetObj = partId
-          ? (targetEntry.group.getObjectByName(`group3d-part-${partId}`) ?? targetEntry.group.getObjectByName(partId) ?? targetEntry.group)
+          ? (targetEntry.group.getObjectByName(`group3d-part-${partId}`) ?? targetEntry.group.getObjectByName(`group3d-part-socket:${partId}`) ?? targetEntry.group.getObjectByName(partId) ?? targetEntry.group)
           : targetEntry.group;
         applyAttachPose(entry.group, targetObj, actState.attach.offsetM);
       }
@@ -1010,7 +1010,7 @@ export class OffscreenThreeExportRig {
       resolveObject: (id, partId) => {
         const g = this.layerCache.get(id)?.group;
         if (!g) return null;
-        return partId ? (g.getObjectByName(`group3d-part-${partId}`) ?? g.getObjectByName(partId) ?? g) : g;
+        return partId ? (g.getObjectByName(`group3d-part-${partId}`) ?? g.getObjectByName(`group3d-part-socket:${partId}`) ?? g.getObjectByName(partId) ?? g) : g;
       },
       timeSec: localSec,
       progress: localProgress,

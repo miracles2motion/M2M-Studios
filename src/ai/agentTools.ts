@@ -32,7 +32,8 @@ import { traceRasterToVectors } from '../vector/traceV2/engine';
 import type { TraceImageToVectorsOptions, TraceMode, VectorTraceResult } from '../vector/traceV2/types';
 import type { TasteSkillSpec } from '../marketplace/tasteSkillTypes';
 import type { ByokConfig } from '../store/studioStore';
-import { beatNodeObjectSchema, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { beatNodeObjectSchema, motionDocSchema, type BeatNode, type MotionDoc, type StageLayer } from '../types/motionDoc';
+import { inspectStageTopology, resolveSpatialAnchors } from '../stage/stageTopology';
 
 /* ------------------------------------------------------------------ */
 /* Registry                                                            */
@@ -50,7 +51,9 @@ export type AgentToolName =
   | 'replaceBeatAtomic'
   | 'reflowFilmOrientation'
   | 'traceImageToVectors'
-  | 'upgradeSkillToV21';
+  | 'upgradeSkillToV21'
+  | 'inspectStageTopology'
+  | 'resolveSpatialAnchors';
 
 export interface AgentToolSpec {
   name: AgentToolName;
@@ -128,6 +131,18 @@ export const CANONICAL_AGENT_TOOLS: readonly AgentToolSpec[] = [
     description: 'Non-destructively augments an installed Skill v2.0 package with inferred responsive sizing hints and byAspectRatio plate presets.',
     args: 'skillId',
     phase: 1,
+  },
+  {
+    name: 'inspectStageTopology',
+    description: 'Resolves the persistent stage (stageEntities + stageDeltas + inheritStage) per beat and returns layer topology plus near_miss/overlap/anchor diagnostics — inspect before authoring anchors or deltas.',
+    args: 'doc?',
+    phase: 3,
+  },
+  {
+    name: 'resolveSpatialAnchors',
+    description: 'Returns every spatialAnchor in the resolved stage with its resolved world position (metres) and anchor cycle/missing diagnostics.',
+    args: 'doc?',
+    phase: 3,
   },
 ];
 
@@ -597,6 +612,27 @@ interface UpgradeSkillArgs {
   skillId: string;
 }
 
+interface StageTopologyArgs {
+  doc?: MotionDoc;
+}
+
+function stageTopologyDoc(args: StageTopologyArgs, ctx: AgentToolContext): MotionDoc | null {
+  const parsed = motionDocSchema.safeParse(args.doc ?? ctx.doc);
+  return parsed.success ? parsed.data : null;
+}
+
+function toolInspectStageTopology(args: StageTopologyArgs, ctx: AgentToolContext): AgentToolResult {
+  const doc = stageTopologyDoc(args, ctx);
+  if (!doc) return fail('inspectStageTopology', 'Invalid MotionDoc for inspectStageTopology.');
+  return ok('inspectStageTopology', inspectStageTopology(doc));
+}
+
+function toolResolveSpatialAnchors(args: StageTopologyArgs, ctx: AgentToolContext): AgentToolResult {
+  const doc = stageTopologyDoc(args, ctx);
+  if (!doc) return fail('resolveSpatialAnchors', 'Invalid MotionDoc for resolveSpatialAnchors.');
+  return ok('resolveSpatialAnchors', resolveSpatialAnchors(doc));
+}
+
 function toolUpgradeSkillToV21(args: UpgradeSkillArgs, ctx: AgentToolContext): AgentToolResult {
   const skill = skillOf(ctx, args.skillId);
   if (!skill) return fail('upgradeSkillToV21', `Unknown skill "${args.skillId}".`);
@@ -641,6 +677,10 @@ export async function callAgentTool(name: string, args: Record<string, unknown>,
       return toolTraceImageToVectors(args as unknown as TraceArgs, ctx);
     case 'upgradeSkillToV21':
       return toolUpgradeSkillToV21(args as unknown as UpgradeSkillArgs, ctx);
+    case 'inspectStageTopology':
+      return toolInspectStageTopology(args as unknown as StageTopologyArgs, ctx);
+    case 'resolveSpatialAnchors':
+      return toolResolveSpatialAnchors(args as unknown as StageTopologyArgs, ctx);
     default:
       return fail(name as AgentToolName, `Unknown agent tool "${name}". Registered tools: ${AGENT_TOOL_NAMES.join(', ')}.`);
   }

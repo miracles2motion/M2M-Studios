@@ -288,7 +288,7 @@ describe('v0.13 live cutover — composeBeatsFromSceneTrees tool', () => {
   it('is registered in the canonical tool set (docs gate counts include it)', () => {
     expect(CANONICAL_AGENT_TOOLS.some((tool) => tool.name === 'composeBeatsFromSceneTrees')).toBe(true);
     expect(PHASE1_TOOLS).toBe(10);
-    expect(CANONICAL_AGENT_TOOLS).toHaveLength(11);
+    expect(CANONICAL_AGENT_TOOLS).toHaveLength(13); // v0.17 PR5: + inspectStageTopology/resolveSpatialAnchors (phase 3)
   });
 
   it('batch-compiles with partial results — one bad entry never discards valid beats', async () => {
