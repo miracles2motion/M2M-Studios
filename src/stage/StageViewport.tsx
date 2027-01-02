@@ -6,8 +6,10 @@ import { containerBoxPx, containerChildren, containerParent, containerRadius, co
 import { fitStageFrame } from './stageFrameFit';
 import { resolveEditorBeatTime } from './stageTime';
 import { above3dStackZ, beatLayerStackZ, foregroundSplitZ, hasAbove3dLayers, hasVolumetric3dBeat, model3dHasRenderableSource, wantsThreePassCanvas } from './three/renderPlanes3d';
+import type { PinFramePose } from './pinTo3d';
+import { isWorldPlaneLayer } from './three/worldPlane3d';
 import { compileParametric, parametricCompileEpoch, parametricCompileState, subscribeParametricCompile } from '../parametric/sceneBridge';
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { computeParticles2D, particle2dGlyphGeometry, particle2dUsesCustomGeometry } from './particle2dEngine';
 import { clampTextBoxRadius, measureTextBox, metricTextGeometry, resolveTextLineHeight } from './textMeasure';
 import {
@@ -2804,9 +2806,99 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
   // v0.12.12 Part 1.2: the WebGL canvas also serves document-level splat clouds
   // on pure-2D beats — kept separate from the camera-plane gate above.
   const wantsThreeCanvas = wantsThreePassCanvas(doc, effectiveBeatDoc, currentBeat);
+  // v0.17 PR3: pinned layers with leader lines get an SVG annotation overlay.
+  const pinLeaderLayers = currentBeat.layers.filter((l) => l.pinTo3d?.leaderLine?.enabled);
 
   const [freeOrbit3d, setFreeOrbit3d] = useState(false);
   const above3dCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  // v0.17 PR3 (pinTo3d): poses arrive per frame from the 3D stage; applying
+  // them straight to the layer DOM nodes avoids 60fps React re-renders.
+  const pinPrevIdsRef = useRef<Set<string>>(new Set());
+  const pinLeaderElsRef = useRef<Map<string, SVGGElement>>(new Map());
+  const stageSizeRef = useRef(stageSize);
+  stageSizeRef.current = stageSize;
+  function pinLayerElement(id: string): HTMLElement | null {
+    const esc = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id.replace(/["\\]/g, '');
+    return document.querySelector<HTMLElement>(`[data-m2m-layer-id="${esc}"]`);
+  }
+  function clearPinnedDomStyles(): void {
+    for (const id of pinPrevIdsRef.current) {
+      const el = pinLayerElement(id);
+      if (el) {
+        el.style.left = '';
+        el.style.top = '';
+        el.style.visibility = '';
+      }
+      pinLeaderElsRef.current.get(id)?.setAttribute('opacity', '0');
+    }
+    pinPrevIdsRef.current = new Set();
+  }
+  useEffect(() => {
+    if (wantsThreeCanvas) return;
+    clearPinnedDomStyles();
+  }, [wantsThreeCanvas]);
+  useEffect(() => () => clearPinnedDomStyles(), []);
+  const handlePinFrame = useCallback((poses: PinFramePose[]) => {
+    const seen = new Set<string>();
+    const w = stageSizeRef.current.w;
+    const h = stageSizeRef.current.h;
+    for (const pose of poses) {
+      seen.add(pose.layerId);
+      const el = pinLayerElement(pose.layerId);
+      if (el) {
+        el.style.left = `${pose.xPct.toFixed(3)}%`;
+        el.style.top = `${pose.yPct.toFixed(3)}%`;
+        el.style.visibility = pose.visible ? '' : 'hidden';
+      }
+      const g = pinLeaderElsRef.current.get(pose.layerId);
+      if (g) {
+        const leader = pose.leader;
+        if (pose.visible && leader) {
+          g.setAttribute('opacity', '1');
+          const line = g.querySelector('line');
+          const dot = g.querySelector('circle');
+          if (line) {
+            line.setAttribute('x1', String((leader.x1Pct / 100) * w));
+            line.setAttribute('y1', String((leader.y1Pct / 100) * h));
+            line.setAttribute('x2', String((leader.x2Pct / 100) * w));
+            line.setAttribute('y2', String((leader.y2Pct / 100) * h));
+            line.setAttribute('stroke', leader.colorHex);
+            line.setAttribute('stroke-width', String(leader.widthPx));
+            if (leader.animatedTrim) {
+              line.setAttribute('stroke-dasharray', '6 4');
+              line.setAttribute('stroke-dashoffset', String(leader.dashOffsetPx));
+            } else {
+              line.removeAttribute('stroke-dasharray');
+              line.removeAttribute('stroke-dashoffset');
+            }
+          }
+          if (dot) {
+            dot.setAttribute('cx', String((leader.x1Pct / 100) * w));
+            dot.setAttribute('cy', String((leader.y1Pct / 100) * h));
+            dot.setAttribute('r', String(Math.max(0, leader.dotRadiusPx)));
+            dot.setAttribute('fill', leader.colorHex);
+          }
+        } else {
+          g.setAttribute('opacity', '0');
+        }
+      }
+    }
+    if (pinPrevIdsRef.current.size > 0) {
+      const stale = [...pinPrevIdsRef.current].filter((id) => !seen.has(id));
+      if (stale.length > 0) {
+        for (const id of stale) {
+          const el = pinLayerElement(id);
+          if (el) {
+            el.style.left = '';
+            el.style.top = '';
+            el.style.visibility = '';
+          }
+          pinLeaderElsRef.current.get(id)?.setAttribute('opacity', '0');
+        }
+      }
+    }
+    pinPrevIdsRef.current = seen;
+  }, []);
   const splitZ = foregroundSplitZ(doc, currentBeat);
   const above3dActive = hasAbove3dLayers(doc, currentBeat);
 
@@ -3570,6 +3662,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 height={stageSize.h}
                 freeOrbit={freeOrbit3d}
                 aboveCanvas={above3dCanvasRef}
+                onPinFrame={handlePinFrame}
                 onFrameSample={(frameTimeMs, drawCalls, triangles, telemetry) => {
                   setGpuMs(frameTimeMs);
                   recordRenderDiagnostic({
@@ -3798,6 +3891,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
               }}
             >
               {above3dActive && <canvas ref={above3dCanvasRef} data-m2m-stage-above3d="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', zIndex: above3dStackZ(splitZ), pointerEvents: 'none' }} />}
+              {pinLeaderLayers.length > 0 && (
+                <svg data-m2m-pin-leader-overlay="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible', zIndex: 60 }} viewBox={`0 0 ${stageSize.w} ${stageSize.h}`}>
+                  {pinLeaderLayers.map((l) => (
+                    <g key={l.id} ref={(el) => { if (el) pinLeaderElsRef.current.set(l.id, el); else pinLeaderElsRef.current.delete(l.id); }} opacity={0}>
+                      <line strokeLinecap="round" />
+                      <circle />
+                    </g>
+                  ))}
+                </svg>
+              )}
               {(() => {
               const renderLayer = (layer: StageLayer, nested = false): React.ReactNode => {
                 const parent = containerParent(layer, currentBeat.layers);
@@ -3871,6 +3974,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({ compact = false, r
                 if (hiddenMatteIds.has(motionLayer.id)) {
                   return null;
                 }
+
+                // v0.17 PR3: worldPlane3d layers are hosted inside the WebGL
+                // pass (Stage and Export agree) — no flat DOM twin.
+                if (isWorldPlaneLayer(layer) && wantsThreeCanvas) return null;
 
                 // Phase 6 (C2a): adjustment layers grade the full-stage below-composite.
                 if (motionLayer.kind === 'adjustment') {

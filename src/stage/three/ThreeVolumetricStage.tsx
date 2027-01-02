@@ -1,4 +1,6 @@
-import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass } from './renderPlanes3d';
+import { foregroundSplitZ, hasAbove3dLayers, layerIn3dPass, model3dRenderPlane } from './renderPlanes3d';
+import { computePinFramePoses, findPartObject, type PinFramePose } from '../pinTo3d';
+import { isWorldPlaneLayer, syncWorldPlanes } from './worldPlane3d';
 import { above3dShadowPlan, composeAbove3dPass } from './above3dShadow';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -427,6 +429,8 @@ interface ThreeVolumetricStageProps {
    */
   externalClock?: { timeSec: number };
   aboveCanvas?: React.RefObject<HTMLCanvasElement | null>;
+  /** v0.17 PR3: per-frame pinTo3d poses (frame %) for the DOM stage to apply. */
+  onPinFrame?: (poses: PinFramePose[]) => void;
   onFrameSample?: (
     frameTimeMs: number,
     drawCalls: number,
@@ -482,6 +486,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
   freeOrbit = false,
   externalClock,
   aboveCanvas,
+  onPinFrame,
   onFrameSample,
   onWasmFallback,
   onCameraCollision,
@@ -688,6 +693,9 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     return () => { cancelled = true; };
   }, [settleKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const engineRef = useRef<StageEngine | null>(null);
+  // v0.17 PR3: ref-forwarded so the frame loop never re-subscribes on render.
+  const pinFrameCbRef = useRef(onPinFrame);
+  pinFrameCbRef.current = onPinFrame;
 
   const sampleCounterRef = useRef(0);
   const splatModRef = useRef<SplatModule | null>(null);
@@ -1634,7 +1642,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       const effEnv = layerReflectionPreset(layer, doc.background);
       if (effEnv === 'physicalSky') physicalSkyNeeded = true;
       applyEnvironmentToGroup(entry.group, effEnv, layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
-      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
+      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress, doc.format.fps);
       else {
         evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer, localProgress, shadingCascade);
         // v0.14.21: hero-rig deltas compose over the mixer/clip pose (§4.8).
@@ -1647,6 +1655,24 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     }
 
     layersGroup.userData.m2mScreenEdge = resolveScreenEdgeStyle(active3DLayers, shadingCascade.beat, shadingCascade.skill);
+
+    // v0.17 PR3: worldPlane3d vector/rig2d layers host inside the scene —
+    // synced every frame (texture ticks, billboards, removals on beat switch).
+    const planeLayers = beat.layers.filter(isWorldPlaneLayer);
+    const worldPlaneMeshes = syncWorldPlanes(layersGroup, planeLayers, {
+      doc,
+      camera: eng.fgCamera,
+      timeSec,
+      localSec,
+      localProgress,
+      beatDurationSec: beat.durationSec,
+      docFps: doc.format.fps,
+      fgAccent: palette.fgAccent,
+      audioLevelForLayer: (l) => resolveAudioLevelForLayer(doc, timeSec, l),
+    });
+    const planeAboveIds = new Set(
+      planeLayers.filter((l) => model3dRenderPlane(l, splitZ) === 'above2d').map((l) => l.id),
+    );
     for (const rawLayer of rigLayers) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
       const def = resolveRigDefinition(doc, layer.rig?.rigId ?? '');
@@ -1860,6 +1886,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
         if (active3DLayers.some((l) => l.id === id)) entry.group.visible = entry.group.visible && (above ? aboveIds.has(id) && (!onlyIds || onlyIds.has(id)) : !aboveIds.has(id));
         else if (above && (rigLayers.some((l) => l.id === id) || cutoutLayers.some((l) => l.id === id) || char3dLayers.some((l) => l.id === id))) entry.group.visible = false;
       }
+      const planeVisibility = new Map<string, boolean>();
+      if (split)
+        for (const [id, mesh] of worldPlaneMeshes) {
+          planeVisibility.set(id, mesh.visible);
+          mesh.visible = mesh.visible && (above ? planeAboveIds.has(id) : !planeAboveIds.has(id));
+        }
       const floorVisible = shadowFloor.visible;
       if (above) shadowFloor.visible = false;
       // Part 0.3 (W3-G0): the clear pass is explicit every frame. A stale
@@ -1878,6 +1910,10 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       if (split) for (const [id, wasVisible] of visibility) {
         const entry = layerCache.get(id);
         if (entry) entry.group.visible = wasVisible;
+      }
+      for (const [id, wasVisible] of planeVisibility) {
+        const mesh = worldPlaneMeshes.get(id);
+        if (mesh) mesh.visible = wasVisible;
       }
     };
 
@@ -1912,6 +1948,24 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       if (silState === 'flashNegative') renderer.setClearColor('#FFFFFF', 0.94); else if (silState === 'flatSilhouette') renderer.setClearColor('#05060A', 0.92); else renderer.setClearColor('#000000', 0);
     } else if (aboveCanvas?.current) { const target = aboveCanvas.current; target.getContext('2d')?.clearRect(0, 0, target.width, target.height); }
     renderPass(false);
+
+    // v0.17 PR3: pinTo3d poses from the live animated matrices (post-update,
+    // same frame the 3D pass rendered) — identical math to MP4 export.
+    if (pinFrameCbRef.current && beat.layers.some((l) => l.pinTo3d)) {
+      pinFrameCbRef.current(
+        computePinFramePoses({
+          layers: beat.layers,
+          camera: eng.fgCamera,
+          timeSec,
+          resolveObject: (targetId, partId) => {
+            const entry = layerCache.get(targetId);
+            if (!entry) return null;
+            return partId ? findPartObject(entry.group, partId) : entry.group;
+          },
+          occluders: layersGroup.children,
+        }),
+      );
+    }
 
     const frameMs = Number((performance.now() - t0).toFixed(2));
     // v0.14.9 (Fix 1c): anything over 250 ms means the render fell behind the

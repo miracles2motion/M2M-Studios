@@ -117,6 +117,27 @@ export function createProceduralReliefTexture(relief: SurfaceRelief): THREE.Data
 const surfaceTextureCache = new Map<string, THREE.Texture>();
 /** Insertion-ordered so eviction drops the OLDEST entry, never the whole map. */
 const SURFACE_TEXTURE_CACHE_CAP = 256;
+
+/**
+ * v0.17 PR3 (Pillar 3): byte budget for the shared texture LRU (surface maps,
+ * animated surface ticks and worldPlane3d CanvasTextures). 64 MB of RGBA8 —
+ * eviction is least-recently-used and disposes GPU copies; live materials
+ * holding an evicted texture simply re-upload their retained CPU image.
+ */
+export const SURFACE_TEXTURE_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+let surfaceTextureCacheBytes = 0;
+
+function surfaceTextureBytes(tex: THREE.Texture): number {
+  const img = tex.image as { width?: number; height?: number } | undefined;
+  const w = Math.max(0, img?.width ?? 0);
+  const h = Math.max(0, img?.height ?? 0);
+  return w * h * 4;
+}
+
+/** Current byte total held by the shared surface/worldPlane texture LRU. */
+export function surfaceTextureCacheByteSize(): number {
+  return surfaceTextureCacheBytes;
+}
 /**
  * v0.14.9 (Fix 2/6): anisotropy handed over from
  * `renderer.capabilities.getMaxAnisotropy()` so beveled side walls stop
@@ -150,22 +171,42 @@ export function resetSurfaceTextureStats(): void {
  */
 export function rememberSurfaceTexture<T extends THREE.Texture>(key: string, tex: T): T {
   const hit = surfaceTextureCache.get(key);
-  if (hit) return hit as T;
-  while (surfaceTextureCache.size >= SURFACE_TEXTURE_CACHE_CAP) {
+  if (hit) {
+    // v0.17 PR3: true LRU — a hit refreshes recency so byte-pressure
+    // eviction reclaims cold animated ticks before live artwork.
+    surfaceTextureCache.delete(key);
+    surfaceTextureCache.set(key, hit);
+    return hit as T;
+  }
+  const incoming = surfaceTextureBytes(tex);
+  while (
+    surfaceTextureCache.size > 0 &&
+    (surfaceTextureCache.size >= SURFACE_TEXTURE_CACHE_CAP || surfaceTextureCacheBytes + incoming > SURFACE_TEXTURE_CACHE_MAX_BYTES)
+  ) {
     const oldest = surfaceTextureCache.keys().next();
     if (oldest.done) break;
     const victim = surfaceTextureCache.get(oldest.value);
     surfaceTextureCache.delete(oldest.value);
+    if (victim) surfaceTextureCacheBytes = Math.max(0, surfaceTextureCacheBytes - surfaceTextureBytes(victim));
     victim?.dispose();
   }
+  // Cache-owned textures are reclaimed ONLY by this LRU (scene disposal
+  // skips them via dispose3d) so a shared map never dies under a live mesh.
+  tex.userData.m2mSurfaceCache = true;
   surfaceTextureCache.set(key, tex);
+  surfaceTextureCacheBytes += incoming;
   surfaceTexturesCreated += 1;
   return tex;
 }
 
 /** True when this key already produced a texture (skip generation entirely). */
 export function peekSurfaceTexture<T extends THREE.Texture>(key: string): T | undefined {
-  return surfaceTextureCache.get(key) as T | undefined;
+  const hit = surfaceTextureCache.get(key) as T | undefined;
+  if (hit) {
+    surfaceTextureCache.delete(key);
+    surfaceTextureCache.set(key, hit);
+  }
+  return hit;
 }
 
 /**
@@ -175,6 +216,40 @@ export function peekSurfaceTexture<T extends THREE.Texture>(key: string): T | un
 export function releaseSurfaceTextureCache(): void {
   for (const tex of surfaceTextureCache.values()) tex.dispose();
   surfaceTextureCache.clear();
+  surfaceTextureCacheBytes = 0;
+}
+
+/**
+ * v0.17 PR3: acquire (or reuse) a painted CanvasTexture inside the shared
+ * 64 MB LRU. `paint` runs only on a cache miss — callers encode their
+ * animation tick into `key` so scrubbing revisits are free and advancing
+ * time stays byte-bounded. Textures are marked `m2mBoundedLru` so scene
+ * disposal never frees a texture another frame may still reference.
+ */
+export function acquireBoundedCanvasTexture(
+  key: string,
+  width: number,
+  height: number,
+  paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+): THREE.CanvasTexture | null {
+  const hit = peekSurfaceTexture<THREE.CanvasTexture>(key);
+  if (hit) return hit;
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  try {
+    paint(ctx, canvas.width, canvas.height);
+  } catch {
+    return null;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  configureSurfaceSampler(tex, true);
+  tex.userData.m2mBoundedLru = true;
+  return rememberSurfaceTexture(key, tex);
 }
 
 /** Shared sampler settings: trilinear mipmaps + anisotropy (Fix 6a). */
@@ -488,14 +563,78 @@ export function createProceduralPatternAuxTexture(
   return rememberSurfaceTexture(key, tex);
 }
 
+export interface AnimatedSurfaceTick {
+  frame: number;
+  timeSec: number;
+}
+
+/**
+ * v0.17 PR3: quantize an animated surfaceMap clock to
+ * `min(fpsCap, docFps)` — deterministic under scrub (same timeSec always
+ * lands in the same tick), and no faster than the document frame rate.
+ */
+export function quantizeAnimatedSurfaceTick(timeSec: number, fpsCap: number, docFps: number): AnimatedSurfaceTick {
+  const cap = Number.isFinite(fpsCap) && fpsCap > 0 ? fpsCap : 15;
+  const rate = Math.max(0.01, Math.min(cap, docFps > 0 ? docFps : cap));
+  const frame = Math.max(0, Math.floor(Math.max(0, timeSec) * rate));
+  return { frame, timeSec: frame / rate };
+}
+
+/**
+ * v0.17 PR3: animated SVG channels may embed `{{t}}` (tick seconds) and
+ * `{{frame}}` placeholders; substitution is what makes the re-raster
+ * content-addressed per tick inside the shared LRU. SVGs without
+ * placeholders pass through untouched (cache hit — zero re-raster cost).
+ */
+export function substituteAnimatedSvg(svg: string, tick: AnimatedSurfaceTick): string {
+  if (!svg.includes('{{')) return svg;
+  return svg.replaceAll('{{t}}', tick.timeSec.toFixed(3)).replaceAll('{{frame}}', String(tick.frame));
+}
+
+export interface AnimatedSurfaceStamp {
+  surfaceMap: SurfaceMap;
+  fallbackBaseHex: string;
+  lastFrame: number;
+}
+
+/**
+ * v0.17 PR3: advance every animated-surfaceMap material under `root` to the
+ * fpsCap-quantized tick for `timeSec` (film time). Static materials (no
+ * stamp) cost one userData check per unique material; a tick whose frame
+ * did not change is a no-op — so `animated:false` surfaces pay zero
+ * re-raster overhead, exactly like the Frame-0 static path.
+ */
+export function tickAnimatedSurfaceMaterials(root: THREE.Object3D, timeSec: number, docFps: number): void {
+  const seen = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (seen.has(mat)) continue;
+      seen.add(mat);
+      const stamp = mat.userData?.m2mAnimatedSurface as AnimatedSurfaceStamp | undefined;
+      if (!stamp?.surfaceMap?.animated) continue;
+      const tick = quantizeAnimatedSurfaceTick(timeSec, stamp.surfaceMap.fpsCap ?? 15, docFps);
+      if (tick.frame === stamp.lastFrame) continue;
+      stamp.lastFrame = tick.frame;
+      applySurfaceMapToMaterial(mat as THREE.MeshStandardMaterial, stamp.surfaceMap, stamp.fallbackBaseHex, tick);
+    }
+  });
+}
+
 export function applySurfaceMapToMaterial(
   material: THREE.MeshStandardMaterial | THREE.MeshToonMaterial,
   surfaceMap: SurfaceMap,
   fallbackBaseHex: string,
+  tick?: AnimatedSurfaceTick,
 ): void {
   const res = surfaceMap.resolution ?? 512;
-  if (surfaceMap.albedoSvg) {
-    const mapTex = rasterizeSvgToCanvasTexture(surfaceMap.albedoSvg, res, true, fallbackBaseHex, '#FFFFFF');
+  const sub = (svg?: string): string | undefined =>
+    svg && tick && surfaceMap.animated ? substituteAnimatedSvg(svg, tick) : svg;
+  const albedoSvg = sub(surfaceMap.albedoSvg);
+  if (albedoSvg) {
+    const mapTex = rasterizeSvgToCanvasTexture(albedoSvg, res, true, fallbackBaseHex, '#FFFFFF');
     if (mapTex) {
       material.map = mapTex;
       material.color.set('#FFFFFF');
@@ -522,23 +661,26 @@ export function applySurfaceMapToMaterial(
       material.needsUpdate = true;
     }
   }
-  if (surfaceMap.alphaSvg) {
-    const alphaTex = rasterizeSvgToCanvasTexture(surfaceMap.alphaSvg, res, false, '#000000', '#FFFFFF');
+  const alphaSvg = sub(surfaceMap.alphaSvg);
+  if (alphaSvg) {
+    const alphaTex = rasterizeSvgToCanvasTexture(alphaSvg, res, false, '#000000', '#FFFFFF');
     if (alphaTex) {
       material.alphaMap = alphaTex;
       material.alphaTest = 0.25;
       material.transparent = true;
     }
   }
-  if (surfaceMap.bumpSvg) {
-    const bumpTex = rasterizeSvgToCanvasTexture(surfaceMap.bumpSvg, res, false, '#808080', '#FFFFFF');
+  const bumpSvg = sub(surfaceMap.bumpSvg);
+  if (bumpSvg) {
+    const bumpTex = rasterizeSvgToCanvasTexture(bumpSvg, res, false, '#808080', '#FFFFFF');
     if (bumpTex) {
       material.bumpMap = bumpTex;
       material.bumpScale = surfaceMap.bumpScale ?? 0.04;
     }
   }
-  if (surfaceMap.emissiveSvg) {
-    const emTex = rasterizeSvgToCanvasTexture(surfaceMap.emissiveSvg, res, true, '#000000', '#FFFFFF');
+  const emissiveSvgSub = sub(surfaceMap.emissiveSvg);
+  if (emissiveSvgSub) {
+    const emTex = rasterizeSvgToCanvasTexture(emissiveSvgSub, res, true, '#000000', '#FFFFFF');
     if (emTex) {
       material.emissiveMap = emTex;
       if (material.emissive.getHex() === 0) material.emissive.set('#FFFFFF');
@@ -546,12 +688,14 @@ export function applySurfaceMapToMaterial(
     }
   }
   if (material instanceof THREE.MeshStandardMaterial) {
-    if (surfaceMap.roughnessSvg) {
-      const rTex = rasterizeSvgToCanvasTexture(surfaceMap.roughnessSvg, res, false, '#808080', '#FFFFFF');
+    const roughnessSvg = sub(surfaceMap.roughnessSvg);
+    if (roughnessSvg) {
+      const rTex = rasterizeSvgToCanvasTexture(roughnessSvg, res, false, '#808080', '#FFFFFF');
       if (rTex) material.roughnessMap = rTex;
     }
-    if (surfaceMap.metalnessSvg) {
-      const mTex = rasterizeSvgToCanvasTexture(surfaceMap.metalnessSvg, res, false, '#000000', '#FFFFFF');
+    const metalnessSvg = sub(surfaceMap.metalnessSvg);
+    if (metalnessSvg) {
+      const mTex = rasterizeSvgToCanvasTexture(metalnessSvg, res, false, '#000000', '#FFFFFF');
       if (mTex) material.metalnessMap = mTex;
     }
   }

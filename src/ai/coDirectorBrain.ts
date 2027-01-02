@@ -125,6 +125,8 @@ const COMMON_LAYER_KEYS = new Set([
   'rovingKeyframes', 'timeRemap', 'expressions',
   // v0.17 PR1: explicit resolved-stage visibility (all kinds).
   'visible',
+  // v0.17 PR3: 2D<->3D fusion attachments (all kinds).
+  'pinTo3d', 'worldPlane3d',
 ]);
 
 const KIND_LAYER_KEYS: Record<string, Set<string>> = {

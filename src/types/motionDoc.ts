@@ -1330,6 +1330,11 @@ export type ProceduralSurfacePattern = z.infer<typeof proceduralSurfacePatternSc
 
 export const surfaceMapSchema = z.object({
   resolution: z.union([z.literal(256), z.literal(512), z.literal(1024)]).default(512),
+  // v0.17 PR3 (Pillar 3): bounded live re-rasterization. Default false keeps
+  // the Frame-0 static texture cache at zero re-raster overhead; when true,
+  // ticks quantize to min(fpsCap, doc fps) inside the shared 64 MB LRU.
+  animated: z.boolean().default(false),
+  fpsCap: z.number().int().min(1).max(30).default(15),
   albedoSvg: z.string().max(32000).optional(),
   alphaSvg: z.string().max(32000).optional(),
   roughnessSvg: z.string().max(32000).optional(),
@@ -1481,6 +1486,42 @@ export const cutaway3dSchema = z.object({
   targetPartIds: z.array(z.string()).max(64).optional(),
 });
 export type Cutaway3d = z.infer<typeof cutaway3dSchema>;
+
+/* v0.17 PR3 (Pillar 3): pin a 2D layer badge onto a live 3D part. The shared
+   resolver (src/stage/pinTo3d.ts) projects the target's world point through
+   the active camera every frame; identical on Stage, Storyboard and MP4. */
+export const pinTo3dSchema = z.object({
+  targetId: z.string().min(1).max(80),
+  partId: z.string().max(80).optional(),
+  localOffsetM: z.tuple([z.number(), z.number(), z.number()]).default([0, 0, 0]),
+  screenOffsetPct: z.tuple([z.number().min(-50).max(50), z.number().min(-50).max(50)]).default([0, 0]),
+  hideWhenOccluded: z.boolean().default(false),
+  clampToViewport: z.boolean().default(true),
+  leaderLine: z.object({
+    enabled: z.boolean().default(true),
+    colorHex: hexColorSchema.default('#111318'),
+    widthPx: z.number().min(0.5).max(8).default(2),
+    dotRadiusPx: z.number().min(0).max(12).default(4),
+    animatedTrim: z.boolean().default(false),
+  }).optional(),
+});
+export type PinTo3d = z.infer<typeof pinTo3dSchema>;
+
+/* v0.17 PR3 (Pillar 3): host a vector/rig2d layer on a true 3D plane inside
+   the scene (bounded CanvasTexture, real depth occlusion). In worldMeters
+   beats worldPosition/worldWidthMeters are world metres; in stage-normalized
+   beats they are fgScene units (identity mapping, same on both hosts). */
+export const worldPlane3dSchema = z.object({
+  enabled: z.boolean().default(true),
+  worldPosition: z.tuple([z.number().min(-500).max(500), z.number().min(-100).max(100), z.number().min(-500).max(500)]),
+  worldRotationDeg: z.tuple([z.number(), z.number(), z.number()]).default([0, 0, 0]),
+  worldWidthMeters: z.number().min(0.02).max(200).default(1.0),
+  facing: z.enum(['fixed', 'billboardY', 'billboardFull']).default('fixed'),
+  castShadow: z.boolean().default(false),
+  receiveShadow: z.boolean().default(false),
+  renderResolutionPx: z.number().int().min(128).max(1024).default(512),
+});
+export type WorldPlane3d = z.infer<typeof worldPlane3dSchema>;
 
 /* v0.17 PR1 (Pillar 4 schemas; deterministic evaluator lands PR4):
    reusable pivot animation clips + sequenced action steps. Defined here in
@@ -2627,6 +2668,9 @@ export const stageLayerSchema = z.object({
   celConfig: celShadingConfigSchema.optional(),
   edgeStyle: edgeStyleSchema.optional(),
   materialKeyframes: z.array(materialKeyframeSchema).max(16).optional(),
+  // v0.17 PR3 (Pillar 3): 2D<->3D fusion attachments.
+  pinTo3d: pinTo3dSchema.optional(),
+  worldPlane3d: worldPlane3dSchema.optional(),
   groundSnap: groundSnapModeSchema.optional(),
   groundOffsetM: z.number().min(-5).max(5).optional(),
   splinePath3dOrient: z.object({

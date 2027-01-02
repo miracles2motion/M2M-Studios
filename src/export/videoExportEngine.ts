@@ -3,7 +3,9 @@ import { layerProjectionActive, resolveEditorLayerProjection, warpProjectedCanva
 import { layerCornerRadius, layerMaskMode, maskLuminance } from '../stage/layerClip';
 import { containerBoxPx, containerChildren, containerParent, containerRadius, containerChildRenderLayer, containerStagePosition } from '../stage/containerGeometry';
 import { parseVectorViewBox, transformVectorPath } from '../vector/pathEditing';
-import { foregroundSplitZ, hasAbove3dLayers, hasVolumetric3dBeat, layerIn3dPass, wantsThreePassCanvas, type RenderPlanePass } from '../stage/three/renderPlanes3d';
+import { foregroundSplitZ, hasAbove3dLayers, hasVolumetric3dBeat, layerIn3dPass, model3dRenderPlane, wantsThreePassCanvas, type RenderPlanePass } from '../stage/three/renderPlanes3d';
+import { computePinFramePoses, drawPinLeaderToCtx, findPartObject, type PinFramePose } from '../stage/pinTo3d';
+import { disposeWorldPlanes, isWorldPlaneLayer, syncWorldPlanes } from '../stage/three/worldPlane3d';
 import { above3dShadowPlan, composeAbove3dPass } from '../stage/three/above3dShadow';
 import JSZip from 'jszip';
 import { computeParticles2D, particle2dGlyphGeometry } from '../stage/particle2dEngine';
@@ -388,6 +390,8 @@ export class OffscreenThreeExportRig {
   private fgScene: THREE.Scene | null = null;
   private bgCamera: THREE.PerspectiveCamera | null = null;
   private fgCamera: THREE.PerspectiveCamera | null = null;
+  /** v0.17 PR3: pinTo3d poses from the latest main renderPass (frame %). */
+  lastPinFrame: PinFramePose[] = [];
   private worldBgGroup: THREE.Group | null = null;
   private splatBgGroup: THREE.Group | null = null;
   private ssaoStrength = 0;
@@ -752,6 +756,21 @@ export class OffscreenThreeExportRig {
     const activeIds = new Set<string>();
     const model3dLayers = beat.layers.filter((l) => l.kind === 'model3d' && (l.assembly3d !== 'CustomGlb' || Boolean(l.glbDataUrl)));
     const passModels = model3dLayers.filter((l) => layerIn3dPass(l, plane, splitZ) && (!onlyLayerIds || onlyLayerIds.has(l.id)));
+
+    // v0.17 PR3: worldPlane3d hosts inside the 3D pass (split-pass aware).
+    syncWorldPlanes(this.layersGroup, beat.layers.filter(isWorldPlaneLayer), {
+      doc,
+      camera: this.fgCamera,
+      timeSec,
+      localSec,
+      localProgress,
+      beatDurationSec: beat.durationSec,
+      docFps: doc.format.fps,
+      fgAccent: palette.fgAccent,
+      audioLevelForLayer: (l) => resolveAudioLevelForLayer(doc, timeSec, l),
+      isPassVisible: (layer) =>
+        plane === 'all' || (model3dRenderPlane(layer, splitZ) === plane && (!onlyLayerIds || onlyLayerIds.has(layer.id))),
+    });
     // Phase 8: procedural rig instances render through the same builder as Stage.
     // Ink-Story-Shorts: `cutoutRig` layers render as billboards instead (one
     // cache slot per layer id), exactly as in the live Stage.
@@ -931,7 +950,7 @@ export class OffscreenThreeExportRig {
       const effEnv = layerReflectionPreset(layer, doc.background);
       if (effEnv === 'physicalSky') physicalSkyNeeded = true;
       applyEnvironmentToGroup(entry.group, effEnv, layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
-      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress);
+      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress, doc.format.fps);
       else {
         evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer, localProgress, shadingCascade);
         // v0.14.21: hero-rig deltas compose over the mixer/clip pose (§4.8).
@@ -1153,6 +1172,23 @@ export class OffscreenThreeExportRig {
       heroBoundingRadius(this.layersGroup),
       this.layersGroup.userData.m2mScreenEdge ?? null
     );
+    // v0.17 PR3: pinTo3d poses for the 2D compositor — computed on the main
+    // pass only (above2d sub-passes reuse the same matrices, no recompute).
+    if (!onlyLayerIds) {
+      this.lastPinFrame = beat.layers.some((l) => l.pinTo3d)
+        ? computePinFramePoses({
+            layers: beat.layers,
+            camera: this.fgCamera,
+            timeSec,
+            resolveObject: (targetId, partId) => {
+              const entry = this.layerCache.get(targetId);
+              if (!entry) return null;
+              return partId ? findPartObject(entry.group, partId) : entry.group;
+            },
+            occluders: this.layersGroup.children,
+          })
+        : [];
+    }
     return this.canvas;
   }
 
@@ -1166,6 +1202,7 @@ export class OffscreenThreeExportRig {
     this.inkAtmosphereHandle?.dispose();
     this.inkAtmosphereHandle = null;
     this.inkAtmosphereKey = '';
+    if (this.layersGroup) disposeWorldPlanes(this.layersGroup);
     for (const entry of this.layerCache.values()) {
       disposeObject3dResources(entry.group);
     }
@@ -3350,6 +3387,16 @@ export function renderMotionDocSubframeToCtx(params: {
         };
   const renderedThreeCanvas = wantsThreeCanvas && threeRig ? threeRig.renderPass({ ...threeParams, plane: above3d ? 'behind2d' : 'all' }) : null;
 
+  // v0.17 PR3: pin/world-plane state for the flat pass — identical resolver
+  // and projection to the Stage (frame-% poses, leader lines after paint).
+  const pinPoseByLayerId = new Map<string, PinFramePose>(
+    (renderedThreeCanvas && threeRig ? threeRig.lastPinFrame : []).map((p) => [p.layerId, p] as const),
+  );
+  const worldPlaneHostedLayerIds = new Set<string>();
+  if (wantsThreeCanvas && threeRig) {
+    for (const l of currentBeat.layers) if (isWorldPlaneLayer(l)) worldPlaneHostedLayerIds.add(l.id);
+  }
+
   // 3. Foreground 2D Layer Pass Renderer (reused across globals, outgoing/incoming transition beats, and morphId)
   // Phase 6 (C2a): adjustment-grade + track-matte composites. Both isolate to
   // pooled full-frame offscreen canvases at the adjustment z point / matte pair
@@ -3570,6 +3617,13 @@ export function renderMotionDocSubframeToCtx(params: {
         : computeLayerEntranceTransform(effectiveLayer, passLocalSec, true, passBeat.durationSec);
       if (ent.opacity <= 0.005) continue;
 
+      // v0.17 PR3: worldPlane3d layers render inside the 3D pass; pinned
+      // layers hide when their anchor is behind the camera / occluded.
+      // Isolated matte re-renders (target set) keep their flat paint.
+      const pinPose = !target && passBeat.id === currentBeat.id ? pinPoseByLayerId.get(effectiveLayer.id) : undefined;
+      if (!target && passBeat.id === currentBeat.id && worldPlaneHostedLayerIds.has(effectiveLayer.id)) continue;
+      if (pinPose && !pinPose.visible) continue;
+
       // Phase 6 (C2a): adjustment layers grade the full-frame below-composite
       // snapshot at their z point, then subsequent layers paint over the grade.
       if (!target && effectiveLayer.kind === 'adjustment') {
@@ -3616,6 +3670,11 @@ export function renderMotionDocSubframeToCtx(params: {
       const box = estimateLayerBoxPct(effectiveLayer, doc.format.aspectRatio, { archetype: passDoc.typography.archetype, customFontName: passDoc.brandKit.customFontName });
       let cx = ((effectiveLayer.x + driftDxPct) / 100) * width + ent.dxPx * (mu / 3.4);
       let cy = ((effectiveLayer.y + driftDyPct) / 100) * height + ent.dyPx * (mu / 3.4);
+      // v0.17 PR3: pinTo3d placement authority (anchor + screen offset).
+      if (pinPose?.visible) {
+        cx = (pinPose.xPct / 100) * width;
+        cy = (pinPose.yPct / 100) * height;
+      }
       if (effectiveLayer.particleBurst && !target) {
         particleBursts.push({ layer: effectiveLayer, cx, cy, localSec: passLocalSec, palette: passPalette });
       }
@@ -4833,6 +4892,14 @@ export function renderMotionDocSubframeToCtx(params: {
       }
 
       dst.restore();
+    }
+
+    // v0.17 PR3: pin leader lines in frame space, after this pass's layers.
+    if (!target && passBeat.id === currentBeat.id) {
+      for (const l of passLayers) {
+        const pose = pinPoseByLayerId.get(l.id);
+        if (pose?.visible && pose.leader) drawPinLeaderToCtx(dst, pose, width, height);
+      }
     }
   };
 
