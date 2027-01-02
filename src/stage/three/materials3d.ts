@@ -420,7 +420,7 @@ export function disposeProceduralEnvMaps(): void {
 }
 
 /** v0.14.4 (G7): marker names for the installed physical-sky nodes. */
-const PHYSICAL_SKY_DOME = 'm2mPhysicalSkyDome';
+export const PHYSICAL_SKY_DOME = 'm2mPhysicalSkyDome';
 const PHYSICAL_SKY_RIG = 'm2mPhysicalSkyRig';
 
 /**

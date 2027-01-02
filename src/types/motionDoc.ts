@@ -1590,6 +1590,69 @@ export const actionStepSchema = z.discriminatedUnion('kind', [
 ]);
 export type ActionStep = z.infer<typeof actionStepSchema>;
 
+/* v0.17 PR4 (Pillar 4): locomotion gait kinds. Omitted gait = 'biped' with
+   byte-identical legacy kinematics (the biped evaluator path is untouched). */
+export const gaitKindSchema = z.enum(['biped', 'quadruped', 'avianHop', 'wheelTrack']);
+export type GaitKind = z.infer<typeof gaitKindSchema>;
+
+/* v0.17 PR4 (Pillar 5B): keyframeable world sun clock. Stops interpolate by
+   beat progress (OKLab for colours); absent beats inherit across cuts when
+   inheritStage is 'previous' (see worldLightClock.ts). */
+export const worldLightClockStopSchema = z.object({
+  atPct: z.number().min(0).max(1),
+  sunAzimuthDeg: z.number().min(-360).max(360),
+  sunElevationDeg: z.number().min(-30).max(90),
+  keyColorHex: hexColorSchema.optional(),
+  keyIntensity: z.number().min(0).max(8).optional(),
+  ambientIntensity: z.number().min(0).max(4).optional(),
+  shadowTintHex: hexColorSchema.optional(),
+  skyTopHex: hexColorSchema.optional(),
+  skyHorizonHex: hexColorSchema.optional(),
+});
+export type WorldLightClockStop = z.infer<typeof worldLightClockStopSchema>;
+
+/* v0.17 PR4 (Pillar 5B): deterministic seeded 3D particle emitters, rendered
+   as one InstancedMesh per emitter (mulberry32 closed-form in beat time). */
+export const fxEmitter3dKindSchema = z.enum([
+  'risingPuff', 'sparkBurst', 'fallingDebris', 'rain', 'snow', 'motes', 'lightShafts', 'puddles',
+]);
+export type FxEmitter3dKind = z.infer<typeof fxEmitter3dKindSchema>;
+export const fxStyleSchema = z.enum(['pbr', 'cel', 'vectorCard']);
+export type FxStyle = z.infer<typeof fxStyleSchema>;
+export const fxEmitter3dSchema = z.object({
+  id: z.string().min(1).max(60),
+  kind: fxEmitter3dKindSchema,
+  style: fxStyleSchema.optional(), // inherits Skill lookDev3d.fxStyleDefault
+  originM: z.tuple([z.number(), z.number(), z.number()]).default([0, 0, 0]),
+  attachTargetId: z.string().optional(),
+  attachPartId: z.string().optional(),
+  count: z.number().int().min(1).max(400).default(48),
+  colorHex: hexColorSchema.default('#FFFFFF'),
+  secondaryColorHex: hexColorSchema.optional(),
+  sizeM: z.number().min(0.005).max(5).default(0.08),
+  speedMps: z.number().min(0.01).max(30).default(1.2),
+  spreadM: z.number().min(0.01).max(30).default(0.5),
+  seed: z.number().int().min(1).max(999999).default(1337),
+  startPct: z.number().min(0).max(1).default(0),
+  endPct: z.number().min(0).max(1).default(1),
+});
+export type FxEmitter3d = z.infer<typeof fxEmitter3dSchema>;
+
+/* v0.17 PR4 (Pillar 5B): surface-projected decal quad (polygon-offset +
+   normal-bias mounted, cutaway-clipping honored when the target is cut). */
+export const surfaceDecal3dSchema = z.object({
+  id: z.string().min(1).max(60),
+  targetId: z.string().min(1).max(80),
+  targetPartId: z.string().max(60).optional(),
+  localPosM: z.tuple([z.number(), z.number(), z.number()]),
+  localNormal: z.tuple([z.number(), z.number(), z.number()]).default([0, 1, 0]),
+  sizeM: z.tuple([z.number().min(0.01).max(20), z.number().min(0.01).max(20)]),
+  svgMarkup: z.string().max(12000),
+  opacity: z.number().min(0).max(1).default(1),
+  revealAtPct: z.number().min(0).max(1).default(0),
+});
+export type SurfaceDecal3d = z.infer<typeof surfaceDecal3dSchema>;
+
 
 export const group3dPartSchema = z.object({
   id: z.string().min(1).max(60),
@@ -2662,6 +2725,10 @@ export const stageLayerSchema = z.object({
   // the sequenced action timeline applied to this layer.
   actionClips: z.array(actionClipSchema).max(24).optional(),
   actionSequence: z.array(actionStepSchema).max(32).optional(),
+  // v0.17 PR4 (Pillar 5B): seeded instanced FX emitters + surface decals
+  // hosted by this layer (evaluators/sync in fxEmitter3d.ts/surfaceDecal3d.ts).
+  fxEmitters3d: z.array(fxEmitter3dSchema).max(16).optional(),
+  surfaceDecals3d: z.array(surfaceDecal3dSchema).max(16).optional(),
   // v0.17 PR2 (Pillar 2): layer-level shading mode / cel config / edge
   // outline (crease/hull/screenEdge) / OKLab material keyframes.
   shadingMode: shadingModeSchema.optional(),
@@ -2693,6 +2760,11 @@ export const stageLayerSchema = z.object({
       armR: z.string().max(60).optional(),
       head: z.string().max(60).optional(),
       accessoryBounce: z.string().max(60).optional(),
+      // v0.17 PR4 (Pillar 4): multi-gait rigging. Omitted gait = legacy biped.
+      gait: gaitKindSchema.default('biped'),
+      rearLegL: z.string().max(60).optional(),
+      rearLegR: z.string().max(60).optional(),
+      wheelIds: z.array(z.string().max(60)).max(8).optional(),
     }).optional(),
   }).optional(),
   collider: colliderKindSchema.optional(),
@@ -3243,6 +3315,10 @@ export const beatNodeObjectSchema = z.object({
   shadingMode: shadingModeSchema.optional(),
   celConfig: celShadingConfigSchema.optional(),
   edgeStyle: edgeStyleSchema.optional(),
+  // v0.17 PR4 (Pillar 5B): keyframed world sun clock for this beat; with
+  // inheritStage:'previous' an absent clock inherits the previous beat's
+  // end-state seamlessly (see worldLightClock.ts).
+  worldLightClock: z.array(worldLightClockStopSchema).max(16).optional(),
   // Phase 1 (v0.13): declarative SceneTree AST — compiled to `layers` per
   // orientation by the Semantic Layout Compiler. Additive + optional: legacy
   // MotionDocs (no sceneTree) are untouched.

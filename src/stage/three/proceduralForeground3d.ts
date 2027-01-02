@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { applyGlbNodeOverrides } from './glbNodes';
+import type { ActionState } from '../actionSequence';
 import { hiddenGroup3dPartIds } from './actorCollision3d';
 import { buildParametricGroupFromLayer, parametricCompileState } from '../../parametric/sceneBridge';
 import { updateProceduralPbrBounds } from './proceduralPbr3d';
@@ -1878,7 +1879,18 @@ interface WalkDeltaState {
  */
 function applyWalkDriverToParts(
   group: THREE.Group,
-  joints: { legL: string; legR: string; armL?: string; armR?: string; head?: string; accessoryBounce?: string },
+  joints: {
+    legL: string;
+    legR: string;
+    armL?: string;
+    armR?: string;
+    head?: string;
+    accessoryBounce?: string;
+    gait?: 'biped' | 'quadruped' | 'avianHop' | 'wheelTrack';
+    rearLegL?: string;
+    rearLegR?: string;
+    wheelIds?: string[];
+  },
   phaseRad: number,
   moveWeight: number,
   legSwingDeg: number,
@@ -1908,12 +1920,45 @@ function applyWalkDriverToParts(
   const sin = Math.sin(phaseRad);
   const legRad = THREE.MathUtils.degToRad(legSwingDeg) * sin * moveWeight;
   const armRad = THREE.MathUtils.degToRad(armSwingDeg) * sin * moveWeight;
-  applyRotX(joints.legL, legRad);
-  applyRotX(joints.legR, -legRad);
-  applyRotX(joints.armL, -armRad);
-  applyRotX(joints.armR, armRad);
-  // Head stabilization: counter the double-frequency pelvis bob pitch.
-  applyRotX(joints.head, -0.5 * Math.sin(2 * phaseRad) * 0.12 * moveWeight);
+  // v0.17 PR4: gait branches — all phase-locked to the same arc-length LUT
+  // phaseRad as the root translation (zero foot skate by construction). The
+  // biped path below is untouched when gait is omitted/'biped'.
+  const gait = joints.gait ?? 'biped';
+  if (gait === 'biped') {
+    applyRotX(joints.legL, legRad);
+    applyRotX(joints.legR, -legRad);
+    applyRotX(joints.armL, -armRad);
+    applyRotX(joints.armR, armRad);
+    // Head stabilization: counter the double-frequency pelvis bob pitch.
+    applyRotX(joints.head, -0.5 * Math.sin(2 * phaseRad) * 0.12 * moveWeight);
+  } else if (gait === 'quadruped') {
+    // Diagonal pairs: front-left + rear-right in phase, front-right +
+    // rear-left anti-phase (trot). Arms (front swinging limbs) follow legs.
+    applyRotX(joints.legL, legRad);
+    applyRotX(joints.legR, -legRad);
+    applyRotX(joints.armL, -legRad);
+    applyRotX(joints.armR, legRad);
+    applyRotX(joints.rearLegL, -legRad);
+    applyRotX(joints.rearLegR, legRad);
+    applyRotX(joints.head, -0.5 * Math.cos(2 * phaseRad) * 0.12 * moveWeight);
+  } else if (gait === 'avianHop') {
+    // Both legs tuck/lift together; wings flap at hop frequency; the hop
+    // frequency phase is 2× the stride phase (two hops per stride cycle).
+    applyRotX(joints.legL, legRad);
+    applyRotX(joints.legR, legRad);
+    const flap = THREE.MathUtils.degToRad(armSwingDeg) * Math.sin(2 * phaseRad) * moveWeight;
+    applyRotX(joints.armL, flap);
+    applyRotX(joints.armR, -flap);
+    applyRotX(joints.head, -0.4 * Math.sin(2 * phaseRad) * 0.12 * moveWeight);
+  } else {
+    // wheelTrack: legs stay parked; wheels spin at v/r — linear distance /
+    // authored wheel radius proxy (strideLengthM = one revolution of travel).
+    const wheelRad = THREE.MathUtils.degToRad(legSwingDeg) * sin * moveWeight;
+    for (const wheelId of joints.wheelIds ?? []) {
+      applyRotX(wheelId, wheelRad);
+    }
+    applyRotX(joints.head, -0.5 * Math.sin(2 * phaseRad) * 0.12 * moveWeight);
+  }
   // Trailing accessory bounce (scarf tails etc.) lags the gait phase.
   const mpu = Math.max(1e-4, metersPerUnit);
   applyPosY(joints.accessoryBounce, (0.03 * Math.sin(phaseRad - 1.1) * moveWeight) / mpu);
@@ -1928,7 +1973,9 @@ export function updateProceduralForegroundGroup(
   /** Beat progress in [0, 1]; drives the progress-based part channels (R5.8). */
   beatProgress = 0,
   /** v0.17 PR3: document fps — animated surfaceMap ticks quantize to min(fpsCap, docFps). */
-  docFps = 0
+  docFps = 0,
+  /** v0.17 PR4: pure action state for this layer at localTimeSec (hosts). */
+  actionState: ActionState | null = null
 ): void {
   // Macro 3D (v0.13.5): stash the layer's current explodeProgress + beat-local
   // time BEFORE the updater pass so part keyframes/explode evaluate from the
@@ -2047,4 +2094,108 @@ export function updateProceduralForegroundGroup(
   }
   // Material graph pulses follow film time on the musical grid, so they stay locked to the score.
   if (layer.materialGraph && musical) applyMaterialGraphToGroup(group, layer.materialGraph, musical.filmTimeSec, musical.bpm);
+  // v0.17 PR4: action clip pivot poses last (absolute-set over updaters/walk).
+  applyActionClipPoses(group, layer, actionState);
 }
+/** v0.17 PR4: clip pivot-pose application (delta-tracked, scrub-exact).
+ *  Runs LAST in updateProceduralForegroundGroup (after the absolute-setting
+ *  part updaters and the walk driver). Active pivots are set absolutely from
+ *  authored rest blended toward the pure clip pose; on deactivation the
+ *  authored rest (+ live walk deltas) is restored so walk/hinge systems
+ *  continue seamlessly. All inputs are pure functions of local time. */
+interface ClipPoseState {
+  layerId: string;
+  active: Set<string>;
+  restByPivot: Map<string, { pos: [number, number, number]; rotDeg: [number, number, number]; scale: [number, number, number] }>;
+}
+
+function slerpEulerDeg(a: readonly [number, number, number], b: readonly [number, number, number], w: number): [number, number, number] {
+  if (w <= 0) return [a[0], a[1], a[2]];
+  if (w >= 1) return [b[0], b[1], b[2]];
+  const qa = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+    THREE.MathUtils.degToRad(a[0]), THREE.MathUtils.degToRad(a[1]), THREE.MathUtils.degToRad(a[2]), 'XYZ',
+  ));
+  const qb = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+    THREE.MathUtils.degToRad(b[0]), THREE.MathUtils.degToRad(b[1]), THREE.MathUtils.degToRad(b[2]), 'XYZ',
+  ));
+  qa.slerp(qb, w);
+  const e = new THREE.Euler().setFromQuaternion(qa, 'XYZ');
+  return [THREE.MathUtils.radToDeg(e.x), THREE.MathUtils.radToDeg(e.y), THREE.MathUtils.radToDeg(e.z)];
+}
+
+function applyActionClipPoses(group: THREE.Group, layer: StageLayer, state: ActionState | null): void {
+  let cs = group.userData.clipPoseState as ClipPoseState | undefined;
+  if (!cs || cs.layerId !== layer.id) {
+    cs = { layerId: layer.id, active: new Set(), restByPivot: new Map() };
+    group.userData.clipPoseState = cs;
+  }
+  const wanted = state?.pivotPose;
+  if (!wanted?.size && cs.active.size === 0) return;
+  const partsById = new Map((layer.parts3d ?? []).map((p) => [p.id, p]));
+  const walk = group.userData.walkDeltas as WalkDeltaState | undefined;
+  const ids = new Set<string>([...cs.active, ...(wanted ? wanted.keys() : [])]);
+  for (const pivotId of ids) {
+    const obj = group.getObjectByName(`group3d-part-${pivotId}`) ?? group.getObjectByName(pivotId);
+    if (!obj) {
+      cs.active.delete(pivotId);
+      continue;
+    }
+    let rest = cs.restByPivot.get(pivotId);
+    if (!rest) {
+      const part = partsById.get(pivotId);
+      rest = part
+        ? {
+            pos: [...(part.position ?? [0, 0, 0])] as [number, number, number],
+            rotDeg: [...(part.rotation ?? [0, 0, 0])] as [number, number, number],
+            scale: [...(part.scale ?? [1, 1, 1])] as [number, number, number],
+          }
+        : {
+            pos: [obj.position.x, obj.position.y, obj.position.z],
+            rotDeg: [
+              THREE.MathUtils.radToDeg(obj.rotation.x),
+              THREE.MathUtils.radToDeg(obj.rotation.y),
+              THREE.MathUtils.radToDeg(obj.rotation.z),
+            ],
+            scale: [obj.scale.x, obj.scale.y, obj.scale.z],
+          };
+      cs.restByPivot.set(pivotId, rest);
+    }
+    const pose = wanted?.get(pivotId);
+    if (pose && pose.weight > 0) {
+      const w = pose.weight;
+      if (pose.pos) {
+        obj.position.set(
+          rest.pos[0] + (pose.pos[0] - rest.pos[0]) * w,
+          rest.pos[1] + (pose.pos[1] - rest.pos[1]) * w,
+          rest.pos[2] + (pose.pos[2] - rest.pos[2]) * w,
+        );
+      }
+      if (pose.scale) {
+        obj.scale.set(
+          rest.scale[0] + (pose.scale[0] - rest.scale[0]) * w,
+          rest.scale[1] + (pose.scale[1] - rest.scale[1]) * w,
+          rest.scale[2] + (pose.scale[2] - rest.scale[2]) * w,
+        );
+      }
+      if (pose.rotDeg) {
+        const r = slerpEulerDeg(rest.rotDeg, pose.rotDeg, w);
+        obj.rotation.set(THREE.MathUtils.degToRad(r[0]), THREE.MathUtils.degToRad(r[1]), THREE.MathUtils.degToRad(r[2]));
+      }
+      cs.active.add(pivotId);
+    } else if (cs.active.has(pivotId)) {
+      obj.position.set(rest.pos[0], rest.pos[1], rest.pos[2]);
+      const wy = walk?.posY.get(pivotId);
+      if (wy) obj.position.y += wy;
+      obj.rotation.set(
+        THREE.MathUtils.degToRad(rest.rotDeg[0]),
+        THREE.MathUtils.degToRad(rest.rotDeg[1]),
+        THREE.MathUtils.degToRad(rest.rotDeg[2]),
+      );
+      const wr = walk?.rotX.get(pivotId);
+      if (wr) obj.rotation.x += wr;
+      obj.scale.set(rest.scale[0], rest.scale[1], rest.scale[2]);
+      cs.active.delete(pivotId);
+    }
+  }
+}
+

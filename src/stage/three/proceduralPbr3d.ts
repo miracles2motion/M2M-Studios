@@ -790,6 +790,10 @@ export function createPhysicalSkyMaterial(opts: PhysicalSkyOptions = {}): THREE.
       uRayleigh: { value: new THREE.Vector3(0.046, 0.108, 0.265) },
       uMieG: { value: 0.76 },
       uSunDir: { value: new THREE.Vector3(...(opts.sunDir ?? [0.4, 0.2, 0.85])) },
+      // v0.17 PR4: world-light-clock sky ramp (mix 0 = legacy Rayleigh sky).
+      uClockTop: { value: new THREE.Color('#87A8D8') },
+      uClockHorizon: { value: new THREE.Color('#D8C8A8') },
+      uClockMix: { value: 0 },
       uStrength: { value: opts.strength ?? 1 },
     },
     vertexShader: /* glsl */ `
@@ -805,6 +809,9 @@ export function createPhysicalSkyMaterial(opts: PhysicalSkyOptions = {}): THREE.
       uniform vec3 uRayleigh;
       uniform float uMieG;
       uniform vec3 uSunDir;
+      uniform vec3 uClockTop;
+      uniform vec3 uClockHorizon;
+      uniform float uClockMix;
       uniform float uStrength;
       varying vec3 vDir;
       // Kasten-Young air mass: am = sqrt(elev^2 + 1601) - elev, elev = max(z,0)*800
@@ -835,6 +842,8 @@ export function createPhysicalSkyMaterial(opts: PhysicalSkyOptions = {}): THREE.
         // physicalSky beat behind a solid backgroundOverride rendered pitch
         // black. Only the true lower hemisphere (d.y < 0) darkens now.
         vec3 col = mix(c, bottom * dot(c, vec3(0.2126, 0.7152, 0.0722)), sqrt(max(-d.y, 0.0)));
+        vec3 clockRamp = mix(uClockHorizon, uClockTop, pow(clamp(d.z, 0.0, 1.0), 0.55));
+        col = mix(col, clockRamp * uStrength, uClockMix);
         gl_FragColor = vec4(col, 1.0);
       }
     `,

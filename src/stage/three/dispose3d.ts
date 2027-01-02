@@ -7,8 +7,11 @@ import * as THREE from 'three';
 export function disposeObject3dResources(root: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
+  // v0.17 PR4: InstancedMesh instance buffers must be released explicitly.
+  const instancedMeshes: THREE.InstancedMesh[] = [];
 
   root.traverse((object) => {
+    if ((object as THREE.InstancedMesh).isInstancedMesh) instancedMeshes.push(object as THREE.InstancedMesh);
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
     if (mesh.geometry && !mesh.geometry.userData?.sharedGeometry) {
@@ -25,6 +28,7 @@ export function disposeObject3dResources(root: THREE.Object3D): void {
   for (const geo of geometries) {
     geo.dispose();
   }
+  for (const im of instancedMeshes) im.dispose();
   for (const mat of materials) {
     // Slice C2b: dispose owned procedural PBR CanvasTextures (map/roughness/bump)
     // alongside the legacy decal map. Shared scene env maps are DataTextures,

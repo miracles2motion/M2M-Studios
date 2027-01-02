@@ -259,6 +259,16 @@ export function applyShadingToMaterial(
   return { base: material, creasePatched };
 }
 
+/** Mutable handle to a cel material's injected uniforms (v0.17 PR4 world
+ *  light clock drives uCelShadowTint through this). Stamped on
+ *  material.userData.m2mCelUniforms by buildCelMaterial. */
+export interface CelUniformHandle {
+  tintColor: THREE.Color;
+  tintMix: { value: number };
+  defaultTintHex: string;
+  defaultTintMix: number;
+}
+
 /** Build the cel / matte-clay replacement material from primitive colour intent. */
 export function buildCelMaterial(
   mode: 'celQuantized' | 'matteClay' | 'technicalFlat',
@@ -283,31 +293,53 @@ export function buildCelMaterial(
     });
     const rimStrength = Math.max(0, opts.rimStrength);
     const tintHex = opts.shadowTintHex;
-    if (rimStrength > 0 || tintHex) {
+    // v0.17 PR4: the rim/tint patch is ALWAYS installed (uCelTintMix = 0
+    // reproduces the legacy output exactly) so the world light clock can
+    // drive uCelShadowTint at runtime via the stamped uniform handle.
+    {
       const rimColor = new THREE.Color('#FFFFFF');
       const shadowTint = tintHex ? new THREE.Color(tintHex) : new THREE.Color('#000000');
+      const tintMix = { value: tintHex ? 1 : 0 };
+      const celUniforms = {
+        uRimColor: { value: rimColor },
+        uRimStrength: { value: rimStrength },
+        uCelShadowTint: { value: shadowTint },
+        uCelTintMix: tintMix,
+      };
+      const handle: CelUniformHandle = {
+        tintColor: shadowTint,
+        tintMix,
+        defaultTintHex: tintHex ?? '#000000',
+        defaultTintMix: tintMix.value,
+      };
+      mat.userData.m2mCelUniforms = handle;
       mat.onBeforeCompile = (shader) => {
-        const decls: string[] = ['uniform vec3 uRimColor;', 'uniform float uRimStrength;', 'uniform vec3 uCelShadowTint;'];
-        shader.uniforms.uRimColor = { value: rimColor };
-        shader.uniforms.uRimStrength = { value: rimStrength };
-        shader.uniforms.uCelShadowTint = { value: shadowTint };
+        const decls: string[] = [
+          'uniform vec3 uRimColor;',
+          'uniform float uRimStrength;',
+          'uniform vec3 uCelShadowTint;',
+          'uniform float uCelTintMix;',
+        ];
+        shader.uniforms.uRimColor = celUniforms.uRimColor;
+        shader.uniforms.uRimStrength = celUniforms.uRimStrength;
+        shader.uniforms.uCelShadowTint = celUniforms.uCelShadowTint;
+        shader.uniforms.uCelTintMix = celUniforms.uCelTintMix;
         const lines: string[] = [];
         if (rimStrength > 0) {
           lines.push('float rimFacing = 1.0 - saturate(dot(normalize(vViewPosition), normal));');
           lines.push('outgoingLight += uRimColor * smoothstep(0.5, 0.72, pow(rimFacing, 3.0)) * uRimStrength;');
         }
-        if (tintHex) {
-          // Shadow tint: near-black bands take the authored tint colour
-          // (the deepest cel band), midtones and highlights untouched.
-          lines.push('float celLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));');
-          lines.push('outgoingLight = mix(uCelShadowTint, outgoingLight, smoothstep(0.04, 0.4, celLum));');
-        }
+        // Shadow tint: near-black bands take the tint colour (the deepest
+        // cel band), midtones and highlights untouched. uCelTintMix = 0
+        // (clockless default when no tint authored) is an exact no-op.
+        lines.push('float celLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));');
+        lines.push('outgoingLight = mix(uCelShadowTint, outgoingLight, smoothstep(0.04, 0.4, celLum) * uCelTintMix);');
         lines.push('#include <opaque_fragment>');
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', `#include <common>\n${decls.join('\n')}`)
           .replace('#include <opaque_fragment>', lines.join('\n'));
       };
-      mat.customProgramCacheKey = () => `toon-cel-${steps}-rim${rimStrength}-tint${tintHex ?? ''}`;
+      mat.customProgramCacheKey = () => `toon-cel-${steps}-rim${rimStrength}-tint${tintHex ?? ''}-cm1`;
     }
     return mat;
   }

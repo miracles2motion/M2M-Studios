@@ -32,6 +32,9 @@ import { collectParametricDiagnostics } from '../../parametric/scriptDiagnostics
 import { planBeatCutRetention } from './layerRetention';
 import { resolveCameraRefWorld, resolveCameraSpaceMatrix, resolveCameraStopList, resolveRefWorldData } from './cameraStops3d';
 import { buildProceduralForegroundGroup, isProceduralForegroundAssembly, proceduralForegroundSignature, sharedFrameForLayer, updateProceduralForegroundGroup, withPreview3dTier } from './proceduralForeground3d';
+import { evaluateActionSequence, createRestPointResolver, applyAttachPose, type ActionState } from '../actionSequence';
+import { syncBeatFxAndDecals, skillFxStyleDefault } from './fx3d';
+import { resolveWorldLightClockState, applyWorldLightClockToLights, syncWorldLightClockCelTint, syncWorldLightClockSky } from './worldLightClock';
 import { prepareWorldBeat, resolveActorWorldPlacement } from './worldPlacement3d';
 import { resolveAudioLevelForLayer } from '../../audio/audioReactiveLevels';
 import { disposeSsao, renderForegroundPass } from './ssao3d';
@@ -1387,6 +1390,12 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     keyLight.position.set(lighting.keyPosition[0], lighting.keyPosition[1], lighting.keyPosition[2]);
     rimLight.intensity = lighting.rimIntensity;
     rimLight.color.set(lighting.rimTint === 'accent' ? palette.fgAccent : palette.fgAccent2);
+    // v0.17 PR4: world light clock — authored sun/key/ambient overrides the
+    // rig for PBR lights AND cel uniforms AND the physical-sky ramp.
+    const lightClockState = resolveWorldLightClockState(doc, beat, localProgress);
+    if (lightClockState) applyWorldLightClockToLights(lightClockState, { key: keyLight, fill: fillLight });
+    syncWorldLightClockCelTint(layersGroup, lightClockState?.shadowTintHex ?? null);
+    syncWorldLightClockSky(bgScene, lightClockState);
 
     const silState = resolveSilhouetteState(
       doc.background.flatSilhouetteMode,
@@ -1459,8 +1468,22 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
     const worldPrep = beat.coordinateSpace === 'worldMeters' ? prepareWorldBeat(beat) : null;
 
     const shadingCascade = { beat: beatShadingRung(beat), skill: skillShadingRung(doc) };
+    // v0.17 PR4: pure action states for this frame (shared evaluator; the
+    // rest-point resolver feeds lookAt/attach context). Zero cost on beats
+    // without actionSequence layers.
+    const hasActionLayers = active3DLayers.some((l) => l.actionSequence?.length);
+    const restPointResolver = hasActionLayers ? createRestPointResolver({ layers: beat.layers, timeSec: localSec }) : null;
+    const actionStates = new Map<string, ActionState>();
     for (const rawLayer of active3DLayers) {
       const layer = evaluateMotionLayer(rawLayer, localSec, beat.layers, new Set(), aspectRatioValue(doc.format.aspectRatio), resolveAudioLevelForLayer(doc, timeSec, rawLayer));
+      const actState = restPointResolver && layer.actionSequence?.length
+        ? evaluateActionSequence(layer.actionSequence, layer.actionClips ?? [], localSec, {
+            anchorM: layer.worldPosition,
+            resolveTargetPointM: restPointResolver,
+            resolvePivotPointM: (pivotId) => restPointResolver(layer.id, pivotId),
+          })
+        : null;
+      if (actState) actionStates.set(layer.id, actState);
       const isProcedural = isProceduralForegroundAssembly(layer.assembly3d);
       const frame = isProcedural ? sharedFrameForLayer(beat.layers, layer) : undefined;
       const silhouetteSignature = isProcedural ? proceduralForegroundSignature(layer, silState, frame, beat.coordinateSpace, shadingCascade) : '';
@@ -1542,7 +1565,7 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
       let worldX = ((layer.x - 50) / 50) * frustumHalfW;
       let worldY = ((50 - layer.y) / 50) * frustumHalfH;
-      const worldZ = (layer.z / 140) * 0.8;
+      let worldZ = (layer.z / 140) * 0.8; // let: v0.17 PR4 action travel adds here
 
       let entranceScaleMul = 1;
       let extraRotZDeg = 0;
@@ -1619,6 +1642,13 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       // v0.15.0 (\u00a7B.1/B.3): worldMeters layers place by authored meters via
       // the shared solver (identical in Stage and Export).
       const worldPlace = worldPrep ? resolveActorWorldPlacement(layer, beat, worldPrep, localSec) : null;
+      // v0.17 PR4: pure actionSequence travel on the legacy path (the
+      // worldMeters solver already carries offset + parabolic arc lift).
+      if (!worldPlace && actState) {
+        worldX += actState.offsetM[0];
+        worldY += actState.offsetM[1] + actState.arcLiftM;
+        worldZ += actState.offsetM[2];
+      }
       if (worldPlace) {
         entry.group.position.set(worldPlace.position[0], worldPlace.position[1], worldPlace.position[2]);
         const ws = worldPlace.scale * entranceScaleMul;
@@ -1635,14 +1665,14 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
 
       entry.group.rotation.set(
         THREE.MathUtils.degToRad(layer.rot3dX),
-        THREE.MathUtils.degToRad(layer.rot3dY),
+        THREE.MathUtils.degToRad(layer.rot3dY) + (actState?.yawRad ?? 0),
         THREE.MathUtils.degToRad(-(layer.rotationDeg + extraRotZDeg))
       );
 
       const effEnv = layerReflectionPreset(layer, doc.background);
       if (effEnv === 'physicalSky') physicalSkyNeeded = true;
       applyEnvironmentToGroup(entry.group, effEnv, layer.envIntensity ?? doc.background.envIntensity, resolveEnvBounce(doc.background, layer));
-      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress, doc.format.fps);
+      if (isProcedural) updateProceduralForegroundGroup(entry.group, layer, localSec, { filmTimeSec: timeSec, bpm: doc.audio.bpm }, localProgress, doc.format.fps, actState);
       else {
         evaluateUploadedGlbMotion(entry.group, localSec, layer.spinSpeed, layer, localProgress, shadingCascade);
         // v0.14.21: hero-rig deltas compose over the mixer/clip pose (§4.8).
@@ -1654,6 +1684,38 @@ export const ThreeVolumetricStage: React.FC<ThreeVolumetricStageProps> = ({
       }
     }
 
+
+    // v0.17 PR4: live attachTo — targets ride their CURRENT matrices
+    // (Pivot3D chains, explodeProgress, parent moveTo included). Runs after
+    // every layer's placement/update so matrices are this-frame fresh.
+    if (actionStates.size) {
+      for (const [layerId, actState] of actionStates) {
+        if (!actState.attach) continue;
+        const entry = layerCache.get(layerId);
+        const targetEntry = layerCache.get(actState.attach.targetId);
+        if (!entry || !targetEntry) continue;
+        const partId = actState.attach.partId ?? actState.attach.socketId;
+        const targetObj = partId
+          ? (targetEntry.group.getObjectByName(`group3d-part-${partId}`) ?? targetEntry.group.getObjectByName(partId) ?? targetEntry.group)
+          : targetEntry.group;
+        applyAttachPose(entry.group, targetObj, actState.attach.offsetM);
+      }
+    }
+    // v0.17 PR4: FX emitters + surface decals — closed-form seeded sync
+    // (one InstancedMesh per emitter; decals polygon-offset + cutaway-bound).
+    syncBeatFxAndDecals({
+      layers: beat.layers,
+      resolveGroup: (id) => layerCache.get(id)?.group,
+      resolveObject: (id, partId) => {
+        const g = layerCache.get(id)?.group;
+        if (!g) return null;
+        return partId ? (g.getObjectByName(`group3d-part-${partId}`) ?? g.getObjectByName(partId) ?? g) : g;
+      },
+      timeSec: localSec,
+      progress: localProgress,
+      beatDurationSec: beat.durationSec ?? 4,
+      fxStyleDefault: skillFxStyleDefault(doc),
+    });
     layersGroup.userData.m2mScreenEdge = resolveScreenEdgeStyle(active3DLayers, shadingCascade.beat, shadingCascade.skill);
 
     // v0.17 PR3: worldPlane3d vector/rig2d layers host inside the scene —
